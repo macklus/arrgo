@@ -7,8 +7,8 @@ Manage them in **Settings → Media servers** (admin); **Test** checks URL and c
 
 | Server | Call | Credentials |
 | --- | --- | --- |
-| Jellyfin | `POST /Library/Media/Updated` with `{"Updates":[{"Path":"<folder>","UpdateType":"scan"}]}` | API key (Dashboard → API Keys), sent as `X-MediaBrowser-Token` |
-| Emby | same as Jellyfin | API key |
+| Jellyfin | `POST /Library/Media/Updated` with `{"Updates":[{"Path":"<folder>","UpdateType":"scan"}]}` | API key (Dashboard → API Keys), sent as `Authorization: MediaBrowser Token="<key>"` (recent Jellyfin versions refuse the legacy `X-MediaBrowser-Token`) |
+| Emby | same call as Jellyfin | API key, sent as `X-Emby-Token` |
 | Plex | `GET /library/sections` to find the section that contains the folder, then `GET /library/sections/{id}/refresh?path=<folder>` | `X-Plex-Token` ([how to find it](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)) |
 | Kodi | JSON-RPC `VideoLibrary.Scan` (or `AudioLibrary.Scan`) with the folder | optional web server user and password |
 

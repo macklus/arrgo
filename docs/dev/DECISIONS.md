@@ -87,3 +87,7 @@ Decision: `deploy/dev/qbittorrent-init.sh`, mounted in linuxserver's `/custom-co
 
 ## 2026-12-06 — Interrupted pipelines restart from verify
 Decision: steps are idempotent (an import of an already linked file is skipped), so a job found in downloaded/verifying/unpacking/importing after a restart runs the pipeline again from verify.
+
+## 2026-12-06 — Jellyfin authentication header
+Context: Jellyfin 12 refuses the legacy `X-MediaBrowser-Token`/`X-Emby-Token` headers and the `api_key` query parameter (tested against the compose's Jellyfin 12.4).
+Decision: Jellyfin is called with `Authorization: MediaBrowser Client="arrgo", Token="<key>"`; Emby keeps `X-Emby-Token`. DESIGN section 10 updated.

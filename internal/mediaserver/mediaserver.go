@@ -42,7 +42,18 @@ type Jellyfin struct {
 	BaseURL string
 	APIKey  string
 	Maps    []PathMap
+	Emby    bool // Emby authenticates with X-Emby-Token
 	HTTP    *http.Client
+}
+
+// auth sets the credentials header. Recent Jellyfin versions only accept the
+// Authorization header; the legacy X-MediaBrowser-Token is refused.
+func (j *Jellyfin) auth(req *http.Request) {
+	if j.Emby {
+		req.Header.Set("X-Emby-Token", j.APIKey)
+		return
+	}
+	req.Header.Set("Authorization", `MediaBrowser Client="arrgo", Token="`+j.APIKey+`"`)
 }
 
 func (j *Jellyfin) Name() string {
@@ -58,7 +69,7 @@ func (j *Jellyfin) Test(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("X-MediaBrowser-Token", j.APIKey)
+	j.auth(req)
 	return do(client(j.HTTP), req)
 }
 
@@ -79,7 +90,7 @@ func (j *Jellyfin) Notify(ctx context.Context, paths []string) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-MediaBrowser-Token", j.APIKey)
+	j.auth(req)
 	return do(client(j.HTTP), req)
 }
 

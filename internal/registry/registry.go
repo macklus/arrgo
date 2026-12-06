@@ -161,7 +161,7 @@ func MediaServer(c store.Component) (core.MediaServer, error) {
 	maps := mediaserver.ParsePathMaps(c.Get("path_map"))
 	switch c.Type {
 	case "jellyfin", "emby":
-		return &mediaserver.Jellyfin{Label: c.Name, BaseURL: c.Get("url"), APIKey: c.Get("token"), Maps: maps}, nil
+		return &mediaserver.Jellyfin{Label: c.Name, BaseURL: c.Get("url"), APIKey: c.Get("token"), Maps: maps, Emby: c.Type == "emby"}, nil
 	case "plex":
 		return &mediaserver.Plex{Label: c.Name, BaseURL: c.Get("url"), Token: c.Get("token"), Maps: maps}, nil
 	case "kodi":

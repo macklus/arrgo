@@ -16,7 +16,7 @@ import (
 func TestJellyfinNotify(t *testing.T) {
 	var got map[string][]map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/Library/Media/Updated" || r.Header.Get("X-MediaBrowser-Token") != "k" {
+		if r.URL.Path != "/Library/Media/Updated" || r.Header.Get("Authorization") != `MediaBrowser Client="arrgo", Token="k"` {
 			t.Errorf("unexpected request %s", r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)

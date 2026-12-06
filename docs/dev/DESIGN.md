@@ -129,7 +129,7 @@ When: on start-up, every N hours, after each import (only that folder), fsnotify
 
 Media servers (`notify` step, partial scan by path, path mapping per server, group notifications for one folder in a ~30 s window):
 - Plex: `GET /library/sections` to map path→section and `GET /library/sections/{id}/refresh?path=<path>` with `X-Plex-Token`.
-- Jellyfin/Emby: `POST /Library/Media/Updated` with `{"Updates":[{"Path":"<path>","UpdateType":"scan"}]}` and `X-MediaBrowser-Token`.
+- Jellyfin/Emby: `POST /Library/Media/Updated` with `{"Updates":[{"Path":"<path>","UpdateType":"scan"}]}` with `Authorization: MediaBrowser Token="<key>"` (Jellyfin; Emby: `X-Emby-Token`).
 - Kodi: JSON-RPC `VideoLibrary.Scan` with a directory.
 
 Features: monitoring options (TV: all/future/missing/first/last season; movies: minimum availability), series types (standard, daily, anime), tags, remote path mapping, recycle bin (`/data/.recycle`), notifications (Telegram, Discord, ntfy, Gotify, email, webhook, script) per event, health checks, backups, manual import, seeding, import and exclusion lists, calendar + iCal, Kodi `.nfo` (off by default), own Newznab feed, user requests with approval.

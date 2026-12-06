@@ -196,7 +196,7 @@ func jellyfinToken(t *testing.T, base string) string {
 // jellyfinHas reports whether Jellyfin knows a movie whose path contains needle.
 func jellyfinHas(t *testing.T, base, token, needle string) bool {
 	req, _ := http.NewRequest("GET", base+"/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Path", nil)
-	req.Header.Set("X-MediaBrowser-Token", token)
+	req.Header.Set("Authorization", `MediaBrowser Token="`+token+`"`)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return false

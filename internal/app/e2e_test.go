@@ -86,7 +86,7 @@ func newFakes(t *testing.T, dataDir string) *fakeServices {
 		}
 	}))
 	f.jellyfin = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-MediaBrowser-Token") != "jf-key" {
+		if r.Header.Get("Authorization") != `MediaBrowser Client="arrgo", Token="jf-key"` {
 			w.WriteHeader(401)
 			return
 		}
