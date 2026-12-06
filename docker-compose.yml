@@ -1,4 +1,5 @@
-# Test environment. `make up` starts it and opens a shell in `arrgo`; leaving the shell stops everything.
+# Test environment. `make up` starts it (arrgo listens on http://localhost:7878) and opens a shell in
+# `arrgo`; leaving the shell stops everything.
 # `make clean` removes volumes and local images to start from scratch.
 name: arrgo-dev
 
@@ -8,8 +9,10 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.dev
     working_dir: /src
-    command: sleep infinity          # inside: `make run`
+    command: ["/src/deploy/dev/arrgo-dev.sh"]   # builds and runs arrgo on :7878; `make restart` inside rebuilds it
+    init: true
     environment:
+      ARRGO_AUTOSTART: ${ARRGO_AUTOSTART:-1}
       ARRGO_CONFIG: /src/config.dev.yaml
       # Service URLs for `go test -tags=integration` (make it).
       ARRGO_IT_QBITTORRENT: http://qbittorrent:8080

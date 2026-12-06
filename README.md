@@ -100,8 +100,9 @@ Requirements: Docker with Compose v2 and make.
 
 ```sh
 make up      # starts arrgo, trawl, qBittorrent, Jackett and Jellyfin and opens a shell in arrgo
+             # arrgo is already running: http://localhost:7878 → /setup creates the admin
 # inside the shell:
-make run     # http://localhost:7878 → /setup creates the admin
+make restart # rebuild and restart arrgo after a code change (`make logs` on the host follows its log)
 exit         # leaving the shell stops everything
 make clean   # removes volumes, local images and build artifacts
 ```

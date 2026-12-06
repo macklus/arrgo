@@ -148,3 +148,7 @@ Decision: a metanode serves `index.json` and its signed packs publicly at `/pack
 ## 2026-12-06 — Retry after a lost race on failure
 Context: after a failure the immediate re-search may run while the failing pipeline still holds the job, and silently skip it.
 Decision: a failed job is saved as wanted with `wait_until = now`, so the next tick searches it if the immediate re-search could not.
+
+## 2026-12-06 — The dev container runs arrgo by itself
+Context: the `arrgo` service ran `sleep infinity`, so `make up` showed nothing on :7878 until `make run`; and `go build` failed in the container because git refuses the host-owned `/src` (VCS stamping).
+Decision: the dev image marks `/src` as a git safe directory, and `deploy/dev/arrgo-dev.sh` builds and runs arrgo in a loop (`make restart` inside rebuilds it, `make logs` on the host follows it). `make it` starts the container with `ARRGO_AUTOSTART=0` so the integration tests run against a quiet `/data`.

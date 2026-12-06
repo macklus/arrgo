@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up clean stack down shell it generate assets check test build run
+.PHONY: help up clean stack down shell it logs generate assets check test build run restart
 
 help: ## list targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -30,8 +30,11 @@ down: ## stop everything, keep volumes
 shell: ## shell in arrgo with the stack already running
 	$(COMPOSE) exec arrgo bash
 
+logs: ## follow the log of the arrgo started by the dev container
+	$(COMPOSE) logs -f arrgo
+
 it: ## integration tests inside the container against the stack
-	$(COMPOSE) up -d --build && $(COMPOSE) exec -T arrgo make check && $(COMPOSE) exec -T arrgo go test -count=1 -tags=integration ./...; status=$$?; $(FIXPERMS); $(COMPOSE) down; exit $$status
+	ARRGO_AUTOSTART=0 $(COMPOSE) up -d --build && $(COMPOSE) exec -T arrgo make check && $(COMPOSE) exec -T arrgo go test -count=1 -tags=integration ./...; status=$$?; $(FIXPERMS); $(COMPOSE) down; exit $$status
 
 # --- inside the container (or on the host if it has Go) ------------------------
 
@@ -55,6 +58,9 @@ test: generate ## unit tests only
 
 build: generate assets ## static binary in bin/arrgo
 	go build -trimpath -ldflags="-s -w" -o bin/arrgo ./cmd/arrgo
+
+restart: ## inside the dev container: rebuild and restart the running arrgo
+	pkill -x arrgo-dev || true
 
 run: generate assets ## run arrgo with config.dev.yaml on :7878
 	go run ./cmd/arrgo -config $${ARRGO_CONFIG:-./config.dev.yaml}

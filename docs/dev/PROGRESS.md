@@ -25,11 +25,11 @@ None of these block development (everything is tested with fakes); they are need
 - [x] README Features/Roadmap and first version of `docs/`
 - [x] `make check` and `make it` green
 
-Done when: `make up` → `make run` inside → `http://localhost:7878/setup` creates the admin and lands on `/`.
+Done when: `make up` (arrgo starts by itself) → `http://localhost:7878/setup` creates the admin and lands on `/`.
 
 ### How to test (iteration 0)
 
-1. `make up`, then inside the shell `make run`.
+1. `make up` (the container builds and starts arrgo; `make logs` on the host follows it).
 2. Open `http://localhost:7878` → you are redirected to `/setup`.
 3. Create `admin` with a password of 10+ characters → you land on `/` ("Signed in as admin (admin)").
 4. Log out and log in again; `http://localhost:7878/api/v1/health` answers `{"status":"ok",...}`.
@@ -49,7 +49,7 @@ Done when: two users with different roles only see what they are allowed to.
 
 ### How to test (iteration 1)
 
-1. `make up` → `make run`; log in as the admin created in iteration 0 (or create it at `/setup`).
+1. `make up`; log in as the admin created in iteration 0 (or create it at `/setup`).
 2. **Settings → Users**: create `alice` (role `user`, password `alice password`) and `vera` (role `viewer`).
 3. In a private window log in as `alice`: there is no **Settings** link and `http://localhost:7878/settings` answers 403.
 4. As admin, change `alice` to `viewer` in **Settings → Users**: her next page shows `(viewer)`; tick **Disabled** and her next page sends her to `/login`.
@@ -80,7 +80,7 @@ Done when: add a movie on the web and it shows up in Jellyfin without touching a
 
 Needs: a TMDB key (or add the movie by hand), at least one indexer in Jackett (Jackett needs internet).
 
-1. `make up`, inside `make run`; log in at `http://localhost:7878`.
+1. `make up`; log in at `http://localhost:7878`.
 2. Jackett at `http://localhost:9117`: add an indexer (e.g. a public one), copy the API key (top right).
 3. qBittorrent at `http://localhost:8080`: the test stack lets the compose network in without a password.
 4. Jellyfin at `http://localhost:8096`: finish the wizard, add a **Movies** library on `/data/media/movies`, then Dashboard → API Keys → create one.
@@ -113,7 +113,7 @@ Done when: an existing library is imported and what is missing is visible.
    ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=1920x1080:rate=5 "/data/media/movies/Heat (1995)/Heat (1995) [Bluray-1080p].mkv"
    ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=1280x720:rate=5 "/data/media/movies/Alien (1979) {tmdb-348}/Alien.1979.720p.WEB-DL.mkv"
    cp "/data/media/movies/Heat (1995)/Heat (1995) [Bluray-1080p].mkv" /data/downloads/manual/Ronin.1998.1080p.BluRay.x264-GRP.mkv
-   make run
+   make restart   # arrgo rescans on start
    ```
 2. **Library** shows the scan report of `/data/media/movies`; **Movies** lists Heat and Alien (with TMDB details if a key is set).
 3. **Movies → Show: upgradable** lists Alien (WEBDL-720p is below the default HD cutoff).
@@ -161,7 +161,7 @@ Done when: a private channel is indexed and a movie is downloaded from it.
 
 Needs: `api_id`/`api_hash` from https://my.telegram.org and a Telegram account; a private channel you can invite yourself to (create one, post a small video file named like `Big.Buck.Bunny.2008.1080p.WEB-DL.x264-TEST.mkv`).
 
-1. `make up` → `make run`; **Settings → Telegram account**: enter api_id/api_hash, then the phone, the code from your Telegram app and the 2FA password if any → "Logged in as ...".
+1. `make up`; **Settings → Telegram account**: enter api_id/api_hash, then the phone, the code from your Telegram app and the 2FA password if any → "Logged in as ...".
 2. **Settings → Sources → Telegram channel**: paste the private channel's invite link (`https://t.me/+...`) → **Test** → **Save**. The source shows 1 item after the first poll.
 3. **Movies → Add** by hand: *Big Buck Bunny*, 2008 (or search it with TMDB), *Search now*.
 4. **Queue** shows the `telegram` client downloading; the file lands in `/data/media/movies/Big Buck Bunny (2008)/`.
@@ -224,7 +224,7 @@ Done when: export on one instance, verified import on another.
 
 ### How to test (iteration 8)
 
-Needs two arrgo instances whose Telegram accounts can read the same channel (the second can be a copy run with another `config_dir`, e.g. `ARRGO_CONFIG_DIR=/tmp/b ARRGO_LISTEN=:7879 make run` inside the container, logged in with another account or the same one).
+Needs two arrgo instances whose Telegram accounts can read the same channel (the second can be a copy run with another `config_dir`, e.g. `ARRGO_CONFIG_DIR=/tmp/b ARRGO_LISTEN=:7879 go run ./cmd/arrgo -config config.dev.yaml` inside the container, logged in with another account or the same one).
 
 1. Instance A: a Telegram source indexed (iteration 5). **Settings → Packs**: note the fingerprint, **Export** with *Full* → download the pack from *Exported packs*.
 2. Instance B: add the same channel as a Telegram source (set a long poll interval so it does not read it itself), **Settings → Packs → Import** the file → *Received packs* says *imported* with A's name; the source shows the items and its cursor is at the pack's last message.

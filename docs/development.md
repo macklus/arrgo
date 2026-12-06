@@ -8,14 +8,16 @@ Docker with Compose v2 and make. Go 1.26 on the host is optional: everything run
 
 | Target | Where | What |
 | --- | --- | --- |
-| `make up` | host | Start the test stack, open a shell in `arrgo`, stop everything on exit (interactive). |
+| `make up` | host | Start the test stack, open a shell in `arrgo`, stop everything on exit (interactive). The `arrgo` container builds and runs arrgo on :7878 by itself. |
+| `make logs` | host | Follow the log of the arrgo run by the dev container (also in `/config/logs/arrgo-dev.log`). |
+| `make restart` | container | Rebuild and restart that arrgo after a code change. |
 | `make stack` / `make down` | host | Start / stop the stack in the background. |
 | `make shell` | host | Shell in the running `arrgo` container. |
 | `make it` | host | Start the stack, run `make check` and the integration tests inside `arrgo`, stop the stack. |
 | `make clean` | host | Remove containers, volumes, local images and build artifacts. |
 | `make check` | container/host | gofmt + vet + templ generate + unit tests. |
 | `make test` | container/host | Unit tests only. |
-| `make run` | container/host | Run arrgo with `config.dev.yaml` on :7878. |
+| `make run` | host | Run arrgo with `config.dev.yaml` on :7878 (in the container use `make restart`: :7878 is taken). |
 | `make build` | container/host | Static binary in `bin/arrgo`. |
 | `make assets` | container/host | Download the pinned `htmx.min.js`. |
 

@@ -3,6 +3,8 @@ FROM golang:1.26-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg sqlite3 make git curl jq zstd ca-certificates \
  && rm -rf /var/lib/apt/lists/*
+# /src is owned by the host user: let git (and go build's VCS stamping) use it as root.
+RUN git config --system --add safe.directory /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src
-CMD ["sleep", "infinity"]
+CMD ["/src/deploy/dev/arrgo-dev.sh"]
