@@ -271,3 +271,45 @@ Done when: an album and a book end to end.
 2. **Music → Add**: `Artist - Album` → **Add** with *Search now* → the album folder appears under `/data/media/music/<Artist>/<Album> (<Year>)/` with its tracks.
 3. **Books → Add**: `Author - Title` → **Add** → `/data/media/books/<Author>/<Title> (<Year>)/<Title>.epub`.
 4. Existing music/books libraries in that layout are picked up by **Library → Scan**.
+
+## Iteration 11 — Extras (DESIGN section 10)
+
+Each extra and the test that covers it:
+
+- [x] Monitoring options: series all/future/missing/first/last/none (`TestAddSeriesFromTheWeb`), movie minimum availability (`TestAvailability`)
+- [x] Series types standard, daily, anime (`internal/media/tv` tests)
+- [x] Tags with library filter (`TestExtras`)
+- [x] Remote path mapping: download clients and media servers (`qbit`, `usenet`, `mediaserver` tests)
+- [x] Recycle bin: upgrades and deletions go to `/data/.recycle`, retention `recycle.days` (`TestUpgradeRecyclesOldFile`, `TestCleanRecycle`, `TestExtras`)
+- [x] Notifications per event (`internal/notify` tests)
+- [x] Health checks (`internal/health` tests)
+- [x] Backups, download (`TestBackupNowPrunes`, `TestBackupDownload`)
+- [x] Manual import (`TestManualImportAndOrganize`, `TestExistingLibraryImport`)
+- [x] Seeding limits and removal after seeding (`qbit` tests, `TestNFOAndSeedingRemoval`)
+- [x] Import lists (TMDB list, TMDB popular, plain ids) and exclusion list (`internal/importlist` tests, `TestExtras`)
+- [x] Calendar and iCal (`TestExtras`)
+- [x] Kodi `.nfo`, off by default (`TestNFOAndSeedingRemoval`, `TestExtras`)
+- [x] Own Newznab/Torznab feed (`TestExtras`)
+- [x] User requests with approval (iteration 7)
+- [x] Usenet clients SABnzbd and NZBGet from DESIGN section 4 (`internal/download/usenet` tests)
+- [x] Fix: full-text search of the index (`TestIndexSearch`)
+- [x] Docs and README
+
+Done when: each extra with its test.
+
+### How to test (iteration 11)
+
+1. **Calendar**: add a running series; the page lists upcoming episodes. Create an API token in **Account** and subscribe a calendar app to `http://localhost:7878/api/v1/calendar.ics?apikey=<token>`.
+2. **Settings → Import lists → TMDB list**: a public list id → **Sync every list now** → its movies appear in **Movies**.
+3. Delete one of them with **Exclude from import lists** and **Also delete the files**: it is in **Settings → Exclusion list**, its file in `/data/.recycle/<date>/`, and the next sync does not add it again.
+4. **Edit** a movie with tags `4k` → **Movies** with *Tag* `4k` shows it.
+5. **Settings → General → Kodi**: tick .nfo → the next import writes `movie.nfo` next to the file.
+6. Own feed: `curl "http://localhost:7878/api/v1/newznab/api?t=search&q=<title>&apikey=<token>"` returns Torznab RSS.
+7. Usenet: with a SABnzbd or NZBGet and a Newznab indexer, add them in Settings and grab an NZB release.
+
+## Status
+
+All 12 iterations are done. Open points for the user:
+
+- The metanode maintains TMDB only (see DECISIONS "Metanode scope"); MusicBrainz/Open Library/IMDb mirrors are in the README roadmap.
+- Manual tests need real credentials: TMDB key, Jellyfin API key, Telegram api_id/api_hash and account, Plex token (optional).

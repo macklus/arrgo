@@ -3,7 +3,7 @@
 A single Go binary web app that replaces Sonarr, Radarr, Lidarr, Readarr, Prowlarr and Unpackerr,
 with Telegram as a native source.
 
-> Work in progress on `feature/base`. Design: [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md).
+> Built on `feature/base`. Design: [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md).
 > User documentation: [`docs/`](docs/README.md).
 
 ## Features
@@ -43,6 +43,7 @@ Only features that work today are listed here.
 - qBittorrent: magnets and `.torrent` links (fetched by arrgo), category, save path, seeding limits, remote path mapping, removal after seeding.
 - Live queue, wanted list, search all, cancel with optional blocklist.
 - Stalled and failed download detection; failures blocklist the release and grab the next candidate.
+- SABnzbd and NZBGet for usenet (NZBs fetched by arrgo and uploaded).
 - Direct HTTP downloads with resume.
 - Native Telegram downloads (multi-part, resumable).
 
@@ -88,9 +89,10 @@ Only features that work today are listed here.
 
 ## Roadmap
 
-- Downloads: SABnzbd/NZBGet.
+- Metanode mirrors of MusicBrainz, Open Library and IMDb/Wikidata (today the metanode maintains TMDB; music and books use the live APIs).
+- Login through a reverse-proxy header (Authelia/Authentik).
 
-Order and scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) section 11.
+Scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md).
 
 ## Quick start (local testing)
 

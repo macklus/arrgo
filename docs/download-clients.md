@@ -5,7 +5,7 @@ The client is chosen from the release reference:
 | Reference | Client | Status |
 | --- | --- | --- |
 | `magnet:` / `.torrent` link | qBittorrent | available |
-| NZB | SABnzbd or NZBGet | planned |
+| NZB | SABnzbd or NZBGet | available |
 | `tg://<channel>/<message>` | native Telegram (built in, uses the logged-in account) | available |
 | `http(s)://` file | direct download with resume | available (built in, nothing to configure) |
 
@@ -37,6 +37,20 @@ qBittorrent does not need access to your indexers. Links that redirect to a magn
   `engine.stalled_minutes` (360) fails: the release goes to the **Blocklist**, the download is
   removed and arrgo searches again for the next candidate.
 - **Queue → Remove** cancels a download (tick **blocklist** to never grab that release again).
+
+## SABnzbd and NZBGet
+
+For Newznab sources (usenet). arrgo downloads the NZB itself from the indexer and uploads it, so the
+usenet client does not need the indexer's key.
+
+| Client | Fields |
+| --- | --- |
+| SABnzbd | URL, API key (Config → General), category, remote path mapping |
+| NZBGet | URL, username and password (Settings → Security), category, remote path mapping |
+
+A job is complete when it reaches SABnzbd's/NZBGet's history as completed (after their own repair and
+unpack); a failed job fails the release in arrgo (blocklist and next candidate). After the import the
+job is removed from the client with its files (the library keeps its hardlink or copy).
 
 ## Direct HTTP downloads
 
