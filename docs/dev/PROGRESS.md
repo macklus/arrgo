@@ -71,7 +71,7 @@ Done when: two users with different roles only see what they are allowed to.
 - [x] Engine: search → grab → track → verify/unpack/import → notify; failures blocklist and retry; RSS sync; backlog
 - [x] Registry of components with generic settings forms and test buttons
 - [x] Web: movies list/add/detail, interactive search, queue (live), wanted, history, blocklist, general settings; REST API
-- [x] Tests: unit tests for every package, app end-to-end test with fakes, integration tests (qBittorrent, Jellyfin, Jackett, trawl, full movie flow)
+- [x] Tests: unit tests for every package, app end-to-end test with fakes, integration tests (qBittorrent, Jellyfin, Jackett, trawl, full movie flow); `make it` green
 - [x] Docs and README
 
 Done when: add a movie on the web and it shows up in Jellyfin without touching anything.
@@ -121,3 +121,26 @@ Done when: an existing library is imported and what is missing is visible.
 5. **Library → Manual import**, folder `/data/downloads/manual`: the Ronin file is pre-assigned to Ronin; **Import** → it is now in `/data/media/movies/Ronin (1998)/`.
 6. Delete a file on disk and press **Library → Scan**: it appears under *Files gone from disk* and the movie is missing again.
 7. On a movie page, **Organize** previews the rename to `Title (Year) [Quality].mkv` and applies it.
+
+## Iteration 4 — Robustness
+
+- [x] Unpacking with xtractr (rar, multi-volume rar, 7z, zip, iso, tar): zip-slip, symlink, bomb and executable protection, archive passwords
+- [x] Fetcher tiers: tls-client (Chrome fingerprint) → trawl, clearance cookies + UA reused per domain (cache.db)
+- [x] Blocklist and retry (iteration 2) plus quality-lie detection with ffprobe
+- [x] Health checks with notifications and a page; system API
+- [x] Notifications: Telegram bot, Discord, ntfy, Gotify, email, webhook, script, per event
+- [x] Backups: daily, manual, list and download
+- [x] Direct HTTP downloads with resume
+- [x] Tests: RAR release imported (engine), Cloudflare-protected indexer through the solver (app), notifiers, health, fetch, unpack, direct; `make it` green with qBittorrent, Jellyfin, Jackett and trawl
+- [x] Docs and README
+
+Done when: a release in RAR is imported; an indexer behind Cloudflare responds.
+
+### How to test (iteration 4)
+
+1. RAR import: inside `make up`, create a RAR-only "download" and import it by hand through the pipeline test, or watch a real RAR release from an indexer go through **Queue** (states `unpacking` → `importing`); the extracted files under `/data/.tmp/unpack/<job>` disappear after the import.
+   Quick check without an indexer: `go test ./internal/engine -run RAR -v`.
+2. Cloudflare: add a Torznab source of an indexer protected by Cloudflare (or a Jackett indexer that needs FlareSolverr). With `solver.url: http://trawl:8191/v1` (already in `config.dev.yaml`), **Test** passes and **Settings → Sources** shows items; trawl's log (`docker compose logs trawl`) shows the solved challenge once, later polls reuse the cookies.
+3. **Settings → Notifications → Webhook**: point it at `https://webhook.site/...` or a local `nc -l`, tick *grab/import/failure*, **Test** → a JSON arrives.
+4. **Settings → Health**: stop qBittorrent (`docker compose stop qbittorrent`), **Run the checks now** → *Download client ... error*; the home page lists the problem.
+5. **Settings → Backups → Back up now** → a new `app-*.db` you can download.
