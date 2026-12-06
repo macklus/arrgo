@@ -31,6 +31,7 @@ type Manifest struct {
 	Count       int       `json:"count"`
 	ItemsSHA256 string    `json:"items_sha256"`
 	CreatedAt   time.Time `json:"created_at"`
+	Publisher   string    `json:"publisher,omitempty"` // human name of the publisher
 	PubKey      string    `json:"pubkey"`              // base64
 	Signature   string    `json:"signature,omitempty"` // base64, over the manifest without this field
 }

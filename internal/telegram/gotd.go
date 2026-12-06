@@ -15,6 +15,7 @@ import (
 	gotd "github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/downloader"
+	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 )
@@ -443,6 +444,23 @@ func (g *GotdAPI) Download(ctx context.Context, ch Channel, msgID int, path stri
 		return nil
 	}
 	return fmt.Errorf("message %d has no document", msgID)
+}
+
+// SendFile uploads a file and posts it to the channel with a caption.
+func (g *GotdAPI) SendFile(ctx context.Context, ch Channel, path, caption string) error {
+	_, api, err := g.conn(ctx)
+	if err != nil {
+		return err
+	}
+	up, err := uploader.NewUploader(api).FromPath(ctx, path)
+	if err != nil {
+		return flood(err)
+	}
+	media := &tg.InputMediaUploadedDocument{File: up, MimeType: "application/zstd",
+		Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: filepath.Base(path)}}}
+	_, err = api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+		Peer: &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}, Media: media, Message: caption, RandomID: time.Now().UnixNano()})
+	return flood(err)
 }
 
 func (g *GotdAPI) Updates() <-chan int64 {

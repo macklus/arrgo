@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
@@ -178,6 +179,16 @@ func (f *Fake) Download(ctx context.Context, ch Channel, msgID int, path string,
 }
 
 func (f *Fake) Updates() <-chan int64 { return f.updates }
+
+// SendFile posts the file as a new message of the channel.
+func (f *Fake) SendFile(ctx context.Context, ch Channel, path, caption string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	f.Post(ch.ID, caption, filepath.Base(path), data)
+	return nil
+}
 
 // FloodWaitError is Telegram's FLOOD_WAIT_X.
 type FloodWaitError struct{ Wait time.Duration }

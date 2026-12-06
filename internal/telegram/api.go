@@ -65,6 +65,8 @@ type API interface {
 	Messages(ctx context.Context, ch Channel, ids []int) ([]Message, error)
 	// Download writes the document of a message to path, resuming from offset bytes.
 	Download(ctx context.Context, ch Channel, msgID int, path string, offset int64, progress func(done int64)) error
+	// SendFile posts a document with a caption to a channel (index packs).
+	SendFile(ctx context.Context, ch Channel, path, caption string) error
 	// Updates delivers the id of channels with new messages (push updates).
 	Updates() <-chan int64
 }

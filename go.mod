@@ -9,6 +9,7 @@ require (
 	github.com/bogdanfinn/tls-client v1.16.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gotd/td v0.177.0
+	github.com/klauspost/compress v1.20.5
 	github.com/labstack/echo/v5 v5.4.7
 	golang.org/x/crypto v0.60.0
 	golang.org/x/text v0.44.0
@@ -50,7 +51,6 @@ require (
 	github.com/gotd/neo v0.1.5 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
-	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mewkiz/flac v1.0.14 // indirect
