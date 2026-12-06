@@ -37,8 +37,8 @@ Booleans accept `true/false/1/0`.
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
 | `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |
 | `media_servers` | none | Media servers seeded on first start. See [media servers](media-servers.md). |
-| `scan.interval_min` | `360` | Library rescan interval (planned, iteration 3). |
-| `scan.watch` | `false` | Watch root folders with fsnotify. Do not enable on NFS/SMB. |
+| `scan.interval_min` | `360` | Library rescan interval in minutes (0 = only at start-up and on demand). |
+| `scan.watch` | `false` | Watch root folders with fsnotify and rescan changed folders. Do not enable on NFS/SMB. |
 | `images.mode` | `ref` | Only `ref`: images are stored as provider references, never as bytes. |
 | `engine.tick_seconds` | `15` | Download tracking interval. |
 | `engine.backlog_interval_min` | `360` | Interval of the backlog search: every monitored item that is missing or below the cutoff is searched actively on the sources. |

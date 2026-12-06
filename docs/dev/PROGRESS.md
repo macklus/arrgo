@@ -57,3 +57,67 @@ Done when: two users with different roles only see what they are allowed to.
 6. **Settings → Quality profiles** shows the four default profiles; edit one, set min above max → the form refuses it.
 7. **Settings → Root folders** lists `/data/media/{movies,tv,music,books}` with free space.
 8. Fail the login 10 times from the same browser → "Too many failed attempts".
+
+## Iteration 2 — Movies
+
+- [x] Repositories: entities, jobs, history, blocklist, library files, components, cache, index (migrations app/0004, index/0002)
+- [x] Release parser (movies, plus TV/music/book patterns) and title normalisation
+- [x] Movie kind plugin (`core.MediaHandler`): matching, folder naming, file placement
+- [x] Decider: profile, upgrades, size limits, blocked words, blocklist, delay, tie-break
+- [x] TMDB client with cache.db (v3 key or v4 token), metadata chain
+- [x] Torznab/Newznab and RSS sources; indexer with cursors, back-off, Retry-After, active search, re-parse, retention
+- [x] qBittorrent client (magnets, .torrent links, info-hash, seeding limits, path mapping)
+- [x] Media servers: Jellyfin/Emby, Plex, Kodi; grouped notifications
+- [x] Engine: search → grab → track → verify/unpack/import → notify; failures blocklist and retry; RSS sync; backlog
+- [x] Registry of components with generic settings forms and test buttons
+- [x] Web: movies list/add/detail, interactive search, queue (live), wanted, history, blocklist, general settings; REST API
+- [x] Tests: unit tests for every package, app end-to-end test with fakes, integration tests (qBittorrent, Jellyfin, Jackett, trawl, full movie flow)
+- [x] Docs and README
+
+Done when: add a movie on the web and it shows up in Jellyfin without touching anything.
+
+### How to test (iteration 2)
+
+Needs: a TMDB key (or add the movie by hand), at least one indexer in Jackett (Jackett needs internet).
+
+1. `make up`, inside `make run`; log in at `http://localhost:7878`.
+2. Jackett at `http://localhost:9117`: add an indexer (e.g. a public one), copy the API key (top right).
+3. qBittorrent at `http://localhost:8080`: the test stack lets the compose network in without a password.
+4. Jellyfin at `http://localhost:8096`: finish the wizard, add a **Movies** library on `/data/media/movies`, then Dashboard → API Keys → create one.
+5. arrgo **Settings**:
+   - **General**: paste the TMDB key.
+   - **Sources → Torznab**: URL `http://jackett:9117/api/v2.0/indexers/all/results/torznab/`, API key from Jackett, categories `2000` → **Test** → **Save**.
+   - **Download clients → qBittorrent**: URL `http://qbittorrent:8080`, save path `/data/downloads/torrent` → **Test** → **Save**.
+   - **Media servers → jellyfin-1** (seeded from `config.dev.yaml`): paste the API key, tick **Enabled** → **Test** → **Save**.
+6. **Movies → Add**: search a well-seeded film, keep *Search now*, **Add**.
+7. **Queue** shows the download moving; when done, the movie page lists the file under `/data/media/movies/<Title> (<Year>) {tmdb-<id>}/`, and ~30 s later it appears in Jellyfin.
+8. **Interactive search** on the movie page lists accepted and rejected releases with reasons.
+
+## Iteration 3 — Library
+
+- [x] `core.PathParser` and movie `ParsePath` (folder title/year/id tag, file quality)
+- [x] Scanner: walk, diff, move detection by partial hash, matching by id tag/title/provider, new items, unmapped, missing
+- [x] Scheduling: start-up, interval, fsnotify watch, on demand; background ffprobe
+- [x] Views: library overview, have/missing/upgradable/unmapped filters, unmapped and gone files with assignment
+- [x] Manual import from any folder; organize with preview
+- [x] Tests: scanner, manual import/organize, app test importing an existing library
+- [x] Docs (`docs/library.md`) and README
+
+Done when: an existing library is imported and what is missing is visible.
+
+### How to test (iteration 3)
+
+1. Inside `make up`: create an existing library before starting arrgo:
+   ```sh
+   mkdir -p "/data/media/movies/Heat (1995)" "/data/media/movies/Alien (1979) {tmdb-348}" /data/downloads/manual
+   ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=1920x1080:rate=5 "/data/media/movies/Heat (1995)/Heat (1995) [Bluray-1080p].mkv"
+   ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=1280x720:rate=5 "/data/media/movies/Alien (1979) {tmdb-348}/Alien.1979.720p.WEB-DL.mkv"
+   cp "/data/media/movies/Heat (1995)/Heat (1995) [Bluray-1080p].mkv" /data/downloads/manual/Ronin.1998.1080p.BluRay.x264-GRP.mkv
+   make run
+   ```
+2. **Library** shows the scan report of `/data/media/movies`; **Movies** lists Heat and Alien (with TMDB details if a key is set).
+3. **Movies → Show: upgradable** lists Alien (WEBDL-720p is below the default HD cutoff).
+4. Add *Ronin (1998)* by hand: it appears in **Movies → Show: missing** and in **Wanted**.
+5. **Library → Manual import**, folder `/data/downloads/manual`: the Ronin file is pre-assigned to Ronin; **Import** → it is now in `/data/media/movies/Ronin (1998)/`.
+6. Delete a file on disk and press **Library → Scan**: it appears under *Files gone from disk* and the movie is missing again.
+7. On a movie page, **Organize** previews the rename to `Title (Year) [Quality].mkv` and applies it.

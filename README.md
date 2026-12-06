@@ -24,6 +24,9 @@ Only features that work today are listed here.
 - Movies: add from TMDB search (or by hand without a TMDB key), monitored flag, quality profile, minimum availability.
 - Library pages per kind with filters (missing, downloaded, unmonitored), item page with files, downloads and history.
 - Folder naming with the provider id: `Title (Year) {tmdb-ID}/Title (Year) [Quality].ext`.
+- Incremental library scan (start-up, interval, optional fsnotify watch): imports an existing library, detects moved and deleted files, never touches files.
+- Views of what you have, what is missing, what is upgradable and unmapped files; assign unmapped files by hand.
+- Manual import from any folder and **Organize** (rename to the naming scheme with a preview).
 
 ### Sources
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
@@ -39,6 +42,7 @@ Only features that work today are listed here.
 ### Post-processing
 - Verify → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
 - Release parser for movies (title, year, quality, codec, language, group, PROPER/REPACK).
+- ffprobe verification of the real resolution: lying releases are recorded with their real quality and blocklisted.
 
 ### Quality
 - Quality profiles with min, max, cutoff and the upgrade rule, size limits per quality, delay and tie-break preferences, editable from Settings.
@@ -63,10 +67,10 @@ Only features that work today are listed here.
 
 ## Roadmap
 
-- Library: TV, music and books; incremental scan; manual import.
+- Library: TV, music and books.
 - Sources: Telegram channels over MTProto; browser-fingerprinted requests.
 - Downloads: SABnzbd/NZBGet, native Telegram, direct HTTP.
-- Post-processing: unpacking, ffprobe verification.
+- Post-processing: unpacking.
 - Integrations: Telegram, Discord, ntfy, Gotify, email, webhook and script notifications.
 - Sharing: signed index and metadata packs, metanode mode.
 - User requests with approval, calendar and iCal, import lists.

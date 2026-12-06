@@ -91,3 +91,10 @@ Decision: steps are idempotent (an import of an already linked file is skipped),
 ## 2026-12-06 — Jellyfin authentication header
 Context: Jellyfin 12 refuses the legacy `X-MediaBrowser-Token`/`X-Emby-Token` headers and the `api_key` query parameter (tested against the compose's Jellyfin 12.4).
 Decision: Jellyfin is called with `Authorization: MediaBrowser Client="arrgo", Token="<key>"`; Emby keeps `X-Emby-Token`. DESIGN section 10 updated.
+
+## 2026-12-06 — Scans add unknown items
+Context: "an existing library is imported".
+Decision: a scan that finds a folder of an unknown title adds it to the library (monitored), resolved through the metadata provider when available, otherwise from the folder name. Files that cannot be parsed stay unmapped for manual assignment.
+
+## 2026-12-06 — Files gone from disk are kept as "missing"
+Decision: removed files keep their row with status `missing` (so moves can be detected and the user sees what disappeared); the item counts as missing and gets a wanted job if monitored.

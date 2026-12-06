@@ -8,6 +8,7 @@ Internal working files (design, brief, progress, decisions) live in [`dev/`](dev
 | [Getting started](getting-started.md) | Install with Docker, first run, `/setup`, first movie end to end |
 | [Configuration](configuration.md) | Every `config.yaml` key and `ARRGO_*` variable |
 | [Volumes and paths](volumes-and-paths.md) | `/config` and `/data` layout, hardlinks, path mappings |
+| [Library and scanning](library.md) | Scans, existing libraries, missing/upgradable/unmapped, manual import, organize |
 | [Quality profiles](quality-profiles.md) | Min, max, cutoff, upgrades, size limits, delay |
 | [Sources](sources.md) | Torznab/Newznab, RSS, Cloudflare and trawl |
 | [Telegram](telegram.md) | Account login, public and private channels, FloodWait, index packs |
