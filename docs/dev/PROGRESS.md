@@ -198,7 +198,7 @@ Needs a TMDB key and an indexer with TV (Jackett, category 5000).
 - [x] Approval adds the item and searches it; requests become available when imported
 - [x] Auto-approve per user (Settings → Users), admins auto-approved
 - [x] `request` notifications; REST API
-- [x] Tests: app test (viewer refused, user requests, admin approves, downloaded, available, auto-approve)
+- [x] Tests: app test (viewer refused, user requests, admin approves, downloaded, available, auto-approve); `make it` green
 - [x] Docs and README
 
 Done when: a `user` requests, the admin approves and it is downloaded.
@@ -217,7 +217,7 @@ Done when: a `user` requests, the admin approves and it is downloaded.
 - [x] Export full or delta per Telegram source; download; post to the channel with `#arrgo-index`
 - [x] Import by upload, URL or channel detection; signature + hash; TOFU publishers (impersonation refused, ask/auto/blocked); local source required; MTProto sampling; staging; parse with the local parser; cursor jump
 - [x] Settings → Packs page (identity, export, import, received/exported packs, publishers)
-- [x] Tests: pack format, service (two instances, delta, forged/tampered/impersonated packs, channel packs waiting for trust), app test across two instances through the web, backup download
+- [x] Tests: pack format, service (two instances, delta, forged/tampered/impersonated packs, channel packs waiting for trust), app test across two instances through the web, backup download; `make it` green
 - [x] Docs (`docs/packs.md`) and README
 
 Done when: export on one instance, verified import on another.
