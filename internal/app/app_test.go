@@ -87,6 +87,8 @@ func TestBackupNowPrunes(t *testing.T) {
 	}
 }
 
-func entityFilterTitle(s string) store.EntityFilter { return store.EntityFilter{Search: s, ParentID: -1} }
+func entityFilterTitle(s string) store.EntityFilter {
+	return store.EntityFilter{Search: s, ParentID: -1}
+}
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
