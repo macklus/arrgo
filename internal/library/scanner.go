@@ -212,17 +212,25 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 			rep.Added++
 		}
 		lf := store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime, Inode: f.Inode, PHash: phash}
-		entID, topID, q, err := s.identify(ctx, root, h, f.RelPath, cache, &rep)
+		ids, topID, q, err := s.identify(ctx, root, h, f.RelPath, cache, &rep)
 		if err != nil {
 			s.Log.Debug("unmapped", "path", abs, "err", err)
 			lf.Status = "unmapped"
 			rep.Unmapped++
 		} else {
-			lf.EntityID, lf.Quality, lf.Status = entID, q, "matched"
+			lf.EntityID, lf.Quality, lf.Status = ids[0], q, "matched"
 			touched[topID] = true
 		}
-		if _, err := s.App.UpsertFile(ctx, lf); err != nil {
+		fid, err := s.App.UpsertFile(ctx, lf)
+		if err != nil {
 			return rep, err
+		}
+		if len(ids) > 1 {
+			for _, extra := range ids[1:] {
+				if err := s.App.LinkFile(ctx, fid, extra); err != nil {
+					return rep, err
+				}
+			}
 		}
 	}
 	for _, r := range d.Removed {
@@ -266,26 +274,26 @@ func markRemoved(d *Diff, rel string) {
 	}
 }
 
-// identify finds (or creates) the entity a file belongs to.
+// identify finds (or creates) the entities a file belongs to (several for multi-episode files).
 func (s *Scanner) identify(ctx context.Context, root store.RootFolder, h core.MediaHandler, rel string,
-	cache map[string]int64, rep *Report) (entityID, topID int64, quality string, err error) {
+	cache map[string]int64, rep *Report) (ids []int64, topID int64, quality string, err error) {
 	pp, ok := h.(core.PathParser)
 	if !ok {
-		return 0, 0, "", fmt.Errorf("%s does not recognise library files", root.Kind)
+		return nil, 0, "", fmt.Errorf("%s does not recognise library files", root.Kind)
 	}
 	if !h.MediaFile(rel, 1<<40) {
-		return 0, 0, "", fmt.Errorf("not a %s file", root.Kind)
+		return nil, 0, "", fmt.Errorf("not a %s file", root.Kind)
 	}
 	p, ok := pp.ParsePath(rel)
 	if !ok {
-		return 0, 0, "", fmt.Errorf("cannot parse %s", rel)
+		return nil, 0, "", fmt.Errorf("cannot parse %s", rel)
 	}
 	folder := strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
 	top, seen := cache[folder]
 	if !seen {
 		e, created, err := s.resolveTop(ctx, root, folder, p)
 		if err != nil {
-			return 0, 0, "", err
+			return nil, 0, "", err
 		}
 		top = e.ID
 		cache[folder] = top
@@ -293,13 +301,23 @@ func (s *Scanner) identify(ctx context.Context, root store.RootFolder, h core.Me
 			rep.NewEntities++
 		}
 	}
-	entityID = top
-	if root.Kind == core.KindTV {
-		if entityID, err = s.episode(ctx, top, p); err != nil {
-			return 0, 0, "", err
-		}
+	if root.Kind != core.KindTV {
+		return []int64{top}, top, p.Quality, nil
 	}
-	return entityID, top, p.Quality, nil
+	eps := p.Episodes
+	if len(eps) == 0 {
+		eps = []int{p.Episode}
+	}
+	for _, n := range eps {
+		pe := p
+		pe.Episode = n
+		id, err := s.episode(ctx, top, pe)
+		if err != nil {
+			return nil, 0, "", err
+		}
+		ids = append(ids, id)
+	}
+	return ids, top, p.Quality, nil
 }
 
 // resolveTop finds the top-level entity of a folder: by provider id tag, by title and year,

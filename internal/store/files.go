@@ -62,10 +62,27 @@ func (a App) UpsertFile(ctx context.Context, f LibraryFile) (int64, error) {
 	return id, nil
 }
 
-// FilesForEntity lists the matched files of an entity (and of its children).
+// FilesForEntity lists the matched files of an entity (and of its children), including
+// multi-episode files linked to it.
 func (a App) FilesForEntity(ctx context.Context, entityID int64) ([]LibraryFile, error) {
 	return a.queryFiles(ctx, `SELECT `+fileCols+` FROM library_files WHERE status = 'matched'
-		AND (entity_id = ? OR entity_id IN (SELECT id FROM entities WHERE parent_id = ?)) ORDER BY rel_path`, entityID, entityID)
+		AND (entity_id = ? OR entity_id IN (SELECT id FROM entities WHERE parent_id = ?)
+		     OR id IN (SELECT file_id FROM file_links WHERE entity_id = ?)) ORDER BY rel_path`, entityID, entityID, entityID)
+}
+
+// LinkFile attaches a file to another entity (multi-episode files).
+func (a App) LinkFile(ctx context.Context, fileID, entityID int64) error {
+	_, err := a.W.ExecContext(ctx, `INSERT OR IGNORE INTO file_links(file_id, entity_id) VALUES (?, ?)`, fileID, entityID)
+	return err
+}
+
+// FileByPath returns the file stored at a path of a root folder.
+func (a App) FileByPath(ctx context.Context, rootID int64, rel string) (LibraryFile, error) {
+	f, err := scanFile(a.R.QueryRowContext(ctx, `SELECT `+fileCols+` FROM library_files WHERE root_id = ? AND rel_path = ?`, rootID, rel))
+	if errors.Is(err, sql.ErrNoRows) {
+		return f, core.ErrNotFound
+	}
+	return f, err
 }
 
 // FilesInRoot lists every file known in a root folder.
@@ -126,13 +143,15 @@ func (a App) DeleteFile(ctx context.Context, id int64) error {
 // With several files (should not happen for movies) the first one wins.
 func (a App) BestQuality(ctx context.Context, entityID int64) string {
 	var q string
-	a.R.QueryRowContext(ctx, `SELECT coalesce(quality, '') FROM library_files WHERE entity_id = ? AND status = 'matched' ORDER BY size DESC LIMIT 1`, entityID).Scan(&q)
+	a.R.QueryRowContext(ctx, `SELECT coalesce(quality, '') FROM library_files WHERE status = 'matched'
+		AND (entity_id = ? OR id IN (SELECT file_id FROM file_links WHERE entity_id = ?)) ORDER BY size DESC LIMIT 1`, entityID, entityID).Scan(&q)
 	return q
 }
 
 // HasFile reports whether an entity has a matched file.
 func (a App) HasFile(ctx context.Context, entityID int64) bool {
 	var n int
-	a.R.QueryRowContext(ctx, `SELECT count(*) FROM library_files WHERE entity_id = ? AND status = 'matched'`, entityID).Scan(&n)
+	a.R.QueryRowContext(ctx, `SELECT count(*) FROM library_files WHERE status = 'matched'
+		AND (entity_id = ? OR id IN (SELECT file_id FROM file_links WHERE entity_id = ?))`, entityID, entityID).Scan(&n)
 	return n > 0
 }

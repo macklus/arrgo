@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/movie"
+	"github.com/macklus/arrgo/internal/media/tv"
 	"github.com/macklus/arrgo/internal/parse"
 	"github.com/macklus/arrgo/internal/quality"
 	"github.com/macklus/arrgo/internal/store"
@@ -45,6 +47,12 @@ func (f *fakeClient) Add(_ context.Context, r core.Release) (string, error) {
 	data := []byte("video data")
 	if f.empty[r.Title] {
 		data = nil
+	}
+	if strings.Contains(r.Title, ".S01.") { // a season pack: one file per episode (E02E03 together)
+		for _, n := range []string{"S01E01", "S01E02E03", "S01E04"} {
+			os.WriteFile(filepath.Join(dir, strings.Replace(r.Title, ".S01.", "."+n+".", 1)+".mkv"), []byte(n), 0o644)
+		}
+		return r.Title, nil
 	}
 	if f.rar[r.Title] {
 		unpack.WriteStoredRAR(filepath.Join(dir, r.Title+".rar"), map[string][]byte{r.Title + ".mkv": data})
@@ -106,7 +114,12 @@ func setup(t *testing.T) *env {
 	}
 	client := &fakeClient{dir: filepath.Join(data, "downloads"), empty: map[string]bool{}, rar: map[string]bool{}}
 	q := &queue{}
-	e := &Engine{App: app, Index: store.Index{DB: idxDB}, Kinds: media.Registry{core.KindMovie: movie.Handler{}},
+	tvRoot := filepath.Join(data, "media", "tv")
+	os.MkdirAll(tvRoot, 0o755)
+	tvp, _ := app.SaveProfile(ctx, store.Profile{Profile: quality.Profile{Name: "TV", Kind: "tv",
+		Qualities: []string{"HDTV-720p", "WEBDL-720p", "WEBDL-1080p"}, Upgrades: true}})
+	app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindTV, Path: tvRoot, ProfileID: tvp})
+	e := &Engine{App: app, Index: store.Index{DB: idxDB}, Kinds: media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}},
 		Router: func() *download.Router { return &download.Router{Clients: []core.Downloader{client}} },
 		Media:  q, Events: events.New(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DataDir: data}
 	return &env{e: e, client: client, media: q, root: root, data: data}
@@ -343,5 +356,75 @@ func TestRARReleaseIsUnpackedAndImported(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(tmp); len(left) != 0 {
 		t.Fatalf("temporary files left: %v", left)
+	}
+}
+
+func (v *env) indexTV(t *testing.T, titles ...string) {
+	t.Helper()
+	var items []core.Item
+	for _, ti := range titles {
+		p, _ := parse.TV(ti)
+		items = append(items, core.Item{SourceID: 1, GUID: ti, Title: ti, Ref: core.SourceRef("magnet:?" + ti), Size: 4 << 30,
+			PublishedAt: time.Now(), Parsed: p})
+	}
+	if err := v.e.Index.UpsertParsed(context.Background(), items, parse.Version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Done-when of iteration 6: a full season is downloaded and imported per episode.
+func TestSeasonPackImportedPerEpisode(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.indexTV(t, "Dark.S01.1080p.WEB-DL-PACK", "Dark.S01E01.1080p.WEB-DL-SINGLE", "Dark.S01E04.720p.HDTV-SINGLE")
+	show := core.Entity{Kind: core.KindTV, Title: "Dark", Year: 2017, Monitored: true, IDs: map[string]string{"tvdb": "334824"},
+		Extra: map[string]string{"series_type": "standard"}}
+	for i := 1; i <= 4; i++ {
+		show.Children = append(show.Children, core.Entity{Season: 1, Episode: i, Title: fmt.Sprintf("Chapter %d", i), Monitored: true,
+			Extra: map[string]string{"air_date": "2017-12-01"}})
+	}
+	show.Children = append(show.Children, core.Entity{Season: 0, Episode: 1, Title: "Special", Monitored: false, Extra: map[string]string{}})
+	id, err := v.e.Add(ctx, show, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.e.SearchEntity(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.client.added) != 1 || v.client.added[0] != "Dark.S01.1080p.WEB-DL-PACK" {
+		t.Fatalf("one season pack should be grabbed, got %v", v.client.added)
+	}
+	mon := true
+	eps, _ := v.e.App.Entities(ctx, store.EntityFilter{ParentID: id, Monitored: &mon})
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		v.e.Tick(ctx)
+		done := 0
+		for _, ep := range eps {
+			if v.e.App.HasFile(ctx, ep.ID) {
+				done++
+			}
+		}
+		if done == 4 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	folder := filepath.Join(filepath.Dir(v.root), "tv", "Dark (2017) {tvdb-334824}", "Season 01")
+	for _, name := range []string{"Dark - S01E01 - Chapter 1 [WEBDL-1080p].mkv", "Dark - S01E02-E03 [WEBDL-1080p].mkv", "Dark - S01E04 - Chapter 4 [WEBDL-1080p].mkv"} {
+		if _, err := os.Stat(filepath.Join(folder, name)); err != nil {
+			t.Errorf("missing %s: %v", name, err)
+		}
+	}
+	for _, ep := range eps {
+		if !v.e.App.HasFile(ctx, ep.ID) || v.e.App.BestQuality(ctx, ep.ID) != "WEBDL-1080p" {
+			t.Errorf("episode %d has no file", ep.Episode)
+		}
+		if j, err := v.e.App.ActiveJob(ctx, ep.ID); err == nil {
+			t.Errorf("episode %d still has job %+v", ep.Episode, j.State)
+		}
+	}
+	if len(v.client.added) != 1 {
+		t.Fatalf("no extra grabs expected: %v", v.client.added)
 	}
 }

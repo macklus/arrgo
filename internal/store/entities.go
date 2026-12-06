@@ -200,6 +200,7 @@ func (a App) DeleteEntity(ctx context.Context, id int64) error {
 		in := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 		for _, q := range []string{
 			`DELETE FROM entity_tags WHERE entity_id IN (` + in + `)`,
+			`DELETE FROM file_links WHERE entity_id IN (` + in + `)`,
 			`UPDATE library_files SET entity_id = NULL, status = 'unmapped' WHERE entity_id IN (` + in + `)`,
 			`DELETE FROM jobs WHERE entity_id IN (` + in + `)`,
 			`UPDATE history SET entity_id = NULL WHERE entity_id IN (` + in + `)`,

@@ -20,6 +20,8 @@ import (
 type Candidate struct {
 	core.Release
 	SeenAt time.Time
+	// Bonus is added to the score by the caller (e.g. season packs when a whole season is missing).
+	Bonus int
 }
 
 // Input is what the decider needs besides the candidates.
@@ -87,7 +89,7 @@ outer:
 				continue
 			}
 		}
-		c.Score = score(in.Profile, c)
+		c.Score = score(in.Profile, c) + c.Bonus
 		ok = append(ok, c)
 	}
 	sort.SliceStable(ok, func(i, j int) bool {

@@ -164,8 +164,7 @@ func (e *Engine) unpack(ctx context.Context, t target, j *core.Job) (func(), err
 func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 	siblings := []core.Entity{}
 	if t.parent != nil {
-		mon := true
-		siblings, _ = e.App.Entities(ctx, store.EntityFilter{ParentID: t.parent.ID, Monitored: &mon})
+		siblings, _ = e.App.Entities(ctx, store.EntityFilter{ParentID: t.parent.ID})
 	}
 	q := j.Release.Parsed.Quality
 	plan, err := t.handler.Plan(t.ent, t.parent, siblings, j.Files, q)
@@ -173,11 +172,29 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 		return err
 	}
 	j.Imported = nil
+	placed := map[string]int64{} // destination → library file id
 	for _, pl := range plan {
 		dst := filepath.Join(t.root.Path, pl.Rel)
-		if err := e.place(ctx, t, pl, dst, j.Release); err != nil {
+		// Other episodes of a pack only replace files the profile would upgrade.
+		if pl.EntityID != t.ent.ID && e.App.HasFile(ctx, pl.EntityID) {
+			if ok, _ := t.profile.Accept(e.App.BestQuality(ctx, pl.EntityID), pl.Quality, false); !ok {
+				continue
+			}
+		}
+		if fid, ok := placed[dst]; ok {
+			// Multi-episode file: already imported for its first episode.
+			if err := e.App.LinkFile(ctx, fid, pl.EntityID); err != nil {
+				return err
+			}
+			e.closeWanted(ctx, pl.EntityID, j.ID)
+			continue
+		}
+		fid, err := e.place(ctx, t, pl, dst, j.Release)
+		if err != nil {
 			return err
 		}
+		placed[dst] = fid
+		e.closeWanted(ctx, pl.EntityID, j.ID)
 		j.Imported = append(j.Imported, dst)
 	}
 	// Remember the folder of a top-level entity created on first import.
@@ -197,9 +214,9 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 
 // place imports one file: moves the old file of the entity to the recycle bin (upgrade),
 // hardlinks (or copies) the new one, records it and writes history.
-func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst string, rel core.Release) error {
+func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst string, rel core.Release) (int64, error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(dst), err)
+		return 0, fmt.Errorf("create %s: %w", filepath.Dir(dst), err)
 	}
 	upgrade := false
 	old, _ := e.App.FilesForEntity(ctx, pl.EntityID)
@@ -216,7 +233,7 @@ func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst str
 			continue // already imported (pipeline resumed after a restart)
 		}
 		if err := e.recycle(oldPath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("recycle old file: %w", err)
+			return 0, fmt.Errorf("recycle old file: %w", err)
 		}
 		_ = e.App.DeleteFile(ctx, f.ID)
 		upgrade = true
@@ -224,16 +241,16 @@ func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst str
 	if !sameFile(dst, pl.Src) {
 		if _, err := os.Lstat(dst); err == nil {
 			if err := e.recycle(dst); err != nil {
-				return fmt.Errorf("recycle existing file: %w", err)
+				return 0, fmt.Errorf("recycle existing file: %w", err)
 			}
 		}
 		if err := linkOrCopy(pl.Src, dst); err != nil {
-			return fmt.Errorf("import %s: %w", filepath.Base(pl.Src), err)
+			return 0, fmt.Errorf("import %s: %w", filepath.Base(pl.Src), err)
 		}
 	}
 	info, err := os.Stat(dst)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	relPath, _ := filepath.Rel(t.root.Path, dst)
 	lf := store.LibraryFile{RootID: t.root.ID, RelPath: relPath, Size: info.Size(), MTime: info.ModTime().Unix(),
@@ -244,7 +261,7 @@ func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst str
 	lf.PHash, _ = library.PartialHash(dst)
 	fid, err := e.App.UpsertFile(ctx, lf)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if e.Probe != nil && pl.Quality != "" {
 		summary, real, err := e.Probe.Probe(ctx, dst, pl.Quality)
@@ -272,7 +289,18 @@ func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst str
 	_ = e.App.AddHistory(ctx, pl.EntityID, event, filepath.Base(dst), map[string]string{"quality": pl.Quality, "path": dst})
 	e.Log.Info(event, "entity_id", pl.EntityID, "path", dst)
 	e.announce(ctx, typ, strings.ToUpper(event[:1])+event[1:]+" "+t.label(), filepath.Base(dst))
-	return nil
+	return fid, nil
+}
+
+// closeWanted closes the wanted job of an entity whose file arrived with another job
+// (episodes of a season pack).
+func (e *Engine) closeWanted(ctx context.Context, entityID, byJob int64) {
+	j, err := e.App.ActiveJob(ctx, entityID)
+	if err != nil || j.ID == byJob || j.State != core.StateWanted {
+		return
+	}
+	j.State, j.Error = core.StateImported, fmt.Sprintf("imported with job %d", byJob)
+	_ = e.App.SaveJob(ctx, &j)
 }
 
 // recycle moves a file into /data/.recycle/<date>/ keeping its name.

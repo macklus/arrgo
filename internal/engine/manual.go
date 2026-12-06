@@ -41,7 +41,7 @@ func (e *Engine) ImportFile(ctx context.Context, entityID int64, src, quality st
 		}
 		pl.EntityID = entityID
 		dst = filepath.Join(t.root.Path, pl.Rel)
-		if err := e.place(ctx, t, pl, dst, core.Release{}); err != nil {
+		if _, err := e.place(ctx, t, pl, dst, core.Release{}); err != nil {
 			return "", err
 		}
 	}

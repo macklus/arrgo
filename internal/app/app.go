@@ -25,6 +25,7 @@ import (
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/movie"
+	"github.com/macklus/arrgo/internal/media/tv"
 	"github.com/macklus/arrgo/internal/mediaserver"
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/metadata/tmdb"
@@ -136,12 +137,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		return cfg.TMDB.APIKey
 	}}
 	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.TMDB}}
-	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}}
+	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}}
 
 	a.Batcher = &mediaserver.Batcher{Servers: a.Registry.MediaServers, Window: time.Duration(cfg.Engine.NotifyWindowSec) * time.Second, Log: log}
 	a.Indexer = &indexer.Manager{Index: a.Index, App: a.Repo, Factories: a.Registry.SourceFactories(), Events: a.Events, Log: log}
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
-		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir,
+		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir, Meta: a.Meta,
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
 	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log}
 	a.Engine.Announce = a.Notify
@@ -286,6 +287,7 @@ func (a *App) maintenance(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			a.Engine.RefreshAll(ctx)
 			if n, err := a.Indexer.Purge(ctx, time.Duration(a.Cfg.Index.RetentionDays)*24*time.Hour); err != nil {
 				a.Log.Warn("index purge", "err", err)
 			} else if n > 0 {

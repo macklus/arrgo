@@ -59,6 +59,7 @@ type Engine struct {
 	Announce Announcer
 	Unpack   Unpacker
 	Probe    Prober
+	Meta     MetaGetter // refreshes series episodes (nil = no refresh)
 	Events   *events.Hub
 	Log      *slog.Logger
 
@@ -328,6 +329,9 @@ func (e *Engine) SearchEntity(ctx context.Context, id int64, active bool) error 
 		if j.State != core.StateWanted {
 			continue
 		}
+		if e.coveredByActive(ctx, ent) {
+			continue // a season pack being downloaded already contains it
+		}
 		if err := e.searchJob(ctx, &j, active); err != nil {
 			errs = append(errs, err)
 		}
@@ -360,6 +364,7 @@ func (e *Engine) candidates(ctx context.Context, t target, active bool) ([]decid
 		}
 		items = append(items, found...)
 	}
+	missingInSeason := -1
 	seen := map[string]bool{}
 	var out []decide.Candidate
 	for _, it := range items {
@@ -371,9 +376,71 @@ func (e *Engine) candidates(ctx context.Context, t target, active bool) ([]decid
 		if !t.handler.Match(t.ent, t.parent, it.Parsed) {
 			continue
 		}
-		out = append(out, decide.Candidate{Release: core.Release{Item: it.Item, EntityID: t.ent.ID}, SeenAt: it.SeenAt})
+		c := decide.Candidate{Release: core.Release{Item: it.Item, EntityID: t.ent.ID}, SeenAt: it.SeenAt}
+		if t.parent != nil && it.Parsed.FullSeason {
+			if missingInSeason < 0 {
+				missingInSeason = e.missingInSeason(ctx, t)
+			}
+			// Prefer a pack when several episodes of the season are missing, single
+			// episodes otherwise (a pack would re-download what we have).
+			if missingInSeason >= 2 {
+				c.Bonus = 50_000
+			} else {
+				c.Bonus = -50_000
+			}
+		}
+		out = append(out, c)
 	}
 	return out, nil
+}
+
+// missingInSeason counts the monitored, aired episodes without a file in the target's season.
+func (e *Engine) missingInSeason(ctx context.Context, t target) int {
+	mon := true
+	eps, err := e.App.Entities(ctx, store.EntityFilter{ParentID: t.parent.ID, Season: t.ent.Season, Monitored: &mon})
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, ep := range eps {
+		if Available(ep, t.parent, e.now()) && !e.App.HasFile(ctx, ep.ID) {
+			n++
+		}
+	}
+	return n
+}
+
+// coveredByActive reports whether a download in progress for a sibling episode (a season
+// or multi-episode pack) already contains ent.
+func (e *Engine) coveredByActive(ctx context.Context, ent core.Entity) bool {
+	if ent.ParentID == 0 {
+		return false
+	}
+	h, err := e.Kinds.Get(ent.Kind)
+	if err != nil {
+		return false
+	}
+	parent, err := e.App.Entity(ctx, ent.ParentID)
+	if err != nil {
+		return false
+	}
+	jobs, err := e.App.Jobs(ctx, 0, core.StateGrabbed, core.StateDownloading, core.StateDownloaded, core.StateVerifying, core.StateUnpacking, core.StateImporting)
+	if err != nil {
+		return false
+	}
+	for _, j := range jobs {
+		if j.EntityID == ent.ID {
+			continue
+		}
+		sib, err := e.App.Entity(ctx, j.EntityID)
+		if err != nil || sib.ParentID != ent.ParentID {
+			continue
+		}
+		if h.Match(ent, &parent, j.Release.Parsed) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) decide(ctx context.Context, t target, cands []decide.Candidate) decide.Result {
