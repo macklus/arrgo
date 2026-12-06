@@ -16,6 +16,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/library"
+	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/pipeline"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/unpack"
@@ -172,15 +173,23 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 		return err
 	}
 	j.Imported = nil
-	placed := map[string]int64{} // destination → library file id
+	// Only placements the profile accepts: other episodes of a pack never downgrade.
+	var keep []core.Placement
 	for _, pl := range plan {
-		dst := filepath.Join(t.root.Path, pl.Rel)
-		// Other episodes of a pack only replace files the profile would upgrade.
 		if pl.EntityID != t.ent.ID && e.App.HasFile(ctx, pl.EntityID) {
 			if ok, _ := t.profile.Accept(e.App.BestQuality(ctx, pl.EntityID), pl.Quality, false); !ok {
 				continue
 			}
 		}
+		keep = append(keep, pl)
+	}
+	upgraded, err := e.recycleReplaced(ctx, t, keep)
+	if err != nil {
+		return err
+	}
+	placed := map[string]int64{} // destination → library file id
+	for _, pl := range keep {
+		dst := filepath.Join(t.root.Path, pl.Rel)
 		if fid, ok := placed[dst]; ok {
 			// Multi-episode file: already imported for its first episode.
 			if err := e.App.LinkFile(ctx, fid, pl.EntityID); err != nil {
@@ -189,7 +198,7 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 			e.closeWanted(ctx, pl.EntityID, j.ID)
 			continue
 		}
-		fid, err := e.place(ctx, t, pl, dst, j.Release)
+		fid, err := e.place(ctx, t, pl, dst, j.Release, upgraded[pl.EntityID])
 		if err != nil {
 			return err
 		}
@@ -202,8 +211,8 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 	if t.parent != nil {
 		top = *t.parent
 	}
-	if top.Path == "" && len(plan) > 0 {
-		top.Path = strings.SplitN(filepath.ToSlash(plan[0].Rel), "/", 2)[0]
+	if top.Path == "" && len(keep) > 0 {
+		top.Path = media.TopFolder(keep[0].Rel, core.FolderDepth(t.handler))
 		_, _ = e.App.SaveEntity(ctx, top)
 	}
 	if e.Media != nil {
@@ -214,28 +223,49 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 
 // place imports one file: moves the old file of the entity to the recycle bin (upgrade),
 // hardlinks (or copies) the new one, records it and writes history.
-func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst string, rel core.Release) (int64, error) {
+// recycleReplaced moves to the recycle bin the files of the entities being imported that
+// the new placements replace, once per entity. It reports which entities were upgraded.
+func (e *Engine) recycleReplaced(ctx context.Context, t target, plan []core.Placement) (map[int64]bool, error) {
+	dsts := map[string]bool{}
+	entities := map[int64]bool{}
+	for _, pl := range plan {
+		dsts[filepath.Join(t.root.Path, pl.Rel)] = true
+		entities[pl.EntityID] = true
+	}
+	upgraded := map[int64]bool{}
+	for id := range entities {
+		old, err := e.App.FilesForEntity(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range old {
+			if f.EntityID != id {
+				continue // a child's or another episode's file
+			}
+			root, err := e.App.RootFolder(ctx, f.RootID)
+			if err != nil {
+				continue
+			}
+			oldPath := filepath.Join(root.Path, f.RelPath)
+			if dsts[oldPath] {
+				continue // the same destination: handled by place (resumed import or same name)
+			}
+			if err := e.recycle(oldPath); err != nil && !os.IsNotExist(err) {
+				return nil, fmt.Errorf("recycle old file: %w", err)
+			}
+			_ = e.App.DeleteFile(ctx, f.ID)
+			upgraded[id] = true
+		}
+	}
+	return upgraded, nil
+}
+
+// place imports one file: hardlinks (or copies) it, records it, probes it and writes history.
+func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst string, rel core.Release, upgrade bool) (int64, error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return 0, fmt.Errorf("create %s: %w", filepath.Dir(dst), err)
 	}
-	upgrade := false
-	old, _ := e.App.FilesForEntity(ctx, pl.EntityID)
-	for _, f := range old {
-		if f.EntityID != pl.EntityID {
-			continue
-		}
-		root, err := e.App.RootFolder(ctx, f.RootID)
-		if err != nil {
-			continue
-		}
-		oldPath := filepath.Join(root.Path, f.RelPath)
-		if oldPath == dst && sameFile(oldPath, pl.Src) {
-			continue // already imported (pipeline resumed after a restart)
-		}
-		if err := e.recycle(oldPath); err != nil && !os.IsNotExist(err) {
-			return 0, fmt.Errorf("recycle old file: %w", err)
-		}
-		_ = e.App.DeleteFile(ctx, f.ID)
+	if existing, err := e.App.FileByPath(ctx, t.root.ID, mustRel(t.root.Path, dst)); err == nil && !sameFile(dst, pl.Src) && existing.EntityID == pl.EntityID {
 		upgrade = true
 	}
 	if !sameFile(dst, pl.Src) {
@@ -323,6 +353,14 @@ func (e *Engine) recycle(path string) error {
 		return os.Remove(path)
 	}
 	return nil
+}
+
+func mustRel(base, p string) string {
+	r, err := filepath.Rel(base, p)
+	if err != nil {
+		return p
+	}
+	return r
 }
 
 func sameFile(a, b string) bool {

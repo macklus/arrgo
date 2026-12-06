@@ -61,6 +61,14 @@ type Config struct {
 		URL    string `yaml:"url"`     // API base, for tests and proxies
 	} `yaml:"tmdb"`
 
+	MusicBrainz struct {
+		URL string `yaml:"url"` // web service base, for tests and mirrors
+	} `yaml:"musicbrainz"`
+
+	OpenLibrary struct {
+		URL string `yaml:"url"`
+	} `yaml:"openlibrary"`
+
 	Telegram struct {
 		APIID   int    `yaml:"api_id"`   // from https://my.telegram.org
 		APIHash string `yaml:"api_hash"` // from https://my.telegram.org

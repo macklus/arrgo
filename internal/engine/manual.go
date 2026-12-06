@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/store"
 )
 
@@ -41,7 +42,11 @@ func (e *Engine) ImportFile(ctx context.Context, entityID int64, src, quality st
 		}
 		pl.EntityID = entityID
 		dst = filepath.Join(t.root.Path, pl.Rel)
-		if _, err := e.place(ctx, t, pl, dst, core.Release{}); err != nil {
+		upgraded, err := e.recycleReplaced(ctx, t, []core.Placement{pl})
+		if err != nil {
+			return "", err
+		}
+		if _, err := e.place(ctx, t, pl, dst, core.Release{}, upgraded[entityID]); err != nil {
 			return "", err
 		}
 	}
@@ -54,7 +59,7 @@ func (e *Engine) ImportFile(ctx context.Context, entityID int64, src, quality st
 	}
 	if top.Path == "" {
 		rel, _ := filepath.Rel(t.root.Path, dst)
-		top.Path = strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
+		top.Path = media.TopFolder(rel, core.FolderDepth(t.handler))
 		_, _ = e.App.SaveEntity(ctx, top)
 	}
 	if j, err := e.App.ActiveJob(ctx, entityID); err == nil && j.State == core.StateWanted {
@@ -152,7 +157,9 @@ func (e *Engine) Organize(ctx context.Context, topID int64) (int, error) {
 		if top, err := e.App.Entity(ctx, topID); err == nil && len(plan) > 0 {
 			root, _ := e.App.RootFolder(ctx, plan[0].File.RootID)
 			rel, _ := filepath.Rel(root.Path, plan[0].To)
-			top.Path = strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
+			if h, err := e.Kinds.Get(top.Kind); err == nil {
+				top.Path = media.TopFolder(rel, core.FolderDepth(h))
+			}
 			_, _ = e.App.SaveEntity(ctx, top)
 		}
 	}

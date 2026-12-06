@@ -117,3 +117,24 @@ func YearClose(a, b int) bool {
 	d := a - b
 	return d >= -1 && d <= 1
 }
+
+// TopFolder returns the first depth components of a relative path.
+func TopFolder(rel string, depth int) string {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if depth < 1 {
+		depth = 1
+	}
+	if len(parts) <= depth {
+		depth = len(parts) - 1
+		if depth < 1 {
+			depth = 1
+		}
+	}
+	return strings.Join(parts[:depth], "/")
+}
+
+// SameName compares two names normalised (artists, authors).
+func SameName(a, b string) bool {
+	na, nb := textnorm.Title(a), textnorm.Title(b)
+	return na != "" && (na == nb || strings.HasPrefix(na, nb+" ") || strings.HasPrefix(nb, na+" "))
+}

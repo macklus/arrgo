@@ -170,3 +170,17 @@ type MediaHandler interface {
 type PathParser interface {
 	ParsePath(rel string) (Parsed, bool)
 }
+
+// FolderDepther is implemented by kinds whose item folder is more than one level deep
+// inside the root folder ("Artist/Album (Year)" is 2).
+type FolderDepther interface {
+	FolderDepth() int
+}
+
+// FolderDepth returns how many path components name an item folder for a handler.
+func FolderDepth(h MediaHandler) int {
+	if d, ok := h.(FolderDepther); ok && d.FolderDepth() > 0 {
+		return d.FolderDepth()
+	}
+	return 1
+}

@@ -25,11 +25,15 @@ import (
 	"github.com/macklus/arrgo/internal/indexpack"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/book"
 	"github.com/macklus/arrgo/internal/media/movie"
+	"github.com/macklus/arrgo/internal/media/music"
 	"github.com/macklus/arrgo/internal/media/tv"
 	"github.com/macklus/arrgo/internal/mediaserver"
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/metadata/metadb"
+	"github.com/macklus/arrgo/internal/metadata/musicbrainz"
+	"github.com/macklus/arrgo/internal/metadata/openlibrary"
 	"github.com/macklus/arrgo/internal/metadata/tmdb"
 	"github.com/macklus/arrgo/internal/metanode"
 	"github.com/macklus/arrgo/internal/notify"
@@ -156,8 +160,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Close()
 		return nil, err
 	}
-	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.MetaTMDB, a.TMDB}}
-	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}}
+	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.MetaTMDB, a.TMDB,
+		musicbrainz.New(cfg.MusicBrainz.URL, a.Cache), openlibrary.New(cfg.OpenLibrary.URL, a.Cache)}}
+	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}, core.KindMusic: music.Handler{}, core.KindBook: book.Handler{}}
 
 	key, err := pack.LoadOrCreateKey(filepath.Join(cfg.ConfigDir, "keys", "ed25519"))
 	if err != nil {

@@ -288,7 +288,7 @@ func (s *Scanner) identify(ctx context.Context, root store.RootFolder, h core.Me
 	if !ok {
 		return nil, 0, "", fmt.Errorf("cannot parse %s", rel)
 	}
-	folder := strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
+	folder := media.TopFolder(rel, core.FolderDepth(h))
 	top, seen := cache[folder]
 	if !seen {
 		e, created, err := s.resolveTop(ctx, root, folder, p)
@@ -330,9 +330,17 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 		}
 	}
 	norm := textnorm.Title(p.Title)
+	creator := func(e core.Entity) bool { // same artist/author when both are known
+		for _, k := range []struct{ have, want string }{{e.Extra["artist"], p.Artist}, {e.Extra["author"], p.Author}} {
+			if k.have != "" && k.want != "" && !media.SameName(k.have, k.want) {
+				return false
+			}
+		}
+		return true
+	}
 	if ents, err := s.App.Entities(ctx, store.EntityFilter{Kind: root.Kind, ParentID: -1, TitleNorm: []string{norm}}); err == nil {
 		for _, e := range ents {
-			if media.YearClose(e.Year, p.Year) {
+			if media.YearClose(e.Year, p.Year) && creator(e) {
 				return e, false, nil
 			}
 		}
@@ -343,12 +351,19 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 			ent, _ = s.Meta.Get(ctx, root.Kind, id)
 		}
 		if ent == nil {
-			res, err := s.Meta.Lookup(ctx, core.Query{Kind: root.Kind, Text: p.Title, Year: p.Year})
+			text := p.Title
+			if who := p.Artist + p.Author; who != "" {
+				text = who + " - " + p.Title
+			}
+			res, err := s.Meta.Lookup(ctx, core.Query{Kind: root.Kind, Text: text, Year: p.Year})
 			if err == nil {
 				for _, r := range res {
-					if media.YearClose(r.Year, p.Year) && containsNorm(media.AltTitles(r), norm) {
-						if k := r.IDs["tmdb"]; k != "" {
-							ent, _ = s.Meta.Get(ctx, root.Kind, k)
+					if media.YearClose(r.Year, p.Year) && containsNorm(media.AltTitles(r), norm) && creator(r) {
+						for _, prov := range []string{"tmdb", "mbid", "olid"} {
+							if k := r.IDs[prov]; k != "" {
+								ent, _ = s.Meta.Get(ctx, root.Kind, k)
+								break
+							}
 						}
 						if ent == nil {
 							rr := r
