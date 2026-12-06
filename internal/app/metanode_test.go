@@ -16,6 +16,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/auth"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/metanode/metanodetest"
 )
 
 // Done-when of iteration 9: an instance resolves movies without calling TMDB.
@@ -44,17 +45,27 @@ func TestFriendResolvesMoviesFromMetanode(t *testing.T) {
 	// The metanode.
 	nodeCfg := testConfig(t)
 	nodeCfg.Mode, nodeCfg.TMDB.URL, nodeCfg.TMDB.APIKey = "metanode", tmdbAPI.URL, "k"
-	nodeCfg.Metanode.ExportURL = tmdbAPI.URL + "/exports"
+	dumps := metanodetest.New(t)
+	nodeCfg.Metanode.Providers = "tmdb, musicbrainz, openlibrary, imdb"
+	nodeCfg.Metanode.TMDB.ExportURL = tmdbAPI.URL + "/exports"
+	nodeCfg.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+	nodeCfg.Metanode.OpenLibrary.DumpURL = dumps.URL + "/ol"
+	nodeCfg.Metanode.IMDb.DatasetURL, nodeCfg.Metanode.IMDb.WikidataURL = dumps.URL+"/imdb", dumps.URL+"/sparql"
 	node, err := New(ctx, nodeCfg, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer node.Close()
-	if err := node.Node.Sync(ctx); err != nil {
-		t.Fatal(err)
+	if len(node.Nodes) != 4 {
+		t.Fatalf("nodes %d", len(node.Nodes))
 	}
-	if _, err := node.Node.Publish(ctx); err != nil {
-		t.Fatal(err)
+	for _, n := range node.Nodes {
+		if err := n.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := n.Publish(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	nodeSrv := httptest.NewServer(node.Web)
 	defer nodeSrv.Close()
@@ -64,7 +75,7 @@ func TestFriendResolvesMoviesFromMetanode(t *testing.T) {
 	friendTMDB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(500) }))
 	defer friendTMDB.Close()
 	cfg := testConfig(t)
-	cfg.TMDB.URL = friendTMDB.URL
+	cfg.TMDB.URL, cfg.MusicBrainz.URL, cfg.OpenLibrary.URL = friendTMDB.URL, friendTMDB.URL, friendTMDB.URL
 	friend, err := New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +101,20 @@ func TestFriendResolvesMoviesFromMetanode(t *testing.T) {
 	if err != nil || m.Extra["runtime"] != "136" {
 		t.Fatalf("movie added from pack metadata: %+v %v", m, err)
 	}
+	// Albums, books and IMDb ids resolve from the other packs.
+	if res, err := friend.Meta.Lookup(ctx, core.Query{Kind: core.KindMusic, Text: "Radiohead - Kid A"}); err != nil || len(res) == 0 || res[0].IDs["mbid"] != "rg-kida" {
+		t.Fatalf("album: %+v %v", res, err)
+	}
+	if e, err := friend.Meta.Get(ctx, core.KindBook, "OL1W"); err != nil || e.Extra["author"] != "Frank Herbert" {
+		t.Fatalf("book: %+v %v", e, err)
+	}
+	if res, err := friend.Meta.Lookup(ctx, core.Query{Kind: core.KindTV, Text: "imdb:tt0903747"}); err != nil || len(res) != 1 || res[0].IDs["tmdb"] != "1396" {
+		t.Fatalf("series by imdb id: %+v %v", res, err)
+	}
+	if !strings.Contains(w.page("/settings/packs"), "meta-musicbrainz.db: 2 music") {
+		t.Fatal("packs page lists the meta databases")
+	}
 	if calls.Load() != 0 {
-		t.Fatalf("the friend called TMDB %d times", calls.Load())
+		t.Fatalf("the friend called the live APIs %d times", calls.Load())
 	}
 }

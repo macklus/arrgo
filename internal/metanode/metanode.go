@@ -1,22 +1,24 @@
-// Package metanode maintains one metadata provider in a local meta-<provider>.db and publishes
-// it as signed metadata packs (a full "lite" pack plus daily deltas) that friends' instances
-// import, so they resolve metadata without calling the provider.
+// Package metanode maintains metadata providers in local meta-<provider>.db databases and
+// publishes them as signed metadata packs (a full "lite" pack plus deltas) that friends'
+// instances import, so they resolve metadata without calling the providers.
 //
-// For TMDB the node seeds the database from the daily ID exports (titles above a popularity
-// threshold, details fetched through the API) and keeps it current with /changes.
+// Each provider is a Source:
+//   - tmdb: daily ID exports (above a popularity threshold), details through the API, /changes;
+//   - musicbrainz: the JSON dumps (release groups), re-imported when a new dump appears;
+//   - openlibrary: the monthly works/authors dumps plus the daily recent changes;
+//   - imdb: the IMDb TSV datasets (titles above a vote threshold, episodes) with TMDB ids
+//     cross-referenced through Wikidata.
 package metanode
 
 import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,27 +26,34 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/metadata/metadb"
-	"github.com/macklus/arrgo/internal/metadata/tmdb"
 	"github.com/macklus/arrgo/internal/pack"
 )
 
+// Source maintains one provider's data in its meta database.
+type Source interface {
+	Provider() string
+	Kinds() []core.MediaKind
+	// Sync brings db up to date. Records are stored with db.PutAt(…, now), which only
+	// marks real changes, so the next delta pack carries just those.
+	Sync(ctx context.Context, db *metadb.DB, now time.Time) error
+}
+
 // Node maintains and publishes one provider.
 type Node struct {
-	Provider      string // tmdb
-	TMDB          *tmdb.Client
-	DB            *metadb.DB
-	Key           ed25519.PrivateKey
-	Publisher     func() string
-	Dir           string // /config/packs/outgoing/meta
-	ExportURL     string // TMDB daily exports base (tests)
-	MinPopularity float64
-	MaxItems      int // per kind on the first seed (0 = no limit)
-	FullEvery     time.Duration
-	Log           *slog.Logger
-	Now           func() time.Time
+	Source    Source
+	DB        *metadb.DB
+	Key       ed25519.PrivateKey
+	Publisher func() string
+	Dir       string // /config/packs/outgoing/meta/<provider>
+	FullEvery time.Duration
+	Log       *slog.Logger
+	Now       func() time.Time
 
 	mu sync.Mutex
 }
+
+// Provider is the name of the maintained provider.
+func (n *Node) Provider() string { return n.Source.Provider() }
 
 func (n *Node) now() time.Time {
 	if n.Now != nil {
@@ -55,7 +64,10 @@ func (n *Node) now() time.Time {
 
 // Index is index.json: the packs a node offers, oldest first.
 type Index struct {
-	Provider  string      `json:"provider"`
+	// Providers is set on the node's top index.json (/packs/meta/index.json): the feeds of
+	// each provider live under /packs/meta/<provider>/.
+	Providers []string    `json:"providers,omitempty"`
+	Provider  string      `json:"provider,omitempty"`
 	Publisher string      `json:"publisher"`
 	PubKey    string      `json:"pubkey"`
 	Packs     []IndexPack `json:"packs"`
@@ -71,102 +83,21 @@ type IndexPack struct {
 	Created time.Time `json:"created"`
 }
 
-var kinds = []core.MediaKind{core.KindMovie, core.KindTV}
-
-// Sync seeds the database the first time and applies the provider's changes afterwards.
+// Sync brings the provider's database up to date.
 func (n *Node) Sync(ctx context.Context) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.Provider != "tmdb" || n.TMDB == nil {
-		return fmt.Errorf("metanode: provider %q is not supported", n.Provider)
-	}
-	if !n.TMDB.Configured() {
-		return errors.New("metanode: a TMDB API key is required")
-	}
-	last, _ := strconv.ParseInt(n.DB.State(ctx, "last_sync"), 10, 64)
 	start := n.now()
-	for _, k := range kinds {
-		var ids []string
-		var pops map[string]float64
-		if last == 0 {
-			entries, err := n.TMDB.ExportIDs(ctx, n.ExportURL, k, start.AddDate(0, 0, -1), n.MinPopularity)
-			if err != nil {
-				return err
-			}
-			sort.Slice(entries, func(i, j int) bool { return entries[i].Popularity > entries[j].Popularity })
-			if n.MaxItems > 0 && len(entries) > n.MaxItems {
-				entries = entries[:n.MaxItems]
-			}
-			pops = map[string]float64{}
-			for _, e := range entries {
-				id := strconv.FormatInt(e.ID, 10)
-				ids = append(ids, id)
-				pops[id] = e.Popularity
-			}
-		} else {
-			since := time.Unix(last, 0).Add(-time.Hour)
-			if start.Sub(since) > 13*24*time.Hour {
-				since = start.Add(-13 * 24 * time.Hour)
-			}
-			changed, err := n.TMDB.Changes(ctx, k, since)
-			if err != nil {
-				return err
-			}
-			// Only refresh what the node already carries: new titles come with the next seed.
-			for _, id := range changed {
-				if _, err := n.DB.Get(ctx, k, id); err == nil {
-					ids = append(ids, id)
-				}
-			}
-		}
-		if err := n.fetch(ctx, k, ids, pops); err != nil {
-			return err
-		}
+	if err := n.Source.Sync(ctx, n.DB, start); err != nil {
+		return fmt.Errorf("metanode %s: %w", n.Provider(), err)
 	}
 	if err := n.DB.SetState(ctx, "last_sync", strconv.FormatInt(start.Unix(), 10)); err != nil {
 		return err
 	}
 	if n.Log != nil {
-		n.Log.Info("metanode synced", "provider", n.Provider, "entities", n.DB.Count(ctx))
+		n.Log.Info("metanode synced", "provider", n.Provider(), "entities", n.DB.Count(ctx))
 	}
 	return nil
-}
-
-func (n *Node) fetch(ctx context.Context, k core.MediaKind, ids []string, pops map[string]float64) error {
-	batch := make([]metadb.Record, 0, 100)
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
-		}
-		err := n.DB.PutAt(ctx, batch, n.now())
-		batch = batch[:0]
-		return err
-	}
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		e, err := n.TMDB.Get(ctx, k, id)
-		var ra *core.RetryAfterError
-		if errors.As(err, &ra) {
-			time.Sleep(ra.After)
-			e, err = n.TMDB.Get(ctx, k, id)
-		}
-		if errors.Is(err, core.ErrNotFound) {
-			batch = append(batch, metadb.Record{Kind: k, ID: id, Deleted: true})
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		batch = append(batch, metadb.Record{Kind: k, ID: id, Popularity: pops[id], Entity: e})
-		if len(batch) == cap(batch) {
-			if err := flush(); err != nil {
-				return err
-			}
-		}
-	}
-	return flush()
 }
 
 func (n *Node) readIndex() Index {
@@ -175,7 +106,7 @@ func (n *Node) readIndex() Index {
 	if err == nil {
 		_ = json.Unmarshal(b, &idx)
 	}
-	idx.Provider, idx.PubKey = n.Provider, pack.PublicKey(n.Key)
+	idx.Provider, idx.PubKey = n.Provider(), pack.PublicKey(n.Key)
 	if n.Publisher != nil {
 		idx.Publisher = n.Publisher()
 	}
@@ -224,11 +155,11 @@ func (n *Node) Publish(ctx context.Context) (*IndexPack, error) {
 		kind = "full"
 	}
 	ip := IndexPack{Full: full, From: since.Unix(), To: now.Unix(), Count: len(recs), Created: now.UTC(),
-		File: fmt.Sprintf("meta-%s-%s-%s.tar.zst", n.Provider, kind, now.UTC().Format("20060102-150405"))}
+		File: fmt.Sprintf("meta-%s-%s-%s.tar.zst", n.Provider(), kind, now.UTC().Format("20060102-150405"))}
 	if since.IsZero() {
 		ip.From = 0
 	}
-	m := pack.Manifest{Kind: pack.KindMetadata, Source: n.Provider, From: strconv.FormatInt(ip.From, 10), To: strconv.FormatInt(ip.To, 10),
+	m := pack.Manifest{Kind: pack.KindMetadata, Source: n.Provider(), From: strconv.FormatInt(ip.From, 10), To: strconv.FormatInt(ip.To, 10),
 		Full: full, Count: len(recs), Publisher: idx.Publisher}
 	f, err := os.Create(filepath.Join(n.Dir, ip.File))
 	if err != nil {
@@ -296,7 +227,7 @@ func (n *Node) Run(ctx context.Context, every time.Duration) {
 	for {
 		if err := n.Sync(ctx); err != nil {
 			if n.Log != nil {
-				n.Log.Warn("metanode sync failed", "err", err)
+				n.Log.Warn("metanode sync failed", "provider", n.Provider(), "err", err)
 			}
 		} else if _, err := n.Publish(ctx); err != nil && n.Log != nil {
 			n.Log.Warn("metanode publish failed", "err", err)
@@ -307,4 +238,32 @@ func (n *Node) Run(ctx context.Context, every time.Duration) {
 		case <-time.After(every):
 		}
 	}
+}
+
+// Directory serves the node's top index.json listing its providers, and each provider's
+// feed under /<provider>/ (mounted at /packs/meta/).
+func Directory(nodes []*Node) http.Handler {
+	byName := map[string]*Node{}
+	var names []string
+	for _, n := range nodes {
+		byName[n.Provider()] = n
+		names = append(names, n.Provider())
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/")
+		if rest == "index.json" {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(Index{Providers: names})
+			return
+		}
+		prov, file, ok := strings.Cut(rest, "/")
+		n := byName[prov]
+		if !ok || n == nil {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = "/" + file
+		n.Handler().ServeHTTP(w, r2)
+	})
 }

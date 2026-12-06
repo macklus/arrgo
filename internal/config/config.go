@@ -3,10 +3,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -112,12 +114,35 @@ type Config struct {
 	} `yaml:"login"`
 
 	Metanode struct {
-		Provider      string  `yaml:"provider"`       // tmdb
-		IntervalMin   int     `yaml:"interval_min"`   // sync and delta publication interval
-		ExportURL     string  `yaml:"export_url"`     // TMDB daily ID exports base
-		MinPopularity float64 `yaml:"min_popularity"` // titles below this popularity are not mirrored
-		MaxItems      int     `yaml:"max_items"`      // per kind on the first seed (0 = no limit)
-		FullEveryDays int     `yaml:"full_every_days"`
+		Providers     string `yaml:"providers"`    // comma separated: tmdb, musicbrainz, openlibrary, imdb
+		IntervalMin   int    `yaml:"interval_min"` // sync and delta publication interval
+		FullEveryDays int    `yaml:"full_every_days"`
+
+		TMDB struct {
+			ExportURL     string  `yaml:"export_url"`     // daily ID exports base
+			MinPopularity float64 `yaml:"min_popularity"` // titles below this popularity are not mirrored
+			MaxItems      int     `yaml:"max_items"`      // per kind on the first seed (0 = no limit)
+		} `yaml:"tmdb"`
+
+		MusicBrainz struct {
+			DumpURL  string `yaml:"dump_url"`  // JSON dumps base
+			Types    string `yaml:"types"`     // primary types kept, comma separated ("" = all)
+			MaxItems int    `yaml:"max_items"` // most voted release groups kept (0 = no limit)
+		} `yaml:"musicbrainz"`
+
+		OpenLibrary struct {
+			DumpURL      string `yaml:"dump_url"`      // monthly dumps base
+			RequireCover bool   `yaml:"require_cover"` // skip works without a cover
+			MaxItems     int    `yaml:"max_items"`     // works kept from a dump (0 = no limit)
+			MaxChanges   int    `yaml:"max_changes"`   // works refreshed per sync from recent changes
+		} `yaml:"openlibrary"`
+
+		IMDb struct {
+			DatasetURL  string `yaml:"dataset_url"`  // TSV datasets base
+			WikidataURL string `yaml:"wikidata_url"` // SPARQL endpoint for TMDB ids ("off" = none)
+			MinVotes    int    `yaml:"min_votes"`    // titles with fewer votes are not mirrored
+			MaxItems    int    `yaml:"max_items"`    // per kind (0 = no limit)
+		} `yaml:"imdb"`
 	} `yaml:"metanode"`
 
 	Metadata struct {
@@ -144,10 +169,14 @@ func Defaults() Config {
 	c.Recycle.Days = 7
 	c.Login.MaxAttempts = 10
 	c.Login.WindowMin = 15
-	c.Metanode.Provider = "tmdb"
+	c.Metanode.Providers = "tmdb"
 	c.Metanode.IntervalMin = 1440
-	c.Metanode.MinPopularity = 5
 	c.Metanode.FullEveryDays = 7
+	c.Metanode.TMDB.MinPopularity = 5
+	c.Metanode.MusicBrainz.Types = "Album,EP"
+	c.Metanode.OpenLibrary.RequireCover = true
+	c.Metanode.OpenLibrary.MaxChanges = 2000
+	c.Metanode.IMDb.MinVotes = 1000
 	c.Metadata.FeedSyncMin = 360
 	return c
 }
@@ -177,8 +206,15 @@ func (c Config) Validate() error {
 	if c.Mode != "serve" && c.Mode != "metanode" {
 		return fmt.Errorf("mode %q: must be serve or metanode", c.Mode)
 	}
-	if c.Mode == "metanode" && c.Metanode.Provider != "tmdb" {
-		return fmt.Errorf("metanode.provider %q: only tmdb can be maintained", c.Metanode.Provider)
+	if c.Mode == "metanode" {
+		if len(c.MetanodeProviders()) == 0 {
+			return errors.New("metanode.providers: name at least one provider")
+		}
+		for _, p := range c.MetanodeProviders() {
+			if !slices.Contains(MetaProviders, p) {
+				return fmt.Errorf("metanode.providers: %q is not one of %s", p, strings.Join(MetaProviders, ", "))
+			}
+		}
 	}
 	for _, p := range c.Profiles {
 		if err := p.Validate(); err != nil {
@@ -269,6 +305,21 @@ func EnvKeys() []string {
 		}
 	}
 	walk(reflect.TypeOf(Config{}), "ARRGO")
+	return out
+}
+
+// MetaProviders are the metadata providers a metanode can maintain.
+var MetaProviders = []string{"tmdb", "musicbrainz", "openlibrary", "imdb"}
+
+// MetanodeProviders returns the providers listed in metanode.providers.
+func (c Config) MetanodeProviders() []string {
+	var out []string
+	for _, p := range strings.FieldsFunc(c.Metanode.Providers, func(r rune) bool { return r == ',' || r == ' ' }) {
+		p = strings.ToLower(p)
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
 	return out
 }
 

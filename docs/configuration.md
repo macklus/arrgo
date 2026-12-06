@@ -51,12 +51,23 @@ Booleans accept `true/false/1/0`.
 | `backup.keep` | `7` | Daily `app.db` backups kept in `/config/backups`. |
 | `login.max_attempts` | `10` | Failed logins allowed per IP in the window. |
 | `login.window_minutes` | `15` | Window of the login limiter. |
-| `metanode.provider` | `tmdb` | Provider maintained in metanode mode (only `tmdb`). |
+| `metanode.providers` | `tmdb` | Providers maintained in metanode mode, comma separated: `tmdb`, `musicbrainz`, `openlibrary`, `imdb`. See [packs](packs.md#running-a-metanode). |
 | `metanode.interval_min` | `1440` | Sync and delta pack interval in metanode mode. |
-| `metanode.export_url` | `https://files.tmdb.org/p/exports` | Base of TMDB's daily ID exports. |
-| `metanode.min_popularity` | `5` | Titles below this TMDB popularity are not mirrored. |
-| `metanode.max_items` | `0` | Cap per kind on the first seed (0 = no cap). |
 | `metanode.full_every_days` | `7` | A new full metadata pack every this many days; deltas in between. |
+| `metanode.tmdb.export_url` | `https://files.tmdb.org/p/exports` | Base of TMDB's daily ID exports. |
+| `metanode.tmdb.min_popularity` | `5` | Titles below this TMDB popularity are not mirrored. |
+| `metanode.tmdb.max_items` | `0` | Cap per kind on the first seed (0 = no cap). |
+| `metanode.musicbrainz.dump_url` | `https://data.metabrainz.org/pub/musicbrainz/data/json-dumps` | MusicBrainz JSON dumps. |
+| `metanode.musicbrainz.types` | `Album,EP` | Release group primary types mirrored (empty = all). |
+| `metanode.musicbrainz.max_items` | `0` | Most voted release groups kept (0 = all). |
+| `metanode.openlibrary.dump_url` | `https://openlibrary.org/data` | Open Library dumps. Recent changes and works use `openlibrary.url`. |
+| `metanode.openlibrary.require_cover` | `true` | Skip works without a cover. |
+| `metanode.openlibrary.max_items` | `0` | Works kept from a dump (0 = all). |
+| `metanode.openlibrary.max_changes` | `2000` | Works refreshed per sync from the recent changes. |
+| `metanode.imdb.dataset_url` | `https://datasets.imdbws.com` | IMDb TSV datasets. |
+| `metanode.imdb.wikidata_url` | `https://query.wikidata.org/sparql` | SPARQL endpoint for IMDb → TMDB ids (`off` = none). |
+| `metanode.imdb.min_votes` | `1000` | Titles with fewer IMDb votes are not mirrored. |
+| `metanode.imdb.max_items` | `0` | Cap per kind (0 = no cap). |
 | `metadata.feed_sync_minutes` | `360` | How often metadata pack feeds (Settings → Packs) are checked. |
 
 ## Example

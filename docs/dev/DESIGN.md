@@ -94,7 +94,7 @@ SQLite rules: WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`;
 
 ### Metadata packs (group of friends)
 - Same binary in `mode: metanode`; each friend maintains one provider and publishes signed lite packs + daily deltas.
-- TMDB (daily IDs + API + `/changes`), MusicBrainz (dump + replication), Open Library (monthly dump), IMDb TSV + Wikidata (ID cross-reference).
+- TMDB (daily IDs + API + `/changes`), MusicBrainz (JSON dumps), Open Library (monthly dump + recent changes), IMDb TSV + Wikidata (ID cross-reference). One instance can maintain several providers (`/packs/meta/<provider>/`).
 - Resolution: `meta-*.db` → `cache.db` → live API.
 
 ## 7. Qualities

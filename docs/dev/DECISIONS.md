@@ -140,7 +140,7 @@ Decision: trust on first use per publisher key. Packs an admin uploads or fetche
 ## 2026-12-06 — Metanode scope: TMDB, popularity-bounded mirror
 Context: DESIGN section 6 lists TMDB, MusicBrainz (dump + replication), Open Library (monthly dump) and IMDb TSV + Wikidata as metanode providers; mirroring all of TMDB means ~1M API calls, and the music/book dumps are tens of GB.
 Decision: the metanode maintains TMDB (movies and TV) seeded from the daily ID exports above `metanode.min_popularity`, refreshed through `/changes`. Packs are lite (core.Entity records). Music and books resolve through their live APIs. Recorded in PROGRESS as an open point for the user.
-Rejected: a full TMDB mirror (cost) and dump-based MusicBrainz/Open Library mirrors in this iteration.
+Rejected: a full TMDB mirror (cost) and dump-based MusicBrainz/Open Library mirrors in this iteration (done later, see "Metanode for every provider").
 
 ## 2026-12-06 — Metadata feeds over HTTP
 Decision: a metanode serves `index.json` and its signed packs publicly at `/packs/meta/` (read only, nothing else exposed); friends list feed URLs in Settings → Packs. Signatures, not transport, carry the trust.
@@ -157,3 +157,12 @@ Decision: the dev image marks `/src` as a git safe directory, and `deploy/dev/ar
 Context: downloaded files and Telegram uploads use many naming schemes the hard-coded parser did not know (`Cap.102`, "Temporada 1 Capitulo 3", `2of6`, bare `E05.mkv` inside a season folder), and new ones appear.
 Decision: the TV and movie parsers are driven by regular expressions with named groups (`internal/parse/rules.go`), stored in `parse_rules` (app migration 0009). Builtin rules are synced from the code on every start (pattern updates ship with arrgo; the enabled flag is the admin's), admin rules are added in Settings → Parsing and must parse their example. The schemes come from the common scene/P2P conventions, fansub naming and Spanish tracker formats (also handled by Sonarr/Radarr, guessit and PTN); no external code was copied. The parse version stored in the index is `Version*100000 + generation`, where the generation is bumped when the hash of the enabled rules changes, so the index is re-parsed after every change. Files inside folders take the missing season/title from up to three parent folders.
 Rejected: a hard-coded list only (needs a release for every new scheme); rules in config.yaml (no testing UI, no example check).
+
+## 2026-12-06 — Metanode for every provider
+Context: the user asked to extend the metanode beyond TMDB to every provider possible (DESIGN section 6: MusicBrainz, Open Library, IMDb + Wikidata).
+Decision: a `metanode.Source` per provider and one node (database, packs, feed) per provider, all on one instance (`metanode.providers`), served at `/packs/meta/<provider>/` with a directory `index.json` so friends add one URL.
+- MusicBrainz: the JSON dumps (`release-group.tar.xz`), not the PostgreSQL replication packets (they need a full MusicBrainz database). A new dump is detected through `LATEST` and fully compared; dumps come twice a week, which is fresh enough for albums. Track counts are not in that dump (they were unused anyway).
+- Open Library: monthly works and authors dumps (authors through a scratch table, not memory), works without covers skipped by default; between dumps the `recentchanges` feed refreshes the works the node carries (bounded by `max_changes`).
+- IMDb: the TSV datasets (ratings → titles above `min_votes`, episodes, basics), TMDB ids from Wikidata SPARQL (P4947 movies, P4983 series; optional). Keyed by IMDb id; it comes after the TMDB API in the chain, so it serves when there is no key and no TMDB packs.
+- metadb now stores data only when it changed (deltas carry real changes), sweeps what a full import no longer contains into tombstones (published in deltas), and indexes every id of a record (`entity_ids`) so `imdb:`/`tmdb:` ids resolve across databases. Music and books are searchable as "Artist - Album" / "Author - Title".
+Rejected: one provider per instance (more containers for the same friend); keeping everything in memory during dump imports.

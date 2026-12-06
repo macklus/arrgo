@@ -11,6 +11,7 @@ require (
 	github.com/gotd/td v0.177.0
 	github.com/klauspost/compress v1.20.5
 	github.com/labstack/echo/v5 v5.4.7
+	github.com/ulikunitz/xz v0.5.17
 	golang.org/x/crypto v0.60.0
 	golang.org/x/text v0.44.0
 	golift.io/xtractr v0.10.0
@@ -73,7 +74,6 @@ require (
 	github.com/stangelandcl/ppmd v0.1.1 // indirect
 	github.com/tam7t/hpkp v0.0.0-20160821193359-2b70b4024ed5 // indirect
 	github.com/therootcompany/xz v1.0.1 // indirect
-	github.com/ulikunitz/xz v0.5.17 // indirect
 	github.com/yuin/goldmark v1.8.5 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect

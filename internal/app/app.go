@@ -86,9 +86,11 @@ type App struct {
 	TG    telegram.API
 	Peers *telegram.Peers
 	Packs *indexpack.Service
-	// MetaTMDB is meta-tmdb.db: metadata from packs (or maintained here in metanode mode).
+	// MetaDBs are the meta-<provider>.db: metadata from packs (or maintained here in
+	// metanode mode). MetaTMDB is MetaDBs["tmdb"].
+	MetaDBs  map[string]*metadb.DB
 	MetaTMDB *metadb.DB
-	Node     *metanode.Node
+	Nodes    []*metanode.Node
 	Feeds    *metanode.Subscriber
 	Lists    *importlist.Runner
 	Web      *web.Server
@@ -162,12 +164,20 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		}
 		return cfg.TMDB.APIKey
 	}}
-	if a.MetaTMDB, err = metadb.Open(ctx, cfg.MetaPath("tmdb"), "tmdb", []core.MediaKind{core.KindMovie, core.KindTV}); err != nil {
-		a.Close()
-		return nil, err
+	a.MetaDBs = map[string]*metadb.DB{}
+	for prov, kinds := range map[string][]core.MediaKind{"tmdb": {core.KindMovie, core.KindTV}, "imdb": {core.KindMovie, core.KindTV},
+		"musicbrainz": {core.KindMusic}, "openlibrary": {core.KindBook}} {
+		if a.MetaDBs[prov], err = metadb.Open(ctx, cfg.MetaPath(prov), prov, kinds); err != nil {
+			a.Close()
+			return nil, err
+		}
 	}
-	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.MetaTMDB, a.TMDB,
-		musicbrainz.New(cfg.MusicBrainz.URL, a.Cache), openlibrary.New(cfg.OpenLibrary.URL, a.Cache)}}
+	a.MetaTMDB = a.MetaDBs["tmdb"]
+	mb, ol := musicbrainz.New(cfg.MusicBrainz.URL, a.Cache), openlibrary.New(cfg.OpenLibrary.URL, a.Cache)
+	// Per kind, local packs first, then the live API; IMDb packs serve movies and series
+	// when TMDB has no key and no packs.
+	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
+		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol}}
 	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}, core.KindMusic: music.Handler{}, core.KindBook: book.Handler{}}
 
 	key, err := pack.LoadOrCreateKey(filepath.Join(cfg.ConfigDir, "keys", "ed25519"))
@@ -183,13 +193,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			host, _ := os.Hostname()
 			return "arrgo@" + host
 		}}
-	a.Feeds = &metanode.Subscriber{DBs: map[string]*metadb.DB{"tmdb": a.MetaTMDB}, App: a.Repo, Fetch: a.Fetch, Log: log,
+	a.Feeds = &metanode.Subscriber{DBs: a.MetaDBs, App: a.Repo, Fetch: a.Fetch, Log: log,
 		Feeds: func() []string { return strings.Fields(a.Repo.Setting(context.Background(), SettingMetaFeeds, "")) }}
 	if cfg.Mode == "metanode" {
-		a.Node = &metanode.Node{Provider: cfg.Metanode.Provider, TMDB: a.TMDB, DB: a.MetaTMDB, Key: key, Publisher: a.Packs.Publisher,
-			Dir: filepath.Join(cfg.ConfigDir, "packs", "outgoing", "meta"), ExportURL: cfg.Metanode.ExportURL,
-			MinPopularity: cfg.Metanode.MinPopularity, MaxItems: cfg.Metanode.MaxItems,
-			FullEvery: time.Duration(cfg.Metanode.FullEveryDays) * 24 * time.Hour, Log: log}
+		for _, prov := range cfg.MetanodeProviders() {
+			a.Nodes = append(a.Nodes, &metanode.Node{Source: a.metaSource(prov, ol), DB: a.MetaDBs[prov], Key: key,
+				Publisher: a.Packs.Publisher, Dir: filepath.Join(cfg.ConfigDir, "packs", "outgoing", "meta", prov),
+				FullEvery: time.Duration(cfg.Metanode.FullEveryDays) * 24 * time.Hour, Log: log})
+		}
 	}
 	a.Batcher = &mediaserver.Batcher{Servers: a.Registry.MediaServers, Window: time.Duration(cfg.Engine.NotifyWindowSec) * time.Second, Log: log}
 	a.Indexer = &indexer.Manager{Index: a.Index, App: a.Repo, Factories: a.Registry.SourceFactories(), Events: a.Events, Log: log}
@@ -264,9 +275,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			SyncLists:         func(ctx context.Context) (int, error) { return a.Lists.SyncAll(ctx, true) },
 			ParseRulesChanged: a.parseRulesChanged},
 	})
-	if a.Node != nil {
+	if len(a.Nodes) > 0 {
 		// Friends download the published metadata packs from here, without logging in.
-		a.Web.E.GET("/packs/meta/*", echo.WrapHandler(http.StripPrefix("/packs/meta", a.Node.Handler())))
+		a.Web.E.GET("/packs/meta/*", echo.WrapHandler(http.StripPrefix("/packs/meta", metanode.Directory(a.Nodes))))
 	}
 	a.Web.OnComponentsChanged = func(table string) {
 		if table == store.TableNotifiers {
@@ -278,8 +289,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 
 // Close closes the databases.
 func (a *App) Close() {
-	if a.MetaTMDB != nil {
-		a.MetaTMDB.Close()
+	for _, db := range a.MetaDBs {
+		if db != nil {
+			db.Close()
+		}
 	}
 	for _, db := range []*store.DB{a.CacheDB, a.IndexDB, a.AppDB} {
 		if db != nil {
@@ -294,17 +307,24 @@ func (a *App) MetadataReady() bool {
 	if a.TMDB.Configured() {
 		return true
 	}
-	c := a.MetaTMDB.Count(context.Background())
-	return c[core.KindMovie]+c[core.KindTV] > 0
+	for _, p := range []string{"tmdb", "imdb"} {
+		c := a.MetaDBs[p].Count(context.Background())
+		if c[core.KindMovie]+c[core.KindTV] > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // metaPackInfo describes the metadata side for the packs page.
 func (a *App) metaPackInfo(ctx context.Context) *views.MetaPackInfo {
-	info := &views.MetaPackInfo{Mode: a.Cfg.Mode, Provider: a.Cfg.Metanode.Provider, Feeds: a.Repo.Setting(ctx, SettingMetaFeeds, "")}
-	for k, n := range a.MetaTMDB.Count(ctx) {
-		info.Databases = append(info.Databases, fmt.Sprintf("meta-tmdb.db: %d %s", n, k))
+	info := &views.MetaPackInfo{Mode: a.Cfg.Mode, Provider: strings.Join(a.Cfg.MetanodeProviders(), ", "), Feeds: a.Repo.Setting(ctx, SettingMetaFeeds, "")}
+	for _, prov := range config.MetaProviders {
+		for k, n := range a.MetaDBs[prov].Count(ctx) {
+			info.Databases = append(info.Databases, fmt.Sprintf("meta-%s.db: %d %s", prov, n, k))
+		}
 	}
-	if a.Node != nil {
+	if len(a.Nodes) > 0 {
 		info.FeedURL = strings.TrimRight(a.Cfg.BaseURL, "/") + "/packs/meta/"
 	}
 	return info
@@ -313,8 +333,10 @@ func (a *App) metaPackInfo(ctx context.Context) *views.MetaPackInfo {
 // Start launches the background loops (pollers, engine, maintenance) without the HTTP server.
 // In metanode mode only the provider sync, the backups and the sessions cleanup run.
 func (a *App) Start(ctx context.Context) {
-	if a.Node != nil {
-		go a.Node.Run(ctx, time.Duration(a.Cfg.Metanode.IntervalMin)*time.Minute)
+	if len(a.Nodes) > 0 {
+		for _, n := range a.Nodes {
+			go n.Run(ctx, time.Duration(a.Cfg.Metanode.IntervalMin)*time.Minute)
+		}
 		go a.dailyBackup(ctx)
 		go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
 		return

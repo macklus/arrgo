@@ -248,7 +248,7 @@ Open point for the user: the metanode maintains TMDB only; MusicBrainz, Open Lib
 
 ### How to test (iteration 9)
 
-1. Run a metanode next to the stack: inside `make up`, `ARRGO_MODE=metanode ARRGO_CONFIG_DIR=/tmp/metanode ARRGO_LISTEN=:7879 ARRGO_TMDB_API_KEY=<key> ARRGO_METANODE_MIN_POPULARITY=200 ARRGO_BASE_URL=http://localhost:7879 go run ./cmd/arrgo &` (a high popularity keeps the first seed small).
+1. Run a metanode next to the stack: inside `make up`, `ARRGO_MODE=metanode ARRGO_CONFIG_DIR=/tmp/metanode ARRGO_LISTEN=:7879 ARRGO_TMDB_API_KEY=<key> ARRGO_METANODE_TMDB_MIN_POPULARITY=200 ARRGO_BASE_URL=http://localhost:7879 go run ./cmd/arrgo &` (a high popularity keeps the first seed small).
 2. Wait for "metadata pack published" in its log; `curl localhost:7879/packs/meta/index.json` lists a full pack.
 3. On the main instance remove the TMDB key (**Settings → General → Remove the stored key**, and no `ARRGO_TMDB_API_KEY`), then **Settings → Packs → Metadata pack feeds**: `http://localhost:7879/packs/meta/` → **Save and sync now** → "meta-tmdb.db: N movie".
 4. **Movies → Add**: search a popular film → results come from the local metadata; add it. No TMDB key is set, so nothing could have called TMDB.
@@ -324,9 +324,25 @@ Done when: each extra with its test.
 4. Disable a builtin rule (e.g. cap-code) and restart (`make restart` in the container): it stays disabled.
 5. Downloaded pack with bare names: in the container `mkdir -p "/data/downloads/manual/Show.S01.1080p" && ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=1280x720:rate=5 "/data/downloads/manual/Show.S01.1080p/E02.mkv"`, then **Library → Manual import** of that folder for a series with S01E02 wanted: the file is matched to S01E02.
 
+## After iteration 11 — Metanode for every provider
+
+- [x] `metanode.Source` interface; one node per provider in `metanode.providers`, served under `/packs/meta/<provider>/` with a directory `index.json`; subscribers follow the directory (`TestNodeDirectoryServesEveryProvider`)
+- [x] TMDB source (as before), MusicBrainz JSON dumps (`TestMusicBrainzDumps`), Open Library dumps + recent changes (`TestOpenLibraryDumps`), IMDb datasets + Wikidata TMDB ids (`TestIMDbDatasetsWithWikidata`)
+- [x] Deltas carry only real changes and removals (tombstones); full imports sweep what disappeared; cross ids (`imdb:` ↔ `tmdb:`) and `Artist - Album` / `Author - Title` searches in every meta database
+- [x] Friends resolve movies, series, albums, books and IMDb ids without calling any API (`TestFriendResolvesMoviesFromMetanode`)
+- [x] Config `metanode.providers` and per-provider blocks; docs (packs, configuration), README, DECISIONS
+
+### How to test (metanode providers)
+
+Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundreds of MB); IMDb with a high vote threshold is the quickest.
+
+1. Inside `make up`: `ARRGO_MODE=metanode ARRGO_CONFIG_DIR=/tmp/metanode ARRGO_LISTEN=:7879 ARRGO_BASE_URL=http://localhost:7879 ARRGO_METANODE_PROVIDERS=imdb,musicbrainz ARRGO_METANODE_IMDB_MIN_VOTES=200000 ARRGO_METANODE_MUSICBRAINZ_MAX_ITEMS=5000 go run ./cmd/arrgo &` and wait for "imdb datasets imported" and "musicbrainz dump imported" in the log.
+2. `curl -s localhost:7879/packs/meta/index.json` lists `imdb` and `musicbrainz`; `curl -s localhost:7879/packs/meta/imdb/index.json` lists a full pack.
+3. In arrgo on :7878 **Settings → Packs → Metadata pack feeds**: `http://localhost:7879/packs/meta/` → **Save and sync now**; the page lists `meta-imdb.db` and `meta-musicbrainz.db` counts.
+4. Without a TMDB key, **Movies → Add** finds "The Matrix" from `meta-imdb.db`; **Music → Add** finds albums of the 5000 most voted release groups without calling MusicBrainz (see the log).
+
 ## Status
 
-All 12 iterations are done, plus the fixes above. Open points for the user:
+All 12 iterations are done, plus the work above. Open points for the user:
 
-- The metanode maintains TMDB only (see DECISIONS "Metanode scope"); MusicBrainz/Open Library/IMDb mirrors are in the README roadmap.
 - Manual tests need real credentials: TMDB key, Jellyfin API key, Telegram api_id/api_hash and account, Plex token (optional).

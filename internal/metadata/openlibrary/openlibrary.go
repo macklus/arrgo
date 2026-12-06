@@ -147,3 +147,52 @@ func (c *Client) Get(ctx context.Context, _ core.MediaKind, id string) (*core.En
 	}
 	return &e, nil
 }
+
+// DumpWork reads the JSON column of a works dump line. author resolves an author key
+// ("/authors/OL23919A") to a name. ok is false for records that are not usable works.
+func DumpWork(raw []byte, author func(key string) string) (e core.Entity, hasCover bool, ok bool) {
+	var w struct {
+		Key              string          `json:"key"`
+		Title            string          `json:"title"`
+		Subtitle         string          `json:"subtitle"`
+		Covers           []int           `json:"covers"`
+		FirstPublishDate string          `json:"first_publish_date"`
+		Description      json.RawMessage `json:"description"`
+		Authors          []struct {
+			Author json.RawMessage `json:"author"`
+		} `json:"authors"`
+	}
+	if err := json.Unmarshal(raw, &w); err != nil || w.Key == "" || strings.TrimSpace(w.Title) == "" {
+		return e, false, false
+	}
+	e = core.Entity{Kind: core.KindBook, Title: strings.TrimSpace(w.Title), IDs: map[string]string{"olid": olid(w.Key)}, Extra: map[string]string{}}
+	if n := len(w.FirstPublishDate); n >= 4 {
+		e.Year, _ = strconv.Atoi(w.FirstPublishDate[n-4:])
+	}
+	for _, c := range w.Covers {
+		if c > 0 {
+			e.ImageRefs = map[string]string{"poster": "https://covers.openlibrary.org/b/id/" + strconv.Itoa(c) + "-M.jpg"}
+			hasCover = true
+			break
+		}
+	}
+	for _, a := range w.Authors {
+		// {"author": {"key": "/authors/OL1A"}} or, in old records, {"author": "/authors/OL1A"}.
+		var ref struct {
+			Key string `json:"key"`
+		}
+		key := ""
+		if json.Unmarshal(a.Author, &ref) == nil {
+			key = ref.Key
+		} else {
+			_ = json.Unmarshal(a.Author, &key)
+		}
+		if key != "" && author != nil {
+			if name := author(key); name != "" {
+				e.Extra["author"] = name
+				break
+			}
+		}
+	}
+	return e, hasCover, true
+}

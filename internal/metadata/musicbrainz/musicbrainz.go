@@ -3,6 +3,8 @@ package musicbrainz
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/url"
 	"strconv"
 	"strings"
@@ -43,12 +45,19 @@ type artistCredit struct {
 }
 
 type releaseGroup struct {
-	ID               string         `json:"id"`
-	Title            string         `json:"title"`
-	FirstReleaseDate string         `json:"first-release-date"`
-	PrimaryType      string         `json:"primary-type"`
-	ArtistCredit     []artistCredit `json:"artist-credit"`
-	Releases         []struct {
+	ID               string   `json:"id"`
+	Title            string   `json:"title"`
+	FirstReleaseDate string   `json:"first-release-date"`
+	PrimaryType      string   `json:"primary-type"`
+	SecondaryTypes   []string `json:"secondary-types"`
+	Rating           struct {
+		Votes int `json:"votes-count"`
+	} `json:"rating"`
+	Aliases []struct {
+		Name string `json:"name"`
+	} `json:"aliases"`
+	ArtistCredit []artistCredit `json:"artist-credit"`
+	Releases     []struct {
 		ID     string `json:"id"`
 		Status string `json:"status"`
 	} `json:"releases"`
@@ -69,6 +78,18 @@ func (rg releaseGroup) entity() core.Entity {
 	e.Extra["artist"] = strings.Join(names, ", ")
 	if rg.PrimaryType != "" {
 		e.Extra["type"] = rg.PrimaryType
+	}
+	if len(rg.SecondaryTypes) > 0 {
+		e.Extra["secondary_types"] = strings.Join(rg.SecondaryTypes, ", ")
+	}
+	var alts []string
+	for _, a := range rg.Aliases {
+		if a.Name != "" && a.Name != rg.Title {
+			alts = append(alts, a.Name)
+		}
+	}
+	if len(alts) > 0 {
+		e.Extra["alt_titles"] = strings.Join(alts, "|")
 	}
 	e.ImageRefs = map[string]string{"poster": "https://coverartarchive.org/release-group/" + rg.ID + "/front-250"}
 	return e
@@ -129,4 +150,17 @@ func (c *Client) Get(ctx context.Context, _ core.MediaKind, id string) (*core.En
 		break
 	}
 	return &e, nil
+}
+
+// DumpReleaseGroup reads one line of the release-group JSON dump (the web service format):
+// the album, its primary type and its number of rating votes (a popularity hint).
+func DumpReleaseGroup(line []byte) (core.Entity, string, int, error) {
+	var rg releaseGroup
+	if err := json.Unmarshal(line, &rg); err != nil {
+		return core.Entity{}, "", 0, err
+	}
+	if rg.ID == "" || rg.Title == "" {
+		return core.Entity{}, "", 0, errors.New("release group without id or title")
+	}
+	return rg.entity(), rg.PrimaryType, rg.Rating.Votes, nil
 }

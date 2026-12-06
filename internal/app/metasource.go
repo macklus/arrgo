@@ -1,0 +1,26 @@
+package app
+
+import (
+	"strings"
+
+	"github.com/macklus/arrgo/internal/metadata/openlibrary"
+	"github.com/macklus/arrgo/internal/metanode"
+)
+
+// metaSource builds the metanode source of a provider from the configuration.
+func (a *App) metaSource(prov string, ol *openlibrary.Client) metanode.Source {
+	m := a.Cfg.Metanode
+	switch prov {
+	case "musicbrainz":
+		return &metanode.MusicBrainzSource{DumpURL: m.MusicBrainz.DumpURL, Types: strings.Split(m.MusicBrainz.Types, ","),
+			MaxItems: m.MusicBrainz.MaxItems, Log: a.Log}
+	case "openlibrary":
+		return &metanode.OpenLibrarySource{DumpURL: m.OpenLibrary.DumpURL, APIURL: a.Cfg.OpenLibrary.URL, RequireCover: m.OpenLibrary.RequireCover,
+			MaxItems: m.OpenLibrary.MaxItems, MaxChanges: m.OpenLibrary.MaxChanges, API: ol, Log: a.Log}
+	case "imdb":
+		return &metanode.IMDbSource{DatasetURL: m.IMDb.DatasetURL, WikidataURL: m.IMDb.WikidataURL, MinVotes: m.IMDb.MinVotes,
+			MaxItems: m.IMDb.MaxItems, Log: a.Log}
+	default:
+		return &metanode.TMDBSource{TMDB: a.TMDB, ExportURL: m.TMDB.ExportURL, MinPopularity: m.TMDB.MinPopularity, MaxItems: m.TMDB.MaxItems}
+	}
+}

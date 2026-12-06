@@ -105,9 +105,10 @@ func TestMetanodePublishesAndFriendResolvesOffline(t *testing.T) {
 	defer srv.Close()
 	key, _ := pack.LoadOrCreateKey(filepath.Join(t.TempDir(), "ed25519"))
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	node := &Node{Provider: "tmdb", TMDB: &tmdb.Client{BaseURL: srv.URL, Key: func() string { return "k" }}, DB: openMeta(t), Key: key,
-		Publisher: func() string { return "alice-metanode" }, Dir: filepath.Join(t.TempDir(), "meta"), ExportURL: srv.URL + "/exports",
-		MinPopularity: 1, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	node := &Node{Source: &TMDBSource{TMDB: &tmdb.Client{BaseURL: srv.URL, Key: func() string { return "k" }}, ExportURL: srv.URL + "/exports",
+		MinPopularity: 1}, DB: openMeta(t), Key: key,
+		Publisher: func() string { return "alice-metanode" }, Dir: filepath.Join(t.TempDir(), "meta"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
 	if err := node.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,7 @@ func TestMetanodePublishesAndFriendResolvesOffline(t *testing.T) {
 	if err != nil || p == nil || !p.Full || p.Count != 2 {
 		t.Fatalf("publish %+v %v", p, err)
 	}
-	feed := httptest.NewServer(http.StripPrefix("/packs/meta", node.Handler()))
+	feed := httptest.NewServer(http.StripPrefix("/packs/meta", Directory([]*Node{node})))
 	defer feed.Close()
 
 	// The friend: no TMDB key at all, a TMDB client that would count calls.

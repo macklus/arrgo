@@ -63,6 +63,22 @@ func (s *Subscriber) SyncFeed(ctx context.Context, feed string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("feed %s: %w", feed, err)
 	}
+	if idx.Provider == "" && len(idx.Providers) > 0 {
+		// A node's directory: one feed per provider it maintains.
+		total := 0
+		var errs []error
+		for _, p := range idx.Providers {
+			if _, ok := s.DBs[p]; !ok || strings.ContainsAny(p, "/.") {
+				continue
+			}
+			n, err := s.SyncFeed(ctx, base+"/"+p)
+			total += n
+			if err != nil {
+				errs = append(errs, err)
+			}
+		}
+		return total, errors.Join(errs...)
+	}
 	db, ok := s.DBs[idx.Provider]
 	if !ok {
 		return 0, fmt.Errorf("feed %s offers provider %q, unknown here", feed, idx.Provider)

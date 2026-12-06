@@ -82,7 +82,8 @@ Only features that work today are listed here.
 - Daily hot backup of `app.db` with retention, manual backup and download from Settings → Backups.
 
 ### Sharing
-- Metanode mode: one instance mirrors TMDB (daily ID exports, details, `/changes`) and publishes signed full and delta metadata packs; friends subscribe to its feed and resolve movies and series locally, without a TMDB key.
+- Metanode mode: one instance mirrors TMDB (daily ID exports, details, `/changes`), MusicBrainz (JSON dumps), Open Library (monthly dumps + recent changes) and/or IMDb (TSV datasets with TMDB ids from Wikidata), and publishes signed full and delta metadata packs (changes and removals only); friends subscribe to one feed URL and resolve movies, series, albums and books locally, without API keys.
+- Local metadata answers cross ids (`imdb:tt…` in the TMDB mirror, `tmdb:…` in the IMDb mirror) and `Artist - Album` / `Author - Title` searches.
 - Signed index packs (`tar.zst`, ed25519) of Telegram channels: full or delta export, posting to the channel with `#arrgo-index`, import by upload, URL or channel detection; trust on first use per publisher, impersonation refused, MTProto sampling before merging, cursor jump.
 
 ### Configuration
@@ -90,7 +91,6 @@ Only features that work today are listed here.
 
 ## Roadmap
 
-- Metanode mirrors of MusicBrainz, Open Library and IMDb/Wikidata (today the metanode maintains TMDB; music and books use the live APIs).
 - Login through a reverse-proxy header (Authelia/Authentik).
 
 Scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md).

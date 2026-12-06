@@ -53,9 +53,9 @@ and the source's cursor jumps to the pack's last message, so your poller only re
 
 ## Metadata packs and metanode mode
 
-Metadata packs share provider data (titles, years, ids, overviews, runtimes, episodes...) so the
-instances of a group of friends resolve movies and series **without calling TMDB** (no key needed,
-no rate limits, works when TMDB is down).
+Metadata packs share provider data (titles, years, ids, overviews, runtimes, episodes, artists,
+authors...) so the instances of a group of friends resolve movies, series, albums and books
+**without calling the providers** (no TMDB key needed, no rate limits, works when an API is down).
 
 ### Running a metanode
 
@@ -64,41 +64,72 @@ One friend runs a separate arrgo instance with:
 ```yaml
 mode: metanode
 tmdb:
-  api_key: "..."          # the metanode needs a key; the friends do not
+  api_key: "..."          # only for the tmdb provider; the friends need no key
 base_url: https://metanode.example   # shown on the Packs page as the feed URL
 metanode:
-  provider: tmdb
+  providers: tmdb, musicbrainz, openlibrary, imdb   # any of them
   interval_min: 1440      # sync and publish once a day
-  min_popularity: 5       # mirror titles above this TMDB popularity
-  max_items: 0            # cap per kind on the first seed (0 = all above the threshold)
   full_every_days: 7      # a new full pack every week, deltas in between
+  tmdb:
+    min_popularity: 5     # mirror titles above this TMDB popularity
+    max_items: 0          # cap per kind on the first seed (0 = all above the threshold)
+  musicbrainz:
+    types: Album,EP       # release group primary types kept ("" = all)
+    max_items: 0          # most voted release groups kept (0 = all)
+  openlibrary:
+    require_cover: true   # skip works without a cover (mostly stubs)
+    max_items: 0
+    max_changes: 2000     # works refreshed per sync from the recent changes
+  imdb:
+    min_votes: 1000       # titles with fewer IMDb votes are not mirrored
+    max_items: 0
+    wikidata_url: ""      # "" = query.wikidata.org; "off" = no TMDB cross ids
 ```
 
-In this mode the instance only syncs the provider and publishes packs (no sources, downloads or
-library). It:
+In this mode the instance only syncs the providers and publishes packs (no sources, downloads or
+library). Each provider has its own database in `/config/meta/meta-<provider>.db`:
 
-1. On the first sync downloads TMDB's daily ID exports (`movie_ids_*.json.gz`,
-   `tv_series_ids_*.json.gz` from `files.tmdb.org`), keeps the titles above `min_popularity`
-   and fetches their details through the API into `/config/meta/meta-tmdb.db`.
-2. Afterwards asks TMDB's `/changes` for what changed since the last sync and refreshes those titles.
-3. Publishes a signed **full** pack (everything, "lite" records) the first time and every
-   `full_every_days`, and **delta** packs with what changed in between, under
-   `/config/packs/outgoing/meta/` with an `index.json`.
-4. Serves them publicly, read only, at `<base_url>/packs/meta/` (index.json and the pack files only).
+| Provider | Kinds | Source of the data | Updates |
+| --- | --- | --- | --- |
+| `tmdb` | movies, series | TMDB's daily ID exports (`files.tmdb.org`, titles above `min_popularity`), details through the API (needs a key) | `/changes` since the last sync |
+| `musicbrainz` | albums | MetaBrainz JSON dumps (`release-group.tar.xz`, twice a week), filtered by type | each new dump: changes and removals are found by comparison |
+| `openlibrary` | books | Open Library monthly dumps (works + authors; about 3 GB compressed) | monthly dump, and daily the works it carries that appear in `recentchanges` |
+| `imdb` | movies, series with episodes | IMDb TSV datasets (`datasets.imdbws.com`: basics, episodes, ratings), titles above `min_votes`; TMDB ids from Wikidata | daily datasets, compared |
+
+Then the node:
+
+1. Publishes for each provider a signed **full** pack ("lite" records) the first time and every
+   `full_every_days`, and **delta** packs with only what really changed in between, removals
+   included, under `/config/packs/outgoing/meta/<provider>/`.
+2. Serves them publicly, read only, at `<base_url>/packs/meta/`: `index.json` lists the providers
+   and each one has its feed at `/packs/meta/<provider>/` (its own `index.json` and pack files).
+
+Disk and time: the TMDB and IMDb mirrors stay in the hundreds of MB with the default thresholds.
+A full MusicBrainz import (albums and EPs, about 2 million) and Open Library (works with covers,
+several million) take GBs and the first import takes a while; `max_items` caps them.
 
 ### Subscribing
 
 On every other instance: **Settings → Packs → Metadata pack feeds**, one URL per line
-(`https://metanode.example/packs/meta/`), **Save and sync now**. Feeds are checked every
+(`https://metanode.example/packs/meta/` for every provider of that node, or
+`…/packs/meta/<provider>/` for one), **Save and sync now**. Feeds are checked every
 `metadata.feed_sync_minutes` (360). The first sync applies the newest full pack, later ones the
 deltas. The feed's publisher is trusted on first use (you typed its URL); a known name with another
-key, or a blocked publisher, is refused.
+key, or a blocked publisher, is refused. Several friends can run nodes for different providers.
 
 ### Resolution order
 
-Lookups and details go to `meta-tmdb.db` first and only fall back to the live TMDB API (with its
-`cache.db` cache) when the local metadata has no answer. With packs and no TMDB key, movies and
-series can still be searched and added; titles outside the metanode's mirror cannot.
+| Kind | Order |
+| --- | --- |
+| Movies, series | `meta-tmdb.db` → TMDB API → `meta-imdb.db` |
+| Albums | `meta-musicbrainz.db` → MusicBrainz API |
+| Books | `meta-openlibrary.db` → Open Library API |
 
-The metanode maintains TMDB (movies and TV). Music (MusicBrainz) and books (Open Library) are
-resolved through their live APIs.
+Live APIs cache their answers in `cache.db`. Every meta database also resolves the other ids its
+records carry: `imdb:tt0133093` (or a bare `tt…` id) finds the TMDB movie in `meta-tmdb.db`, and
+`tmdb:603` finds the IMDb record in `meta-imdb.db`. Searches like `Artist - Album` and
+`Author - Title` match local albums and books.
+
+With `meta-imdb.db` and no TMDB key, movies and series are still found and added with their IMDb
+id (and their TMDB id when Wikidata knows it); IMDb series have episode numbers and titles but no
+air dates.
