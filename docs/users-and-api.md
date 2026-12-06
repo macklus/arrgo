@@ -82,6 +82,9 @@ Base path `/api/v1`. JSON in and out. Errors: `{"error": "<message>"}` with the 
 | POST | `/requests` | user | Request: `{"kind":"movie","key":"tmdb:329865"}` or `{"kind":"book","title":"Dune","year":1965,"extra":{"author":"Frank Herbert"}}` |
 | POST | `/requests/{id}/approve` | admin | Approve (optional `{"root_id":1,"profile_id":2}`) |
 | POST | `/requests/{id}/decline?note=` | admin | Decline |
+| GET | `/calendar?days=&past=` | viewer | Upcoming episodes and releases (JSON) |
+| GET | `/calendar.ics?apikey=` | viewer | The same as iCalendar |
+| GET | `/newznab/api?t=caps\|search\|movie\|tvsearch&q=&apikey=` | viewer | arrgo's index as a Newznab/Torznab API |
 | GET | `/system/status` | viewer | Version and uptime |
 | GET | `/system/health` | admin | Health check results |
 | POST | `/system/backup` | admin | Write a backup of app.db now |
@@ -95,6 +98,14 @@ curl -H "X-Api-Key: arrgo_..." -H "Content-Type: application/json" \
      -d '{"key":"tmdb:329865","search":true}' http://localhost:7878/api/v1/movies
 curl -H "X-Api-Key: arrgo_..." http://localhost:7878/api/v1/queue
 ```
+
+## Own Newznab/Torznab feed
+
+`/api/v1/newznab/api` speaks enough Newznab/Torznab (`t=caps`, `t=search`, `t=movie`,
+`t=tvsearch`, `t=music`, `t=book`, with `q=`) for other tools (Sonarr, Radarr, another arrgo) to
+use arrgo's local index as an indexer: add it as a Torznab indexer with URL
+`http://arrgo:7878/api/v1/newznab/` and an arrgo API token as the key. Telegram items are not
+offered (only this instance's account can download them).
 
 ## Live updates
 

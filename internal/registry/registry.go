@@ -12,6 +12,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
 	"github.com/macklus/arrgo/internal/download/qbit"
+	"github.com/macklus/arrgo/internal/download/usenet"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/mediaserver"
 	"github.com/macklus/arrgo/internal/notify"
@@ -147,6 +148,18 @@ func (r *Registry) Client(c store.Component) (core.Downloader, error) {
 		return &qbit.Client{Label: c.Name, URL: c.Get("url"), Username: c.Get("username"), Password: c.Get("password"),
 			Category: c.Get("category"), SavePath: c.Get("save_path"), RatioMax: floatOf(c.Get("ratio")),
 			SeedMin: c.Int("seed_minutes", 0), PathMaps: maps, Fetch: r.Fetch}, nil
+	case "sabnzbd":
+		if c.Get("url") == "" || c.Get("api_key") == "" {
+			return nil, errors.New("url and api key are required")
+		}
+		return &usenet.SABnzbd{Label: c.Name, URL: c.Get("url"), APIKey: c.Get("api_key"), Category: c.Get("category"),
+			PathMaps: download.ParsePathMaps(c.Get("path_map")), Fetch: r.Fetch}, nil
+	case "nzbget":
+		if c.Get("url") == "" {
+			return nil, errors.New("url is required")
+		}
+		return &usenet.NZBGet{Label: c.Name, URL: c.Get("url"), User: c.Get("username"), Password: c.Get("password"),
+			Category: c.Get("category"), PathMaps: download.ParsePathMaps(c.Get("path_map")), Fetch: r.Fetch}, nil
 	}
 	if b, ok := r.ClientBuilders[c.Type]; ok {
 		return b(c)

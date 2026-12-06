@@ -56,6 +56,14 @@ Only features that work today are listed here.
 - Root folders per media kind with free space, editable from Settings.
 - Default profiles and root folders on first start (or seeded from `config.yaml`).
 
+### Extras
+- Tags with library filters; recycle bin with retention.
+- Import lists (TMDB lists, TMDB popular, plain id lists) and an exclusion list.
+- Calendar page and iCal feed of air and release dates.
+- Kodi `.nfo` files on import (optional).
+- Own Newznab/Torznab API over arrgo's index for other tools.
+- Remote path mapping per download client and media server; seeding limits with removal.
+
 ### Decisions
 - Decider: quality inside the profile, upgrades until the cutoff, size limits, blocked words, blocklist, delay before grabbing below the cutoff, tie-break by language, codec, group and seeders.
 - Interactive search showing accepted and rejected releases with the reason, manual grab.
@@ -81,7 +89,6 @@ Only features that work today are listed here.
 ## Roadmap
 
 - Downloads: SABnzbd/NZBGet.
-- Calendar and iCal, import lists.
 
 Order and scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) section 11.
 

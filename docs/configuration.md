@@ -47,6 +47,7 @@ Booleans accept `true/false/1/0`.
 | `engine.notify_window_seconds` | `30` | Media server notifications for one folder are grouped in this window. |
 | `engine.stalled_minutes` | `360` | A download without progress for this long fails. |
 | `index.retention_days` | `180` | Indexed items that match nothing are dropped after this many days. |
+| `recycle.days` | `7` | Recycle bin folders older than this are deleted daily (0 = keep). |
 | `backup.keep` | `7` | Daily `app.db` backups kept in `/config/backups`. |
 | `login.max_attempts` | `10` | Failed logins allowed per IP in the window. |
 | `login.window_minutes` | `15` | Window of the login limiter. |

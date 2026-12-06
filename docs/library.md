@@ -89,3 +89,40 @@ every episode they contain.
 | Music | `Artist/Album (Year)` | original track names, `Disc N - ` prefix for multi-disc |
 | Book | `Author/Title (Year)` | `Title.ext` |
 | TV | `Show (Year) {tvdb-ID}/Season 01` (`Specials` for season 0) | `Show - S01E02 - Episode Title [Quality].ext`, `Show - S01E02-E03 [Quality].ext`, daily `Show - 2024-01-15 - Title`, anime `Show - S01E05 - 005 - Title` |
+
+## Tags
+
+On an item page (**Edit**) give it comma separated tags; library lists filter by tag
+(`/movies?tag=4k`). Tags are also in the API (`extra.tags`).
+
+## Recycle bin
+
+Files replaced by upgrades, and files deleted with **Delete → Also delete the files**, are moved to
+`/data/.recycle/<date>/` instead of being removed. Folders older than `recycle.days` (7) are deleted
+by the daily maintenance (0 keeps them forever).
+
+## Import lists and the exclusion list
+
+**Settings → Import lists** adds items automatically (checked every hour, each list on its own
+interval, **Sync every list now** at once):
+
+| Type | Content |
+| --- | --- |
+| TMDB list | A public list (`https://www.themoviedb.org/list/<id>`), movies and series. |
+| TMDB popular | The top N popular movies or series. |
+| List of ids | A plain text URL with one id per line: `tmdb:603`, `mbid:<release group>`, `olid:<work>`. |
+
+Each list chooses the media kind, the monitoring of new series, whether to search at once and
+whether items are added unmonitored. Items already in the library are skipped, and so are the items
+in **Settings → Exclusion list** (add one by ticking **Exclude from import lists** when deleting it).
+
+## Calendar
+
+**Calendar** shows the last 7 and next 30 days: episode air dates and movie release dates
+(`?days=` and `?past=` change the range). Calendar apps subscribe to
+`/api/v1/calendar.ics?apikey=<API token>` (iCalendar, all-day events).
+
+## Kodi .nfo files
+
+**Settings → General → Kodi** writes `movie.nfo`, `tvshow.nfo` and one `.nfo` per episode on import,
+with the TMDB/IMDb/TVDB ids. Off by default.

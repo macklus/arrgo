@@ -61,6 +61,19 @@ var Specs = []Spec{
 		{Key: "remove_after_seeding", Label: "Remove torrents after seeding", Type: "bool", Default: "true"},
 		{Key: "path_map", Label: "Remote path mapping", Type: "textarea", Help: "One \"remote=local\" per line when qBittorrent sees another path."},
 	}},
+	{Table: store.TableClients, Type: "sabnzbd", Label: "SABnzbd", Fields: []Field{
+		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://sabnzbd:8080"},
+		{Key: "api_key", Label: "API key", Type: "password", Required: true, Help: "SABnzbd → Config → General → API Key."},
+		{Key: "category", Label: "Category", Type: "text", Default: "arrgo"},
+		{Key: "path_map", Label: "Remote path mapping", Type: "textarea", Help: "One \"remote=local\" per line when SABnzbd sees another path."},
+	}},
+	{Table: store.TableClients, Type: "nzbget", Label: "NZBGet", Fields: []Field{
+		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://nzbget:6789"},
+		{Key: "username", Label: "Username", Type: "text", Default: "nzbget"},
+		{Key: "password", Label: "Password", Type: "password"},
+		{Key: "category", Label: "Category", Type: "text", Default: "arrgo"},
+		{Key: "path_map", Label: "Remote path mapping", Type: "textarea"},
+	}},
 	{Table: store.TableMediaServers, Type: "jellyfin", Label: "Jellyfin", Fields: []Field{
 		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://jellyfin:8096"},
 		{Key: "token", Label: "API key", Type: "password", Required: true, Help: "Jellyfin Dashboard → API Keys."},
