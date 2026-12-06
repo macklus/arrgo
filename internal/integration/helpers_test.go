@@ -114,7 +114,7 @@ func makeTorrent(t *testing.T, path string) []byte {
 	}
 	return bencode(map[string]any{
 		"announce": "http://127.0.0.1:1/announce",
-		"info": map[string]any{"name": filepath.Base(path), "length": len(data), "piece length": pieceLen, "pieces": pieces},
+		"info":     map[string]any{"name": filepath.Base(path), "length": len(data), "piece length": pieceLen, "pieces": pieces},
 	})
 }
 
