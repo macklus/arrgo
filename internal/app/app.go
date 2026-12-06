@@ -22,6 +22,7 @@ import (
 	"github.com/macklus/arrgo/internal/fetch"
 	"github.com/macklus/arrgo/internal/health"
 	"github.com/macklus/arrgo/internal/indexer"
+	"github.com/macklus/arrgo/internal/indexpack"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/movie"
@@ -30,6 +31,7 @@ import (
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/metadata/tmdb"
 	"github.com/macklus/arrgo/internal/notify"
+	"github.com/macklus/arrgo/internal/pack"
 	"github.com/macklus/arrgo/internal/probe"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
@@ -72,6 +74,7 @@ type App struct {
 	// TG is the Telegram API (gotd); tests replace it with telegram.Fake before Start.
 	TG    telegram.API
 	Peers *telegram.Peers
+	Packs *indexpack.Service
 	Web   *web.Server
 }
 
@@ -127,7 +130,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			if c.Get("channel") == "" {
 				return nil, errors.New("channel is required")
 			}
-			return &telegram.Source{ID: c.ID, Label: c.Name, Ref: c.Get("channel"), Peers: a.Peers}, nil
+			return &telegram.Source{ID: c.ID, Label: c.Name, Ref: c.Get("channel"), Peers: a.Peers,
+				OnPack: func(ctx context.Context, ch telegram.Channel, m telegram.Message) {
+					a.Packs.HandleChannelPack(ctx, ch, m)
+				}}, nil
 		},
 	}
 	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
@@ -139,6 +145,19 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.TMDB}}
 	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}}
 
+	key, err := pack.LoadOrCreateKey(filepath.Join(cfg.ConfigDir, "keys", "ed25519"))
+	if err != nil {
+		a.Close()
+		return nil, fmt.Errorf("signing key: %w", err)
+	}
+	a.Packs = &indexpack.Service{App: a.Repo, Index: a.Index, Peers: a.Peers, Key: key, Dir: filepath.Join(cfg.ConfigDir, "packs"),
+		Fetch: a.Fetch, Log: log, Publisher: func() string {
+			if n := a.Repo.Setting(context.Background(), "pack_publisher_name", ""); n != "" {
+				return n
+			}
+			host, _ := os.Hostname()
+			return "arrgo@" + host
+		}}
 	a.Batcher = &mediaserver.Batcher{Servers: a.Registry.MediaServers, Window: time.Duration(cfg.Engine.NotifyWindowSec) * time.Second, Log: log}
 	a.Indexer = &indexer.Manager{Index: a.Index, App: a.Repo, Factories: a.Registry.SourceFactories(), Events: a.Events, Log: log}
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
@@ -205,7 +224,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow, Scanner: a.Scanner,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
 			Telegram: func() telegram.API { return a.TG },
-			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) }},
+			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
+			Packs:    a.Packs},
 	})
 	a.Web.OnComponentsChanged = func(table string) {
 		if table == store.TableNotifiers {

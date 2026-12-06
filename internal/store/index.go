@@ -261,3 +261,8 @@ func (x Index) DeleteSource(ctx context.Context, sourceID int64) error {
 	_, err := x.W.ExecContext(ctx, `DELETE FROM source_cursors WHERE source_id = ?`, sourceID)
 	return err
 }
+
+// BySource returns every item of a source, oldest first.
+func (x Index) BySource(ctx context.Context, sourceID int64) ([]IndexedItem, error) {
+	return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE source_id = ? ORDER BY id`, sourceID)
+}

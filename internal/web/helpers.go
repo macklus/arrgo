@@ -1,7 +1,9 @@
 package web
 
 import (
+	"mime"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -64,4 +66,20 @@ func isHTMX(c *echo.Context) bool { return c.Request().Header.Get("HX-Request") 
 func parseFloat(s string) float64 {
 	f, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	return f
+}
+
+// sendFile streams a file from an absolute path as a download.
+func sendFile(c *echo.Context, path, name string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() {
+		return echo.ErrNotFound
+	}
+	c.Response().Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	c.Response().Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
+	return c.Stream(http.StatusOK, "application/octet-stream", f)
 }

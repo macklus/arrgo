@@ -18,6 +18,7 @@ import (
 	"github.com/macklus/arrgo/internal/engine"
 	"github.com/macklus/arrgo/internal/health"
 	"github.com/macklus/arrgo/internal/indexer"
+	"github.com/macklus/arrgo/internal/indexpack"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/registry"
@@ -41,6 +42,8 @@ type Backend struct {
 	BackupDir      string
 	Telegram       func() telegram.API
 	Announce       func(ctx context.Context, e core.Event)
+	Packs          *indexpack.Service
+	MetaPacks      func(ctx context.Context) *views.MetaPackInfo
 }
 
 // HealthChecker is what the web needs from the health checks.

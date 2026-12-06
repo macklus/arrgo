@@ -86,5 +86,5 @@ func (s *Server) backupDownload(c *echo.Context) error {
 	if s.B.BackupDir == "" || !strings.HasPrefix(name, "app-") || !strings.HasSuffix(name, ".db") {
 		return echo.ErrNotFound
 	}
-	return c.Attachment(filepath.Join(s.B.BackupDir, name), name)
+	return sendFile(c, filepath.Join(s.B.BackupDir, name), name)
 }

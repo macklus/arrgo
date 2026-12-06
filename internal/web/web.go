@@ -95,6 +95,7 @@ func New(o Options) *Server {
 		{Href: "/settings/clients", Title: "Download clients"},
 		{Href: "/settings/mediaservers", Title: "Media servers"},
 		{Href: "/settings/telegram", Title: "Telegram account"},
+		{Href: "/settings/packs", Title: "Packs"},
 		{Href: "/settings/notifiers", Title: "Notifications"},
 		{Href: "/settings/health", Title: "Health"},
 		{Href: "/settings/backups", Title: "Backups"},
@@ -167,6 +168,7 @@ func New(o Options) *Server {
 	s.componentRoutes(admin)
 	s.systemRoutes(admin, apiAuth)
 	s.telegramRoutes(admin)
+	s.packRoutes(admin)
 
 	return s
 }

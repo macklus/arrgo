@@ -1,0 +1,166 @@
+package views
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/macklus/arrgo/internal/pack"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// MetaPackInfo describes the metadata pack side (iteration 9).
+type MetaPackInfo struct {
+	Mode      string
+	Provider  string
+	Feeds     string
+	Databases []string
+}
+
+// PacksData is the data of the packs page.
+type PacksData struct {
+	Enabled       bool
+	PublisherName string
+	Fingerprint   string
+	Sources       []store.Component
+	Incoming      []store.PackRow
+	Outgoing      []store.PackRow
+	Publishers    []store.Publisher
+	Meta          *MetaPackInfo
+}
+
+templ packTable(p Page, rows []store.PackRow, incoming bool) {
+	<table>
+		<thead><tr><th>When</th><th>File</th><th>Source</th><th>Publisher</th><th>Messages</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
+		<tbody>
+			for _, r := range rows {
+				<tr>
+					<td>{ when(r.CreatedAt) }</td>
+					<td><a href={ templ.SafeURL(fmt.Sprintf("/settings/packs/%d/download", r.ID)) }>{ filepath.Base(r.File) }</a></td>
+					<td>{ r.Source }</td>
+					<td>{ r.Publisher } <small>{ pack.Fingerprint(r.PubKey) }</small></td>
+					<td>{ r.From }–{ r.To }</td>
+					<td>{ fmt.Sprint(r.Count) }</td>
+					<td>
+						{ r.Status }
+						if r.Error != "" {
+							<br/><small>{ r.Error }</small>
+						}
+					</td>
+					<td>
+						if incoming && r.Status == "pending" {
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/packs/%d/approve", r.ID)) }>
+								@csrfField(p)
+								<button type="submit">Trust and import</button>
+							</form>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/packs/%d/reject", r.ID)) }>
+								@csrfField(p)
+								<button type="submit">Reject</button>
+							</form>
+						}
+						if !incoming {
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/packs/%d/publish", r.ID)) }>
+								@csrfField(p)
+								<button type="submit">Post to the channel</button>
+							</form>
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+templ Packs(p Page, d PacksData) {
+	@layout(p) {
+		@backToSettings()
+		<section>
+			<h2>This instance as a publisher</h2>
+			<p>Name: <strong>{ d.PublisherName }</strong>, key fingerprint <code>{ d.Fingerprint }</code>. Friends compare this fingerprint before trusting your packs.</p>
+			<form method="post" action="/settings/packs/name">
+				@csrfField(p)
+				<label>Publisher name <input name="name" value={ d.PublisherName }/></label>
+				<button type="submit">Save</button>
+			</form>
+		</section>
+		<section>
+			<h2>Export an index pack</h2>
+			if len(d.Sources) == 0 {
+				<p>Index packs share Telegram channels: add a Telegram source first.</p>
+			} else {
+				<form method="post" action="/settings/packs/export">
+					@csrfField(p)
+					<label>
+						Channel
+						<select name="source_id">
+							for _, s := range d.Sources {
+								<option value={ fmt.Sprint(s.ID) }>{ s.Name }</option>
+							}
+						</select>
+					</label>
+					<label><input type="checkbox" name="full"/> Full (otherwise only what is new since the last export)</label>
+					<label><input type="checkbox" name="publish"/> Post it to the channel</label>
+					<button type="submit">Export</button>
+				</form>
+			}
+		</section>
+		<section>
+			<h2>Import an index pack</h2>
+			<form method="post" action="/settings/packs/import" enctype="multipart/form-data">
+				@csrfField(p)
+				<p><label>Pack file <input type="file" name="file" accept=".zst"/></label></p>
+				<p><label>or URL <input name="url" type="url"/></label></p>
+				<p><button type="submit">Import</button></p>
+			</form>
+		</section>
+		<section>
+			<h2>Received packs</h2>
+			@packTable(p, d.Incoming, true)
+		</section>
+		<section>
+			<h2>Exported packs</h2>
+			@packTable(p, d.Outgoing, false)
+		</section>
+		<section>
+			<h2>Publishers</h2>
+			<table>
+				<thead><tr><th>Name</th><th>Fingerprint</th><th>First seen</th><th>Trust</th></tr></thead>
+				<tbody>
+					for _, pub := range d.Publishers {
+						<tr>
+							<td>{ pub.Name }</td>
+							<td><code>{ pack.Fingerprint(pub.PubKey) }</code></td>
+							<td>{ when(pub.FirstSeen) }</td>
+							<td>
+								<form method="post" action="/settings/publishers/trust">
+									@csrfField(p)
+									<input type="hidden" name="pubkey" value={ pub.PubKey }/>
+									<select name="trust">
+										for _, t := range []string{"ask", "auto", "blocked"} {
+											<option value={ t } selected?={ pub.Trust == t }>{ t }</option>
+										}
+									</select>
+									<button type="submit">Save</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</section>
+		if d.Meta != nil {
+			@metaPacks(p, *d.Meta)
+		}
+	}
+}
+
+templ metaPacks(p Page, m MetaPackInfo) {
+	<section>
+		<h2>Metadata packs</h2>
+		<p>Mode: { m.Mode }. Provider: { m.Provider }.</p>
+		<ul>
+			for _, db := range m.Databases {
+				<li>{ db }</li>
+			}
+		</ul>
+	</section>
+}
