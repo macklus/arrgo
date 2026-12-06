@@ -27,6 +27,7 @@ func (s *Server) packRoutes(admin *echo.Group) {
 	admin.POST("/packs/:id/publish", s.packPublish)
 	admin.GET("/packs/:id/download", s.packDownload)
 	admin.POST("/publishers/trust", s.publisherTrust)
+	admin.POST("/packs/feeds", s.packFeeds)
 }
 
 func (s *Server) packsPage(c *echo.Context) error {
@@ -154,4 +155,20 @@ func (s *Server) publisherTrust(c *echo.Context) error {
 		return err
 	}
 	return s.redirect(c, "/settings/packs", "Trust of "+p.Name+" set to "+p.Trust+".")
+}
+
+func (s *Server) packFeeds(c *echo.Context) error {
+	ctx := c.Request().Context()
+	feeds := strings.Join(strings.Fields(c.FormValue("feeds")), "\n")
+	if err := s.App.SetSetting(ctx, "meta_feeds", feeds); err != nil {
+		return err
+	}
+	if c.FormValue("sync") != "" && s.B.SyncFeeds != nil {
+		n, err := s.B.SyncFeeds(ctx)
+		if err != nil {
+			return s.redirect(c, "/settings/packs", fmt.Sprintf("Synced %d records, with errors: %v", n, err))
+		}
+		return s.redirect(c, "/settings/packs", fmt.Sprintf("Synced: %d metadata records applied.", n))
+	}
+	return s.redirect(c, "/settings/packs", "Feeds saved.")
 }

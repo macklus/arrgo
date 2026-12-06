@@ -44,6 +44,7 @@ type Backend struct {
 	Announce       func(ctx context.Context, e core.Event)
 	Packs          *indexpack.Service
 	MetaPacks      func(ctx context.Context) *views.MetaPackInfo
+	SyncFeeds      func(ctx context.Context) (int, error)
 }
 
 // HealthChecker is what the web needs from the health checks.

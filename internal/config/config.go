@@ -100,9 +100,17 @@ type Config struct {
 	} `yaml:"login"`
 
 	Metanode struct {
-		Provider    string `yaml:"provider"`     // tmdb
-		IntervalMin int    `yaml:"interval_min"` // delta publication interval
+		Provider      string  `yaml:"provider"`       // tmdb
+		IntervalMin   int     `yaml:"interval_min"`   // sync and delta publication interval
+		ExportURL     string  `yaml:"export_url"`     // TMDB daily ID exports base
+		MinPopularity float64 `yaml:"min_popularity"` // titles below this popularity are not mirrored
+		MaxItems      int     `yaml:"max_items"`      // per kind on the first seed (0 = no limit)
+		FullEveryDays int     `yaml:"full_every_days"`
 	} `yaml:"metanode"`
+
+	Metadata struct {
+		FeedSyncMin int `yaml:"feed_sync_minutes"` // how often metadata pack feeds are checked
+	} `yaml:"metadata"`
 }
 
 // Defaults returns the configuration used when a key is missing.
@@ -125,6 +133,9 @@ func Defaults() Config {
 	c.Login.WindowMin = 15
 	c.Metanode.Provider = "tmdb"
 	c.Metanode.IntervalMin = 1440
+	c.Metanode.MinPopularity = 5
+	c.Metanode.FullEveryDays = 7
+	c.Metadata.FeedSyncMin = 360
 	return c
 }
 
@@ -152,6 +163,9 @@ func Load(path string) (Config, error) {
 func (c Config) Validate() error {
 	if c.Mode != "serve" && c.Mode != "metanode" {
 		return fmt.Errorf("mode %q: must be serve or metanode", c.Mode)
+	}
+	if c.Mode == "metanode" && c.Metanode.Provider != "tmdb" {
+		return fmt.Errorf("metanode.provider %q: only tmdb can be maintained", c.Metanode.Provider)
 	}
 	for _, p := range c.Profiles {
 		if err := p.Validate(); err != nil {
@@ -210,6 +224,12 @@ func applyEnv(v reflect.Value, prefix string, env map[string]string) error {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			fv.SetInt(n)
+		case reflect.Float64:
+			f, err := strconv.ParseFloat(raw, 64)
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			fv.SetFloat(f)
 		}
 	}
 	return nil
@@ -230,7 +250,7 @@ func EnvKeys() []string {
 			switch f.Type.Kind() {
 			case reflect.Struct:
 				walk(f.Type, name)
-			case reflect.String, reflect.Bool, reflect.Int, reflect.Int64:
+			case reflect.String, reflect.Bool, reflect.Int, reflect.Int64, reflect.Float64:
 				out = append(out, name)
 			}
 		}

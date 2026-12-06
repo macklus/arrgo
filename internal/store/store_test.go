@@ -19,7 +19,7 @@ func openTest(t *testing.T, set string) *DB {
 
 func TestMigrateAllSets(t *testing.T) {
 	ctx := context.Background()
-	for _, set := range []string{"app", "index", "cache"} {
+	for _, set := range []string{"app", "index", "cache", "meta"} {
 		t.Run(set, func(t *testing.T) {
 			db := openTest(t, set)
 			files, err := MigrationFiles(set)

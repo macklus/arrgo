@@ -29,7 +29,9 @@ import (
 	"github.com/macklus/arrgo/internal/media/tv"
 	"github.com/macklus/arrgo/internal/mediaserver"
 	"github.com/macklus/arrgo/internal/metadata"
+	"github.com/macklus/arrgo/internal/metadata/metadb"
 	"github.com/macklus/arrgo/internal/metadata/tmdb"
+	"github.com/macklus/arrgo/internal/metanode"
 	"github.com/macklus/arrgo/internal/notify"
 	"github.com/macklus/arrgo/internal/pack"
 	"github.com/macklus/arrgo/internal/probe"
@@ -38,10 +40,14 @@ import (
 	"github.com/macklus/arrgo/internal/telegram"
 	"github.com/macklus/arrgo/internal/unpack"
 	"github.com/macklus/arrgo/internal/web"
+	"github.com/macklus/arrgo/internal/web/views"
+
+	"github.com/labstack/echo/v5"
 )
 
 // Settings keys edited from the web.
 const (
+	SettingMetaFeeds       = "meta_feeds" // metadata pack feed URLs, whitespace separated
 	SettingTMDBKey         = "tmdb_api_key"
 	SettingUnpackPasswords = "unpack_passwords" // whitespace separated archive passwords
 )
@@ -75,7 +81,11 @@ type App struct {
 	TG    telegram.API
 	Peers *telegram.Peers
 	Packs *indexpack.Service
-	Web   *web.Server
+	// MetaTMDB is meta-tmdb.db: metadata from packs (or maintained here in metanode mode).
+	MetaTMDB *metadb.DB
+	Node     *metanode.Node
+	Feeds    *metanode.Subscriber
+	Web      *web.Server
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -142,7 +152,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		}
 		return cfg.TMDB.APIKey
 	}}
-	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.TMDB}}
+	if a.MetaTMDB, err = metadb.Open(ctx, cfg.MetaPath("tmdb"), "tmdb", []core.MediaKind{core.KindMovie, core.KindTV}); err != nil {
+		a.Close()
+		return nil, err
+	}
+	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.MetaTMDB, a.TMDB}}
 	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}}
 
 	key, err := pack.LoadOrCreateKey(filepath.Join(cfg.ConfigDir, "keys", "ed25519"))
@@ -158,6 +172,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			host, _ := os.Hostname()
 			return "arrgo@" + host
 		}}
+	a.Feeds = &metanode.Subscriber{DBs: map[string]*metadb.DB{"tmdb": a.MetaTMDB}, App: a.Repo, Fetch: a.Fetch, Log: log,
+		Feeds: func() []string { return strings.Fields(a.Repo.Setting(context.Background(), SettingMetaFeeds, "")) }}
+	if cfg.Mode == "metanode" {
+		a.Node = &metanode.Node{Provider: cfg.Metanode.Provider, TMDB: a.TMDB, DB: a.MetaTMDB, Key: key, Publisher: a.Packs.Publisher,
+			Dir: filepath.Join(cfg.ConfigDir, "packs", "outgoing", "meta"), ExportURL: cfg.Metanode.ExportURL,
+			MinPopularity: cfg.Metanode.MinPopularity, MaxItems: cfg.Metanode.MaxItems,
+			FullEvery: time.Duration(cfg.Metanode.FullEveryDays) * 24 * time.Hour, Log: log}
+	}
 	a.Batcher = &mediaserver.Batcher{Servers: a.Registry.MediaServers, Window: time.Duration(cfg.Engine.NotifyWindowSec) * time.Second, Log: log}
 	a.Indexer = &indexer.Manager{Index: a.Index, App: a.Repo, Factories: a.Registry.SourceFactories(), Events: a.Events, Log: log}
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
@@ -221,12 +243,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
-			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow, Scanner: a.Scanner,
+			Index: a.Index, TMDBConfigured: a.MetadataReady, Backup: a.BackupNow, Scanner: a.Scanner,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
 			Telegram: func() telegram.API { return a.TG },
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
-			Packs:    a.Packs},
+			Packs:    a.Packs, MetaPacks: a.metaPackInfo, SyncFeeds: func(ctx context.Context) (int, error) { return a.Feeds.Sync(ctx) }},
 	})
+	if a.Node != nil {
+		// Friends download the published metadata packs from here, without logging in.
+		a.Web.E.GET("/packs/meta/*", echo.WrapHandler(http.StripPrefix("/packs/meta", a.Node.Handler())))
+	}
 	a.Web.OnComponentsChanged = func(table string) {
 		if table == store.TableNotifiers {
 			a.Notify.Invalidate()
@@ -237,6 +263,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 
 // Close closes the databases.
 func (a *App) Close() {
+	if a.MetaTMDB != nil {
+		a.MetaTMDB.Close()
+	}
 	for _, db := range []*store.DB{a.CacheDB, a.IndexDB, a.AppDB} {
 		if db != nil {
 			db.Close()
@@ -244,8 +273,38 @@ func (a *App) Close() {
 	}
 }
 
+// MetadataReady reports whether movies and series can be looked up: a TMDB key, or
+// metadata imported from packs.
+func (a *App) MetadataReady() bool {
+	if a.TMDB.Configured() {
+		return true
+	}
+	c := a.MetaTMDB.Count(context.Background())
+	return c[core.KindMovie]+c[core.KindTV] > 0
+}
+
+// metaPackInfo describes the metadata side for the packs page.
+func (a *App) metaPackInfo(ctx context.Context) *views.MetaPackInfo {
+	info := &views.MetaPackInfo{Mode: a.Cfg.Mode, Provider: a.Cfg.Metanode.Provider, Feeds: a.Repo.Setting(ctx, SettingMetaFeeds, "")}
+	for k, n := range a.MetaTMDB.Count(ctx) {
+		info.Databases = append(info.Databases, fmt.Sprintf("meta-tmdb.db: %d %s", n, k))
+	}
+	if a.Node != nil {
+		info.FeedURL = strings.TrimRight(a.Cfg.BaseURL, "/") + "/packs/meta/"
+	}
+	return info
+}
+
 // Start launches the background loops (pollers, engine, maintenance) without the HTTP server.
+// In metanode mode only the provider sync, the backups and the sessions cleanup run.
 func (a *App) Start(ctx context.Context) {
+	if a.Node != nil {
+		go a.Node.Run(ctx, time.Duration(a.Cfg.Metanode.IntervalMin)*time.Minute)
+		go a.dailyBackup(ctx)
+		go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
+		return
+	}
+	go a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)
 	}

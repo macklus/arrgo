@@ -8,11 +8,12 @@ import (
 	"github.com/macklus/arrgo/internal/store"
 )
 
-// MetaPackInfo describes the metadata pack side (iteration 9).
+// MetaPackInfo describes the metadata pack side.
 type MetaPackInfo struct {
 	Mode      string
 	Provider  string
 	Feeds     string
+	FeedURL   string // set on a metanode
 	Databases []string
 }
 
@@ -156,11 +157,23 @@ templ Packs(p Page, d PacksData) {
 templ metaPacks(p Page, m MetaPackInfo) {
 	<section>
 		<h2>Metadata packs</h2>
-		<p>Mode: { m.Mode }. Provider: { m.Provider }.</p>
+		<p>Local metadata:</p>
 		<ul>
 			for _, db := range m.Databases {
 				<li>{ db }</li>
 			}
+			if len(m.Databases) == 0 {
+				<li>none yet</li>
+			}
 		</ul>
+		if m.Mode == "metanode" {
+			<p>This instance is a <strong>metanode</strong> of { m.Provider }: it syncs the provider and publishes packs at <code>{ m.FeedURL }</code> (give this URL to your friends).</p>
+		} else {
+			<form method="post" action="/settings/packs/feeds">
+				@csrfField(p)
+				<p><label>Metadata pack feeds (one URL per line, e.g. https://friend.example/packs/meta/) <textarea name="feeds" rows="3">{ m.Feeds }</textarea></label></p>
+				<p><button type="submit">Save</button> <button type="submit" name="sync" value="1">Save and sync now</button></p>
+			</form>
+		}
 	</section>
 }
