@@ -72,6 +72,13 @@ func ChildTitle(parent, e core.Entity) string {
 	return t
 }
 
+func seasonName(n int) string {
+	if n == 0 {
+		return "Specials"
+	}
+	return fmt.Sprintf("Season %d", n)
+}
+
 func when(t interface{ IsZero() bool; Format(string) string }) string {
 	if t.IsZero() {
 		return ""
@@ -293,15 +300,56 @@ templ Detail(p Page, d EntityDetail) {
 		if len(d.Children) > 0 {
 			<section>
 				<h2>Episodes</h2>
+				if p.Can("admin") {
+					<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tv/%d/refresh", d.Row.Entity.ID)) }>
+						@csrfField(p)
+						<button type="submit">Refresh episodes from the provider</button>
+					</form>
+				}
 				<table>
-					<thead><tr><th>Episode</th><th>Title</th><th>Air date</th><th>Monitored</th><th>File</th><th>Search</th></tr></thead>
-					<tbody>
-						for _, ch := range d.Children {
+					<thead><tr><th>Episode</th><th>Title</th><th>Air date</th><th>Monitored</th><th>File</th><th>Releases</th></tr></thead>
+					for i, ch := range d.Children {
+						if i == 0 || d.Children[i-1].Season != ch.Season {
+							<tbody>
+								<tr>
+									<th colspan="6" scope="rowgroup">
+										{ seasonName(ch.Season) }
+										if p.Can("admin") {
+											<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tv/%d/season/%d/monitor", d.Row.Entity.ID, ch.Season)) }>
+												@csrfField(p)
+												<input type="hidden" name="on" value="true"/>
+												<button type="submit">Monitor season</button>
+											</form>
+											<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tv/%d/season/%d/monitor", d.Row.Entity.ID, ch.Season)) }>
+												@csrfField(p)
+												<button type="submit">Unmonitor season</button>
+											</form>
+										}
+										if p.Can("user") {
+											<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tv/%d/season/%d/search", d.Row.Entity.ID, ch.Season)) }>
+												@csrfField(p)
+												<button type="submit">Search season</button>
+											</form>
+										}
+									</th>
+								</tr>
+							</tbody>
+						}
+						<tbody>
 							<tr>
 								<td>{ fmt.Sprintf("S%02dE%02d", ch.Season, ch.Episode) }</td>
 								<td>{ ch.Title }</td>
 								<td>{ ch.Extra["air_date"] }</td>
-								<td>{ yesNo(ch.Monitored) }</td>
+								<td>
+									if p.Can("admin") {
+										<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tv/%d/episodes/%d/monitor", d.Row.Entity.ID, ch.ID)) }>
+											@csrfField(p)
+											<button type="submit" aria-label={ "Toggle monitoring of " + fmt.Sprintf("S%02dE%02d", ch.Season, ch.Episode) }>{ yesNo(ch.Monitored) }</button>
+										</form>
+									} else {
+										{ yesNo(ch.Monitored) }
+									}
+								</td>
 								<td>{ d.ChildHas[ch.ID] }</td>
 								<td>
 									if p.Can("user") {
@@ -309,8 +357,8 @@ templ Detail(p Page, d EntityDetail) {
 									}
 								</td>
 							</tr>
-						}
-					</tbody>
+						</tbody>
+					}
 				</table>
 			</section>
 		}

@@ -320,6 +320,23 @@ func (e *Engine) SearchEntity(ctx context.Context, id int64, active bool) error 
 	if err != nil {
 		return err
 	}
+	return e.searchTargets(ctx, targets, active)
+}
+
+// SearchSeason searches the wanted episodes of one season of a series.
+func (e *Engine) SearchSeason(ctx context.Context, seriesID int64, season int, active bool) error {
+	if err := e.EnsureJobs(ctx, seriesID); err != nil {
+		return err
+	}
+	mon := true
+	eps, err := e.App.Entities(ctx, store.EntityFilter{ParentID: seriesID, Season: season, Monitored: &mon})
+	if err != nil {
+		return err
+	}
+	return e.searchTargets(ctx, eps, active)
+}
+
+func (e *Engine) searchTargets(ctx context.Context, targets []core.Entity, active bool) error {
 	var errs []error
 	for _, ent := range targets {
 		j, err := e.App.ActiveJob(ctx, ent.ID)
