@@ -1,0 +1,104 @@
+package indexer
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+type fakeSource struct {
+	mu    sync.Mutex
+	polls int
+	fail  error
+	items []core.Item
+}
+
+func (f *fakeSource) Name() string { return "fake" }
+func (f *fakeSource) Poll(ctx context.Context, cursor string) ([]core.Item, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.polls++
+	if f.fail != nil {
+		return nil, cursor, f.fail
+	}
+	return f.items, "c1", nil
+}
+func (f *fakeSource) Search(ctx context.Context, q core.Query) ([]core.Item, error) {
+	return []core.Item{{GUID: "s1", Title: q.Text + ".2021.1080p.WEB-DL-GRP", Ref: "magnet:?s1"}}, nil
+}
+
+func setup(t *testing.T, src *fakeSource) (*Manager, chan []store.IndexedItem) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	app, _ := store.OpenMigrated(ctx, filepath.Join(dir, "app.db"), "app")
+	idx, _ := store.OpenMigrated(ctx, filepath.Join(dir, "index.db"), "index")
+	t.Cleanup(func() { app.Close(); idx.Close() })
+	a := store.App{DB: app}
+	a.SaveComponent(ctx, store.TableSources, store.Component{Name: "f", Type: "fake", Enabled: true, Interval: 3600})
+	got := make(chan []store.IndexedItem, 10)
+	m := &Manager{Index: store.Index{DB: idx}, App: a, Events: events.New(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Factories:  map[string]Factory{"fake": func(store.Component) (core.Source, error) { return src, nil }},
+		OnNew:      func(_ context.Context, items []store.IndexedItem) { got <- items },
+		MinBackoff: 20 * time.Millisecond, MaxBackoff: 40 * time.Millisecond}
+	return m, got
+}
+
+func TestPollStoresAndAnnounces(t *testing.T) {
+	src := &fakeSource{items: []core.Item{{GUID: "g1", Title: "Dune.2021.1080p.WEB-DL-GRP", Ref: "magnet:?1", Category: 2000}}}
+	m, got := setup(t, src)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case items := <-got:
+		if len(items) != 1 || items[0].Parsed.Quality != "WEBDL-1080p" || items[0].Parsed.Kind != core.KindMovie {
+			t.Fatalf("items %+v", items)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no items announced")
+	}
+	found, _ := m.Index.ByTitles(ctx, core.KindMovie, []string{"dune"}, 0)
+	if len(found) != 1 {
+		t.Fatalf("stored %d", len(found))
+	}
+	if c, _ := m.Index.Cursor(ctx, 1); c != "c1" {
+		t.Fatalf("cursor %q", c)
+	}
+	res, err := m.Search(ctx, core.Query{Kind: core.KindMovie, Text: "Arrival"})
+	if err != nil || len(res) != 1 || res[0].Parsed.Title != "Arrival" {
+		t.Fatalf("search %+v %v", res, err)
+	}
+}
+
+func TestBackoffOnErrors(t *testing.T) {
+	src := &fakeSource{fail: errors.New("down")}
+	m, _ := setup(t, src)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	time.Sleep(200 * time.Millisecond)
+	st := m.Statuses()
+	if len(st) != 1 || st[0].Failures < 2 || st[0].LastError == "" {
+		t.Fatalf("status %+v", st)
+	}
+	src.mu.Lock()
+	polls := src.polls
+	src.mu.Unlock()
+	if polls > 8 {
+		t.Fatalf("backoff not applied: %d polls", polls)
+	}
+	if backoff(time.Minute, time.Hour, 3) != 4*time.Minute || backoff(time.Minute, time.Hour, 20) != time.Hour {
+		t.Fatal("backoff curve")
+	}
+}

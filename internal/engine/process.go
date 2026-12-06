@@ -1,0 +1,324 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/library"
+	"github.com/macklus/arrgo/internal/pipeline"
+	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/unpack"
+)
+
+// stepFunc adapts a function to core.Step.
+type stepFunc struct {
+	name string
+	fn   func(ctx context.Context, j *core.Job) error
+}
+
+func (s stepFunc) Name() string                               { return s.name }
+func (s stepFunc) Run(ctx context.Context, j *core.Job) error { return s.fn(ctx, j) }
+
+// process runs the post-processing pipeline of a finished download.
+func (e *Engine) process(ctx context.Context, row *store.JobRow) {
+	t, err := e.load(ctx, row.EntityID)
+	if err != nil {
+		e.Fail(ctx, row, "cannot load the entity: "+err.Error(), false)
+		return
+	}
+	// Steps are idempotent: a job interrupted by a restart starts the pipeline again.
+	if row.State != core.StateDownloaded {
+		row.State = core.StateDownloaded
+	}
+	var cleanup func()
+	defer func() {
+		if cleanup != nil {
+			cleanup()
+		}
+	}()
+	p := &pipeline.Pipeline{
+		Steps: []pipeline.StepState{
+			{State: core.StateVerifying, Step: stepFunc{"verify", func(ctx context.Context, j *core.Job) error { return e.verify(t, j) }}},
+			{State: core.StateUnpacking, Step: stepFunc{"unpack", func(ctx context.Context, j *core.Job) error {
+				var err error
+				cleanup, err = e.unpack(ctx, t, j)
+				return err
+			}}},
+			{State: core.StateImporting, Step: stepFunc{"import", func(ctx context.Context, j *core.Job) error { return e.importFiles(ctx, t, j) }}},
+		},
+		Save: func(ctx context.Context, j *core.Job) error {
+			row.Job = *j
+			e.publish(row, t.label())
+			return e.App.SaveJob(ctx, row)
+		},
+	}
+	job := row.Job
+	if err := p.Run(ctx, &job); err != nil {
+		row.Job = job
+		e.Fail(ctx, row, err.Error(), true)
+		return
+	}
+	row.Job = job
+	_ = e.App.SaveJob(ctx, row)
+	e.Events.Publish(events.TopicLibrary, map[string]any{"entity_id": t.ent.ID, "action": "imported"})
+}
+
+// verify checks the download exists and lists its files (media files and archives).
+func (e *Engine) verify(t target, j *core.Job) error {
+	if j.Path == "" {
+		return errors.New("the client did not report where the download is")
+	}
+	fi, err := os.Stat(j.Path)
+	if err != nil {
+		return fmt.Errorf("download not found at %s: %w", j.Path, err)
+	}
+	var files []string
+	if !fi.IsDir() {
+		files = []string{j.Path}
+	} else {
+		err = filepath.WalkDir(j.Path, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			files = append(files, p)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	var keep []string
+	for _, f := range files {
+		if unpack.Suspicious(f) {
+			return fmt.Errorf("%w: %s", unpack.ErrSuspicious, filepath.Base(f))
+		}
+		info, err := os.Stat(f)
+		if err != nil {
+			continue
+		}
+		if t.handler.MediaFile(f, info.Size()) || unpack.IsArchive(f) {
+			if info.Size() == 0 {
+				return fmt.Errorf("empty file %s", filepath.Base(f))
+			}
+			keep = append(keep, f)
+		}
+	}
+	if len(keep) == 0 {
+		return errors.New("no media files in the download")
+	}
+	j.Files = keep
+	return nil
+}
+
+// unpack extracts archives when the download has no media files of its own.
+func (e *Engine) unpack(ctx context.Context, t target, j *core.Job) (func(), error) {
+	var media, archives []string
+	for _, f := range j.Files {
+		if unpack.IsArchive(f) {
+			if unpack.FirstVolume(f) {
+				archives = append(archives, f)
+			}
+			continue
+		}
+		media = append(media, f)
+	}
+	if len(archives) == 0 || len(media) > 0 {
+		j.Files = media
+		return nil, nil
+	}
+	if e.Unpack == nil {
+		return nil, errors.New("the download is an archive and unpacking is not available")
+	}
+	files, cleanup, err := e.Unpack.Unpack(ctx, j.ID, archives)
+	if err != nil {
+		return cleanup, err
+	}
+	media = media[:0]
+	for _, f := range files {
+		if unpack.Suspicious(f) {
+			return cleanup, fmt.Errorf("%w: %s", unpack.ErrSuspicious, filepath.Base(f))
+		}
+		if info, err := os.Stat(f); err == nil && t.handler.MediaFile(f, info.Size()) {
+			media = append(media, f)
+		}
+	}
+	if len(media) == 0 {
+		return cleanup, errors.New("no media files inside the archives")
+	}
+	j.Files = media
+	return cleanup, nil
+}
+
+// importFiles places the files in the library (hardlink or copy), records them and notifies.
+func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
+	siblings := []core.Entity{}
+	if t.parent != nil {
+		mon := true
+		siblings, _ = e.App.Entities(ctx, store.EntityFilter{ParentID: t.parent.ID, Monitored: &mon})
+	}
+	q := j.Release.Parsed.Quality
+	plan, err := t.handler.Plan(t.ent, t.parent, siblings, j.Files, q)
+	if err != nil {
+		return err
+	}
+	j.Imported = nil
+	for _, pl := range plan {
+		dst := filepath.Join(t.root.Path, pl.Rel)
+		if err := e.place(ctx, t, pl, dst); err != nil {
+			return err
+		}
+		j.Imported = append(j.Imported, dst)
+	}
+	// Remember the folder of a top-level entity created on first import.
+	top := t.ent
+	if t.parent != nil {
+		top = *t.parent
+	}
+	if top.Path == "" && len(plan) > 0 {
+		top.Path = strings.SplitN(filepath.ToSlash(plan[0].Rel), "/", 2)[0]
+		_, _ = e.App.SaveEntity(ctx, top)
+	}
+	if e.Media != nil {
+		e.Media.Queue(j.Imported...)
+	}
+	return nil
+}
+
+// place imports one file: moves the old file of the entity to the recycle bin (upgrade),
+// hardlinks (or copies) the new one, records it and writes history.
+func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(dst), err)
+	}
+	upgrade := false
+	old, _ := e.App.FilesForEntity(ctx, pl.EntityID)
+	for _, f := range old {
+		if f.EntityID != pl.EntityID {
+			continue
+		}
+		root, err := e.App.RootFolder(ctx, f.RootID)
+		if err != nil {
+			continue
+		}
+		oldPath := filepath.Join(root.Path, f.RelPath)
+		if oldPath == dst && sameFile(oldPath, pl.Src) {
+			continue // already imported (pipeline resumed after a restart)
+		}
+		if err := e.recycle(oldPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("recycle old file: %w", err)
+		}
+		_ = e.App.DeleteFile(ctx, f.ID)
+		upgrade = true
+	}
+	if !sameFile(dst, pl.Src) {
+		if _, err := os.Lstat(dst); err == nil {
+			if err := e.recycle(dst); err != nil {
+				return fmt.Errorf("recycle existing file: %w", err)
+			}
+		}
+		if err := linkOrCopy(pl.Src, dst); err != nil {
+			return fmt.Errorf("import %s: %w", filepath.Base(pl.Src), err)
+		}
+	}
+	info, err := os.Stat(dst)
+	if err != nil {
+		return err
+	}
+	rel, _ := filepath.Rel(t.root.Path, dst)
+	lf := store.LibraryFile{RootID: t.root.ID, RelPath: rel, Size: info.Size(), MTime: info.ModTime().Unix(),
+		EntityID: pl.EntityID, Quality: pl.Quality, Status: "matched"}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		lf.Inode = st.Ino
+	}
+	lf.PHash, _ = library.PartialHash(dst)
+	fid, err := e.App.UpsertFile(ctx, lf)
+	if err != nil {
+		return err
+	}
+	if e.Probe != nil {
+		if summary, real, err := e.Probe.Probe(ctx, dst); err == nil {
+			_ = e.App.SetFileProbe(ctx, fid, summary, real)
+		} else {
+			e.Log.Debug("probe failed", "path", dst, "err", err)
+		}
+	}
+	event, typ := "imported", core.EventImport
+	if upgrade {
+		event, typ = "upgraded", core.EventUpgrade
+	}
+	_ = e.App.AddHistory(ctx, pl.EntityID, event, filepath.Base(dst), map[string]string{"quality": pl.Quality, "path": dst})
+	e.Log.Info(event, "entity_id", pl.EntityID, "path", dst)
+	e.announce(ctx, typ, strings.ToUpper(event[:1])+event[1:]+" "+t.label(), filepath.Base(dst))
+	return nil
+}
+
+// recycle moves a file into /data/.recycle/<date>/ keeping its name.
+func (e *Engine) recycle(path string) error {
+	if e.DataDir == "" {
+		return os.Remove(path)
+	}
+	dir := filepath.Join(e.DataDir, ".recycle", e.now().Format("2006-01-02"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, filepath.Base(path))
+	if _, err := os.Lstat(dst); err == nil {
+		dst = filepath.Join(dir, strconv.FormatInt(time.Now().UnixNano(), 36)+"-"+filepath.Base(path))
+	}
+	if err := os.Rename(path, dst); err != nil {
+		if err := linkOrCopy(path, dst); err != nil {
+			return err
+		}
+		return os.Remove(path)
+	}
+	return nil
+}
+
+func sameFile(a, b string) bool {
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
+}
+
+// linkOrCopy hardlinks src to dst, or copies it when they are on different filesystems.
+func linkOrCopy(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".arrgo-part"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
+}

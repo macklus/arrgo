@@ -1,0 +1,377 @@
+// Package indexer runs one poller per source: it polls on the source's interval, parses what
+// arrives, stores it in index.db (dedupe by source+guid) and tells the engine about new items.
+// Errors back off exponentially; Retry-After and FloodWait are honoured.
+package indexer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// Factory builds a core.Source from its stored settings.
+type Factory func(c store.Component) (core.Source, error)
+
+// ParseFunc parses a title, with the category hint and an optional forced kind.
+type ParseFunc func(title string, category int, kind core.MediaKind) (core.Parsed, bool)
+
+// DefaultParse guesses the kind from the category, or uses the forced kind.
+func DefaultParse(title string, category int, kind core.MediaKind) (core.Parsed, bool) {
+	switch kind {
+	case core.KindMovie:
+		return parse.Movie(title)
+	case core.KindTV:
+		return parse.TV(title)
+	case core.KindMusic:
+		return parse.Music(title)
+	case core.KindBook:
+		return parse.Book(title)
+	}
+	return parse.Guess(title, category)
+}
+
+// Status is what the UI and the health checks show for a source.
+type Status struct {
+	ID        int64
+	Name      string
+	Type      string
+	LastPoll  time.Time
+	LastOK    time.Time
+	LastError string
+	Failures  int
+	NextPoll  time.Time
+	Items     int // items returned by the last poll
+}
+
+type poller struct {
+	comp   store.Component
+	src    core.Source
+	kind   core.MediaKind
+	cancel context.CancelFunc
+	wake   chan struct{}
+	st     Status
+}
+
+// Manager owns the pollers.
+type Manager struct {
+	Index     store.Index
+	App       store.App
+	Factories map[string]Factory
+	Parse     ParseFunc
+	Events    *events.Hub
+	Log       *slog.Logger
+	// OnNew is called with every batch of polled items, after they are stored.
+	OnNew func(ctx context.Context, items []store.IndexedItem)
+	// Now and MinBackoff are replaceable in tests.
+	MinBackoff time.Duration
+	MaxBackoff time.Duration
+
+	mu      sync.Mutex
+	pollers map[int64]*poller
+	ctx     context.Context
+}
+
+func (m *Manager) parse(title string, cat int, kind core.MediaKind) (core.Parsed, bool) {
+	if m.Parse != nil {
+		return m.Parse(title, cat, kind)
+	}
+	return DefaultParse(title, cat, kind)
+}
+
+// Start loads the enabled sources and starts their pollers. It returns at once.
+func (m *Manager) Start(ctx context.Context) error {
+	m.mu.Lock()
+	m.ctx = ctx
+	m.mu.Unlock()
+	if m.MinBackoff == 0 {
+		m.MinBackoff = time.Minute
+	}
+	if m.MaxBackoff == 0 {
+		m.MaxBackoff = 6 * time.Hour
+	}
+	go m.reparse(ctx)
+	return m.Reload(ctx)
+}
+
+// Reload stops every poller and starts the enabled ones again (after settings change).
+func (m *Manager) Reload(ctx context.Context) error {
+	comps, err := m.App.Components(ctx, store.TableSources)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, p := range m.pollers {
+		p.cancel()
+	}
+	m.pollers = map[int64]*poller{}
+	if m.ctx == nil {
+		return nil
+	}
+	var errs []error
+	for _, c := range comps {
+		if !c.Enabled {
+			continue
+		}
+		src, err := m.build(c)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("source %s: %w", c.Name, err))
+			m.Log.Warn("source not started", "source", c.Name, "err", err)
+			continue
+		}
+		pctx, cancel := context.WithCancel(m.ctx)
+		p := &poller{comp: c, src: src, kind: core.MediaKind(c.Get("kind")), cancel: cancel, wake: make(chan struct{}, 1),
+			st: Status{ID: c.ID, Name: c.Name, Type: c.Type}}
+		m.pollers[c.ID] = p
+		go m.run(pctx, p)
+	}
+	return errors.Join(errs...)
+}
+
+// Build creates the source of a component (used by "test" buttons too).
+func (m *Manager) build(c store.Component) (core.Source, error) {
+	f, ok := m.Factories[c.Type]
+	if !ok {
+		return nil, fmt.Errorf("unknown source type %q", c.Type)
+	}
+	return f(c)
+}
+
+// Build is the exported form of build, for settings tests.
+func (m *Manager) Build(c store.Component) (core.Source, error) { return m.build(c) }
+
+// PollNow wakes the poller of a source (0 = all).
+func (m *Manager) PollNow(id int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for pid, p := range m.pollers {
+		if id == 0 || id == pid {
+			select {
+			case p.wake <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+// Statuses returns the state of every running poller.
+func (m *Manager) Statuses() []Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Status, 0, len(m.pollers))
+	for _, p := range m.pollers {
+		out = append(out, p.st)
+	}
+	return out
+}
+
+func (m *Manager) setStatus(p *poller, fn func(*Status)) {
+	m.mu.Lock()
+	fn(&p.st)
+	m.mu.Unlock()
+}
+
+func (m *Manager) run(ctx context.Context, p *poller) {
+	interval := time.Duration(p.comp.Interval) * time.Second
+	if interval <= 0 {
+		interval = 15 * time.Minute
+	}
+	failures := 0
+	for {
+		wait := interval
+		n, err := m.PollOnce(ctx, p)
+		now := time.Now()
+		if err != nil {
+			failures++
+			wait = backoff(m.MinBackoff, m.MaxBackoff, failures)
+			var ra *core.RetryAfterError
+			if errors.As(err, &ra) && ra.After > wait {
+				wait = ra.After
+			}
+			m.Log.Warn("poll failed", "source", p.comp.Name, "err", err, "retry_in", wait)
+		} else {
+			failures = 0
+		}
+		m.setStatus(p, func(s *Status) {
+			s.LastPoll, s.Failures, s.NextPoll = now, failures, now.Add(wait)
+			if err != nil {
+				s.LastError = err.Error()
+			} else {
+				s.LastOK, s.LastError, s.Items = now, "", n
+			}
+		})
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-p.wake:
+			t.Stop()
+		case <-t.C:
+		}
+	}
+}
+
+func backoff(min, max time.Duration, failures int) time.Duration {
+	d := min
+	for i := 1; i < failures && d < max; i++ {
+		d *= 2
+	}
+	if d > max {
+		d = max
+	}
+	return d
+}
+
+// PollOnce polls one source, stores and announces the items. It returns how many arrived.
+func (m *Manager) PollOnce(ctx context.Context, p *poller) (int, error) {
+	cursor, err := m.Index.Cursor(ctx, p.comp.ID)
+	if err != nil {
+		return 0, err
+	}
+	items, next, err := p.src.Poll(ctx, cursor)
+	if err != nil {
+		return 0, err
+	}
+	stored, err := m.store(ctx, p.comp.ID, p.kind, items)
+	if err != nil {
+		return 0, err
+	}
+	if err := m.Index.SetCursor(ctx, p.comp.ID, next); err != nil {
+		return 0, err
+	}
+	if len(stored) > 0 {
+		m.Log.Debug("polled", "source", p.comp.Name, "items", len(stored))
+		m.Events.Publish(events.TopicItems, map[string]any{"source": p.comp.Name, "count": len(stored)})
+		if m.OnNew != nil {
+			m.OnNew(ctx, stored)
+		}
+	}
+	return len(items), nil
+}
+
+// store parses and upserts items, returning them with their index rows.
+func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind, items []core.Item) ([]store.IndexedItem, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	for i := range items {
+		items[i].SourceID = sourceID
+		if p, ok := m.parse(items[i].Title, items[i].Category, kind); ok {
+			items[i].Parsed = p
+		}
+	}
+	if err := m.Index.UpsertParsed(ctx, items, parse.Version); err != nil {
+		return nil, err
+	}
+	out := make([]store.IndexedItem, len(items))
+	now := time.Now()
+	for i, it := range items {
+		out[i] = store.IndexedItem{Item: it, SeenAt: now}
+	}
+	return out, nil
+}
+
+// Search runs an active search on every running source that supports it, stores the
+// results in the index and returns them.
+func (m *Manager) Search(ctx context.Context, q core.Query) ([]store.IndexedItem, error) {
+	m.mu.Lock()
+	ps := make([]*poller, 0, len(m.pollers))
+	for _, p := range m.pollers {
+		ps = append(ps, p)
+	}
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var all []store.IndexedItem
+	var errs []error
+	for _, p := range ps {
+		wg.Add(1)
+		go func(p *poller) {
+			defer wg.Done()
+			sctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+			defer cancel()
+			items, err := p.src.Search(sctx, q)
+			if errors.Is(err, core.ErrUnsupported) {
+				return
+			}
+			if err != nil {
+				mu.Lock()
+				errs = append(errs, fmt.Errorf("%s: %w", p.comp.Name, err))
+				mu.Unlock()
+				return
+			}
+			kind := p.kind
+			if kind == "" {
+				kind = q.Kind
+			}
+			stored, err := m.store(sctx, p.comp.ID, kind, items)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs = append(errs, err)
+				return
+			}
+			all = append(all, stored...)
+		}(p)
+	}
+	wg.Wait()
+	if len(all) == 0 && len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	for _, e := range errs {
+		m.Log.Warn("search failed", "err", e)
+	}
+	return all, nil
+}
+
+// reparse updates items parsed by an older parser version.
+func (m *Manager) reparse(ctx context.Context) {
+	for ctx.Err() == nil {
+		stale, err := m.Index.Stale(ctx, parse.Version, 1000)
+		if err != nil || len(stale) == 0 {
+			return
+		}
+		items := make([]core.Item, len(stale))
+		for i, it := range stale {
+			items[i] = it.Item
+			if p, ok := m.parse(it.Title, 0, ""); ok {
+				items[i].Parsed = p
+			} else {
+				items[i].Parsed = core.Parsed{Title: it.Title}
+			}
+		}
+		if err := m.Index.UpsertParsed(ctx, items, parse.Version); err != nil {
+			m.Log.Warn("reparse failed", "err", err)
+			return
+		}
+	}
+}
+
+// Purge drops items older than retention that match nothing in the library.
+func (m *Manager) Purge(ctx context.Context, retention time.Duration) (int64, error) {
+	ents, err := m.App.Entities(ctx, store.EntityFilter{ParentID: -1})
+	if err != nil {
+		return 0, err
+	}
+	var keep []string
+	seen := map[string]bool{}
+	for _, e := range ents {
+		for _, t := range []string{e.Title, e.Extra["original_title"]} {
+			n := normTitle(t)
+			if n != "" && !seen[n] {
+				seen[n] = true
+				keep = append(keep, n)
+			}
+		}
+	}
+	return m.Index.Purge(ctx, time.Now().Add(-retention), keep)
+}

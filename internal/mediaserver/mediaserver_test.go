@@ -6,7 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
 )
 
 func TestJellyfinNotify(t *testing.T) {
@@ -48,5 +52,58 @@ func TestPlexNotify(t *testing.T) {
 	}
 	if refreshed != "/media/tv/Show/Season 01" {
 		t.Fatalf("refresh = %q", refreshed)
+	}
+}
+
+type recServer struct {
+	mu    sync.Mutex
+	calls [][]string
+}
+
+func (r *recServer) Name() string { return "rec" }
+func (r *recServer) Notify(_ context.Context, p []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, p)
+	return nil
+}
+
+func TestBatcherGroupsByFolder(t *testing.T) {
+	rec := &recServer{}
+	b := &Batcher{Servers: func() []core.MediaServer { return []core.MediaServer{rec} }, Window: 30 * time.Millisecond}
+	b.Queue("/data/media/movies/A (2020)/A.mkv", "/data/media/movies/A (2020)/A.srt")
+	b.Queue("/data/media/movies/B (2021)/B.mkv")
+	time.Sleep(150 * time.Millisecond)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.calls) != 1 || len(rec.calls[0]) != 2 {
+		t.Fatalf("calls %v", rec.calls)
+	}
+}
+
+func TestKodi(t *testing.T) {
+	var methods []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		json.NewDecoder(r.Body).Decode(&req)
+		methods = append(methods, req["method"].(string))
+		if p, ok := req["params"].(map[string]any); ok && p["directory"] != nil && p["directory"] != "/media/movies/X/" {
+			t.Errorf("directory %v", p["directory"])
+		}
+		io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":"OK"}`)
+	}))
+	defer srv.Close()
+	k := &Kodi{BaseURL: srv.URL, Maps: []PathMap{{From: "/data/media", To: "/media"}}}
+	if err := k.Test(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Notify(context.Background(), []string{"/data/media/movies/X"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(methods) != 2 || methods[1] != "VideoLibrary.Scan" {
+		t.Fatalf("methods %v", methods)
+	}
+	if len(ParsePathMaps("/data/media=/media, bad")) != 1 {
+		t.Fatal("ParsePathMaps")
 	}
 }

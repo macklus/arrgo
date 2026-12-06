@@ -1,0 +1,252 @@
+package engine
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/download"
+	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/movie"
+	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// fakeClient "downloads" instantly by writing a file named after the release.
+type fakeClient struct {
+	mu      sync.Mutex
+	dir     string
+	added   []string
+	empty   map[string]bool // releases that produce an empty file (fail at verify)
+	removed []string
+}
+
+func (f *fakeClient) Name() string { return "fake" }
+func (f *fakeClient) Handles(ref core.SourceRef) bool {
+	return strings.HasPrefix(string(ref), "magnet:")
+}
+func (f *fakeClient) Add(_ context.Context, r core.Release) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.added = append(f.added, r.Title)
+	dir := filepath.Join(f.dir, r.Title)
+	os.MkdirAll(dir, 0o755)
+	data := []byte("video data")
+	if f.empty[r.Title] {
+		data = nil
+	}
+	os.WriteFile(filepath.Join(dir, r.Title+".mkv"), data, 0o644)
+	return r.Title, nil
+}
+func (f *fakeClient) Status(_ context.Context, ref string) (core.Progress, error) {
+	return core.Progress{Done: true, Percent: 100, Path: filepath.Join(f.dir, ref)}, nil
+}
+func (f *fakeClient) Remove(_ context.Context, ref string, _ bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, ref)
+	return nil
+}
+
+type queue struct {
+	mu    sync.Mutex
+	paths []string
+}
+
+func (q *queue) Queue(p ...string) { q.mu.Lock(); q.paths = append(q.paths, p...); q.mu.Unlock() }
+
+type env struct {
+	e      *Engine
+	client *fakeClient
+	media  *queue
+	root   string
+	data   string
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	appDB, err := store.OpenMigrated(ctx, filepath.Join(dir, "app.db"), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idxDB, err := store.OpenMigrated(ctx, filepath.Join(dir, "index.db"), "index")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { appDB.Close(); idxDB.Close() })
+	app := store.App{DB: appDB}
+	data := filepath.Join(dir, "data")
+	root := filepath.Join(data, "media", "movies")
+	os.MkdirAll(root, 0o755)
+	pid, err := app.SaveProfile(ctx, store.Profile{Profile: quality.Profile{Name: "HD", Kind: "movie",
+		Qualities: []string{"WEBDL-720p", "WEBDL-1080p", "Bluray-1080p"}, Upgrades: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: root, ProfileID: pid}); err != nil {
+		t.Fatal(err)
+	}
+	client := &fakeClient{dir: filepath.Join(data, "downloads"), empty: map[string]bool{}}
+	q := &queue{}
+	e := &Engine{App: app, Index: store.Index{DB: idxDB}, Kinds: media.Registry{core.KindMovie: movie.Handler{}},
+		Router: func() *download.Router { return &download.Router{Clients: []core.Downloader{client}} },
+		Media:  q, Events: events.New(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DataDir: data}
+	return &env{e: e, client: client, media: q, root: root, data: data}
+}
+
+func (v *env) index(t *testing.T, titles ...string) {
+	t.Helper()
+	var items []core.Item
+	for _, ti := range titles {
+		p, _ := parse.Movie(ti)
+		items = append(items, core.Item{SourceID: 1, GUID: ti, Title: ti, Ref: core.SourceRef("magnet:?" + ti), Size: 1 << 30,
+			PublishedAt: time.Now(), Parsed: p})
+	}
+	if err := v.e.Index.UpsertParsed(context.Background(), items, parse.Version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waitJob ticks the engine until the entity's latest job reaches a final state.
+func (v *env) waitJob(t *testing.T, entityID int64) store.JobRow {
+	t.Helper()
+	ctx := context.Background()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		v.e.Tick(ctx)
+		jobs, _ := v.e.App.JobsForEntity(ctx, entityID)
+		if len(jobs) > 0 && jobs[0].State == core.StateImported && !v.e.isBusy(jobs[0].ID) {
+			return jobs[0]
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	jobs, _ := v.e.App.JobsForEntity(ctx, entityID)
+	t.Fatalf("job did not finish: %+v", jobs)
+	return store.JobRow{}
+}
+
+func TestAddSearchDownloadImport(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.index(t, "Arrival.2016.720p.WEB-DL-GRP", "Arrival.2016.1080p.WEB-DL-GRP", "Other.Movie.2016.1080p.WEB-DL-GRP")
+	id, err := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Arrival", Year: 2016, Monitored: true,
+		IDs: map[string]string{"tmdb": "329865"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.e.SearchEntity(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.client.added) != 1 || v.client.added[0] != "Arrival.2016.1080p.WEB-DL-GRP" {
+		t.Fatalf("grabbed %v", v.client.added)
+	}
+	j := v.waitJob(t, id)
+	want := filepath.Join(v.root, "Arrival (2016) {tmdb-329865}", "Arrival (2016) [WEBDL-1080p].mkv")
+	if len(j.Imported) != 1 || j.Imported[0] != want {
+		t.Fatalf("imported %v", j.Imported)
+	}
+	if !sameFile(want, filepath.Join(v.client.dir, "Arrival.2016.1080p.WEB-DL-GRP", "Arrival.2016.1080p.WEB-DL-GRP.mkv")) {
+		t.Fatal("import should hardlink on the same filesystem")
+	}
+	if !v.e.App.HasFile(ctx, id) || v.e.App.BestQuality(ctx, id) != "WEBDL-1080p" {
+		t.Fatal("library file not recorded")
+	}
+	if len(v.media.paths) != 1 {
+		t.Fatalf("media servers not queued: %v", v.media.paths)
+	}
+	hist, _ := v.e.App.History(ctx, id, 10, 0)
+	events := []string{}
+	for _, h := range hist {
+		events = append(events, h.Event)
+	}
+	if strings.Join(events, ",") != "imported,grabbed,added" {
+		t.Fatalf("history %v", events)
+	}
+	ent, _ := v.e.App.Entity(ctx, id)
+	if ent.Path != "Arrival (2016) {tmdb-329865}" {
+		t.Fatalf("entity path %q", ent.Path)
+	}
+}
+
+func TestFailureBlocklistsAndTriesNext(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.client.empty["Dune.2021.1080p.WEB-DL-BAD"] = true
+	v.index(t, "Dune.2021.1080p.WEB-DL-BAD", "Dune.2021.720p.WEB-DL-GOOD")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Dune", Year: 2021, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	j := v.waitJob(t, id)
+	if j.Release.Title != "Dune.2021.720p.WEB-DL-GOOD" {
+		t.Fatalf("final release %q", j.Release.Title)
+	}
+	if !v.e.App.Blocked(ctx, 1, "Dune.2021.1080p.WEB-DL-BAD", "") {
+		t.Fatal("the failed release must be blocklisted")
+	}
+	if len(v.client.removed) == 0 || v.client.removed[0] != "Dune.2021.1080p.WEB-DL-BAD" {
+		t.Fatalf("failed download not removed: %v", v.client.removed)
+	}
+}
+
+func TestUpgradeRecyclesOldFile(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.index(t, "Heat.1995.720p.WEB-DL-GRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	first := v.waitJob(t, id)
+	// A better release shows up: RSS sync grabs the upgrade.
+	v.index(t, "Heat.1995.1080p.BluRay-GRP")
+	items, _ := v.e.Index.Recent(ctx, 0, 1)
+	v.e.RSSSync(ctx, items)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && v.e.App.BestQuality(ctx, id) != "Bluray-1080p" {
+		v.e.Tick(ctx)
+		time.Sleep(20 * time.Millisecond)
+	}
+	if q := v.e.App.BestQuality(ctx, id); q != "Bluray-1080p" {
+		t.Fatalf("quality after upgrade %q", q)
+	}
+	if _, err := os.Stat(first.Imported[0]); !os.IsNotExist(err) {
+		t.Fatal("the old file should be gone from the library")
+	}
+	recycled, _ := filepath.Glob(filepath.Join(v.data, ".recycle", "*", "*.mkv"))
+	if len(recycled) != 1 {
+		t.Fatalf("recycle bin: %v", recycled)
+	}
+	files, _ := v.e.App.FilesForEntity(ctx, id)
+	if len(files) != 1 {
+		t.Fatalf("library files %d", len(files))
+	}
+	// Cutoff reached (max): no further jobs.
+	v.e.EnsureJobs(ctx, id)
+	if _, err := v.e.App.ActiveJob(ctx, id); err == nil {
+		t.Fatal("no job once the cutoff is met")
+	}
+}
+
+func TestAvailability(t *testing.T) {
+	now := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+	future := core.Entity{Kind: core.KindMovie, Extra: map[string]string{"release_date": "2025-12-01"}}
+	if Available(future, nil, now) {
+		t.Fatal("unreleased movie")
+	}
+	future.Extra["min_availability"] = "announced"
+	if !Available(future, nil, now) {
+		t.Fatal("announced is always available")
+	}
+	ep := core.Entity{Kind: core.KindTV, Extra: map[string]string{"air_date": "2025-05-01"}}
+	if !Available(ep, nil, now) {
+		t.Fatal("aired episode")
+	}
+}

@@ -44,6 +44,7 @@ type Item struct {
 	Ref         SourceRef
 	InfoURL     string
 	Seeders     int
+	Category    int // Newznab/Torznab category hint (2000 movies, 5000 TV...), 0 = unknown
 	Parsed      Parsed
 }
 

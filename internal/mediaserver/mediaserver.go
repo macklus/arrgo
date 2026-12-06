@@ -17,22 +17,50 @@ type PathMap struct{ From, To string }
 
 func mapPath(p string, maps []PathMap) string {
 	for _, m := range maps {
-		if strings.HasPrefix(p, m.From) {
+		if m.From != "" && strings.HasPrefix(p, m.From) {
 			return m.To + strings.TrimPrefix(p, m.From)
 		}
 	}
 	return p
 }
 
+// ParsePathMaps reads "from=to" pairs separated by commas or new lines.
+func ParsePathMaps(s string) []PathMap {
+	var out []PathMap
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '\n' }) {
+		from, to, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && strings.TrimSpace(from) != "" {
+			out = append(out, PathMap{From: strings.TrimSpace(from), To: strings.TrimSpace(to)})
+		}
+	}
+	return out
+}
+
 // Jellyfin uses POST /Library/Media/Updated (Emby too).
 type Jellyfin struct {
+	Label   string
 	BaseURL string
 	APIKey  string
 	Maps    []PathMap
 	HTTP    *http.Client
 }
 
-func (j *Jellyfin) Name() string { return "jellyfin" }
+func (j *Jellyfin) Name() string {
+	if j.Label != "" {
+		return j.Label
+	}
+	return "jellyfin"
+}
+
+// Test checks the URL and the API key.
+func (j *Jellyfin) Test(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(j.BaseURL, "/")+"/System/Info", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-MediaBrowser-Token", j.APIKey)
+	return do(client(j.HTTP), req)
+}
 
 func (j *Jellyfin) Notify(ctx context.Context, paths []string) error {
 	type upd struct {
@@ -57,13 +85,25 @@ func (j *Jellyfin) Notify(ctx context.Context, paths []string) error {
 
 // Plex uses GET /library/sections/{id}/refresh?path=...; the section is found by path.
 type Plex struct {
+	Label   string
 	BaseURL string
 	Token   string
 	Maps    []PathMap
 	HTTP    *http.Client
 }
 
-func (p *Plex) Name() string { return "plex" }
+func (p *Plex) Name() string {
+	if p.Label != "" {
+		return p.Label
+	}
+	return "plex"
+}
+
+// Test checks the URL and the token.
+func (p *Plex) Test(ctx context.Context) error {
+	_, err := p.sections(ctx)
+	return err
+}
 
 type plexSection struct {
 	Key       string `xml:"key,attr"`
