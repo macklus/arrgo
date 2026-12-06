@@ -33,7 +33,20 @@ internal/store      SQLite (app, index, cache) + migrations + repositories
 internal/auth       passwords, roles, API tokens
 internal/quality    quality profiles
 internal/web        Echo v5 server, sessions, CSRF; views in internal/web/views (templ)
-internal/...        fetch, library, mediaserver, pack, pipeline, unpack, sources, download
+internal/events      in-process pub/sub (SSE)
+internal/textnorm   title normalisation
+internal/parse      release title parser (movies, TV, music, books)
+internal/media      media kind plugins (internal/media/movie, ...) behind core.MediaHandler
+internal/decide     decider: rejections, ranking, delay profile
+internal/metadata   provider chain; internal/metadata/tmdb
+internal/source     torznab (also Newznab), rss, telegram
+internal/indexer    pollers, back-off, active search, re-parse, retention
+internal/download   router, path mapping; internal/download/qbit
+internal/mediaserver Plex, Jellyfin/Emby, Kodi, notification batching
+internal/registry   builds sources/clients/media servers from app.db; settings specs for the web
+internal/engine     workflow: search → grab → track → verify/unpack/import → notify; failures
+internal/pipeline   step runner over the job state machine
+internal/integration integration tests (build tag integration)
 ```
 
 ## Tests
@@ -43,6 +56,25 @@ internal/...        fetch, library, mediaserver, pack, pipeline, unpack, sources
 - Integration tests carry the `integration` build tag and run with `make it` against the compose
   services.
 - Migrations are tested against a temporary SQLite file.
+
+## Adding a source, a client or a media kind
+
+- **Source**: implement `core.Source` (`Poll` with a cursor, `Search` or `core.ErrUnsupported`),
+  add a builder in `internal/registry/registry.go` (`SourceFactories`) and its settings `Spec` in
+  `internal/registry/specs.go`. The web form and the test button come for free.
+- **Download client**: implement `core.Downloader` (`Handles` by reference scheme), add it to
+  `Registry.Client` and a `Spec`. Implement `Test(ctx)` for the test button.
+- **Media server**: implement `core.MediaServer` (+ `Test`), add it to `registry.MediaServer`.
+- **Media kind**: implement `core.MediaHandler` in `internal/media/<kind>` (parser, matching,
+  folder naming, file placement) and register it in `internal/app` (`a.Kinds`).
+
+## Test stack details
+
+- qBittorrent: `deploy/dev/qbittorrent-init.sh` (mounted in `/custom-cont-init.d`) whitelists the
+  private networks so the API works without the random first-run password. Test stack only.
+- Jellyfin: the integration tests complete the first-run wizard through the API (user `arrgo`,
+  password `arrgo-it-password`) and create a *Movies* library on `/data/media/movies`.
+- Jackett: the integration tests read its API key from `/api/v2.0/server/config`.
 
 ## Rules
 

@@ -24,6 +24,7 @@ import (
 	"github.com/macklus/arrgo/internal/mediaserver"
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/metadata/tmdb"
+	"github.com/macklus/arrgo/internal/probe"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web"
@@ -101,6 +102,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
 		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir,
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
+	if pr := (&probe.Prober{}); pr.Available() {
+		a.Engine.Probe = pr
+	} else {
+		log.Warn("ffprobe not found: real qualities will not be verified")
+	}
 	a.Indexer.OnNew = func(ctx context.Context, items []store.IndexedItem) {
 		go a.Engine.RSSSync(context.WithoutCancel(ctx), items)
 	}

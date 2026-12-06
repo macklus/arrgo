@@ -14,4 +14,10 @@
 | `403 invalid or missing CSRF token` | The page was open too long or cookies are blocked. Reload the page. |
 | `/login` answers "Too many failed attempts" | The login limiter blocked your IP after `login.max_attempts` failures; wait for `login.window_minutes` or restart arrgo. |
 | A user cannot open Settings | Only `admin` can; change the role in **Settings → Users**. |
+| A movie stays in **Wanted** | Open it and use **Interactive search**: the *Rejected* table says why each release was refused (quality outside the profile, blocklisted, size, blocked word, delay). |
+| "no download client accepts ..." in a job | No enabled client handles that kind of release (e.g. an NZB without a usenet client). |
+| "download not found at ..." | The client reports a path arrgo cannot see: set the client's save path or a remote path mapping so both see `/data/...`. |
+| Imports copy instead of hardlinking | Downloads and media are on different filesystems: mount one `/data` with both inside. |
+| The media server does not show new files | Check **Settings → Media servers → Test**, its path mapping, and that the server's library includes the folder. |
+| Source errors in **Settings → Sources** | Use **Test** on the source; arrgo backs off after errors (1 min doubling up to 6 h). |
 | Logs are too quiet | Set `log_level: debug` (or `ARRGO_LOG_LEVEL=debug`). |

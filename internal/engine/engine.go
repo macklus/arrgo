@@ -43,9 +43,9 @@ type Unpacker interface {
 	Unpack(ctx context.Context, jobID int64, archives []string) (files []string, cleanup func(), err error)
 }
 
-// Prober reads the real quality of an imported video file (ffprobe).
+// Prober reads the real quality of an imported video file (ffprobe) given the claimed one.
 type Prober interface {
-	Probe(ctx context.Context, path string) (summary string, realQuality string, err error)
+	Probe(ctx context.Context, path, claimed string) (summary string, realQuality string, err error)
 }
 
 // Engine is the workflow orchestrator.

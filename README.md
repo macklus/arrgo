@@ -18,12 +18,41 @@ Only features that work today are listed here.
 - User management for admins (create, role, disable, reset password, delete; the last admin is protected).
 - Per-IP login limiter with `Retry-After`.
 - Live updates over Server-Sent Events (`/events`).
-- REST API for profiles, root folders and users.
+- REST API for profiles, root folders, users, library items, lookup, search, queue, wanted, history and blocklist.
+
+### Library
+- Movies: add from TMDB search (or by hand without a TMDB key), monitored flag, quality profile, minimum availability.
+- Library pages per kind with filters (missing, downloaded, unmonitored), item page with files, downloads and history.
+- Folder naming with the provider id: `Title (Year) {tmdb-ID}/Title (Year) [Quality].ext`.
+
+### Sources
+- Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
+- Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start.
+- Local index (`index.db`) with full-text search; active searches by IMDb/TMDB id when the indexer supports them.
+- Cloudflare challenges solved through trawl (FlareSolverr API).
+
+### Downloads
+- qBittorrent: magnets and `.torrent` links (fetched by arrgo), category, save path, seeding limits, remote path mapping, removal after seeding.
+- Live queue, wanted list, search all, cancel with optional blocklist.
+- Stalled and failed download detection; failures blocklist the release and grab the next candidate.
+
+### Post-processing
+- Verify → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
+- Release parser for movies (title, year, quality, codec, language, group, PROPER/REPACK).
 
 ### Quality
 - Quality profiles with min, max, cutoff and the upgrade rule, size limits per quality, delay and tie-break preferences, editable from Settings.
 - Root folders per media kind with free space, editable from Settings.
 - Default profiles and root folders on first start (or seeded from `config.yaml`).
+
+### Decisions
+- Decider: quality inside the profile, upgrades until the cutoff, size limits, blocked words, blocklist, delay before grabbing below the cutoff, tie-break by language, codec, group and seeders.
+- Interactive search showing accepted and rejected releases with the reason, manual grab.
+- RSS sync (new items are matched against wanted items at once) and periodic backlog search.
+
+### Integrations
+- Media servers: Jellyfin, Emby, Plex and Kodi, partial rescan of the imported folder, path mapping, grouped notifications.
+- Settings pages with a **Test** button for sources, download clients and media servers.
 
 ### Storage
 - SQLite only (app, index, cache) with embedded migrations, WAL and a single writer.
@@ -34,11 +63,11 @@ Only features that work today are listed here.
 
 ## Roadmap
 
-- Library: movies, TV, music and books; incremental scan; manual import.
-- Sources: Torznab/Newznab and RSS pollers; Telegram channels over MTProto; Cloudflare through trawl.
-- Downloads: qBittorrent, SABnzbd/NZBGet, native Telegram, direct HTTP.
-- Post-processing: unpacking, renaming, hardlink import, ffprobe verification.
-- Integrations: Plex, Jellyfin, Emby and Kodi notifications; Telegram, Discord, ntfy, Gotify, email, webhook and script notifications.
+- Library: TV, music and books; incremental scan; manual import.
+- Sources: Telegram channels over MTProto; browser-fingerprinted requests.
+- Downloads: SABnzbd/NZBGet, native Telegram, direct HTTP.
+- Post-processing: unpacking, ffprobe verification.
+- Integrations: Telegram, Discord, ntfy, Gotify, email, webhook and script notifications.
 - Sharing: signed index and metadata packs, metanode mode.
 - User requests with approval, calendar and iCal, import lists.
 

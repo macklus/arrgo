@@ -175,7 +175,7 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 	j.Imported = nil
 	for _, pl := range plan {
 		dst := filepath.Join(t.root.Path, pl.Rel)
-		if err := e.place(ctx, t, pl, dst); err != nil {
+		if err := e.place(ctx, t, pl, dst, j.Release); err != nil {
 			return err
 		}
 		j.Imported = append(j.Imported, dst)
@@ -197,7 +197,7 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 
 // place imports one file: moves the old file of the entity to the recycle bin (upgrade),
 // hardlinks (or copies) the new one, records it and writes history.
-func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst string) error {
+func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst string, rel core.Release) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(dst), err)
 	}
@@ -235,8 +235,8 @@ func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst str
 	if err != nil {
 		return err
 	}
-	rel, _ := filepath.Rel(t.root.Path, dst)
-	lf := store.LibraryFile{RootID: t.root.ID, RelPath: rel, Size: info.Size(), MTime: info.ModTime().Unix(),
+	relPath, _ := filepath.Rel(t.root.Path, dst)
+	lf := store.LibraryFile{RootID: t.root.ID, RelPath: relPath, Size: info.Size(), MTime: info.ModTime().Unix(),
 		EntityID: pl.EntityID, Quality: pl.Quality, Status: "matched"}
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		lf.Inode = st.Ino
@@ -246,11 +246,23 @@ func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst str
 	if err != nil {
 		return err
 	}
-	if e.Probe != nil {
-		if summary, real, err := e.Probe.Probe(ctx, dst); err == nil {
-			_ = e.App.SetFileProbe(ctx, fid, summary, real)
-		} else {
+	if e.Probe != nil && pl.Quality != "" {
+		summary, real, err := e.Probe.Probe(ctx, dst, pl.Quality)
+		switch {
+		case err != nil:
 			e.Log.Debug("probe failed", "path", dst, "err", err)
+		case real != "" && real != pl.Quality:
+			// The release lied about its quality: keep the file with its real quality and
+			// blocklist the release so it is not grabbed again.
+			_ = e.App.SetFileProbe(ctx, fid, summary, real)
+			if rel.Title != "" {
+				_ = e.App.Block(ctx, store.BlockEntry{SourceID: rel.SourceID, GUID: rel.GUID, Title: rel.Title,
+					Reason: "quality mismatch: claimed " + pl.Quality + ", real " + real, EntityID: pl.EntityID})
+			}
+			_ = e.App.AddHistory(ctx, pl.EntityID, "quality_mismatch", filepath.Base(dst), map[string]string{"claimed": pl.Quality, "real": real})
+			e.Log.Warn("quality mismatch", "path", dst, "claimed", pl.Quality, "real", real)
+		default:
+			_ = e.App.SetFileProbe(ctx, fid, summary, "")
 		}
 	}
 	event, typ := "imported", core.EventImport

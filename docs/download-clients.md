@@ -1,10 +1,39 @@
 # Download clients
 
-**(planned)** — the client is chosen from the release reference:
+The client is chosen from the release reference:
 
-| Reference | Client | Iteration |
+| Reference | Client | Status |
 | --- | --- | --- |
-| `magnet:` / `.torrent` | qBittorrent | 2 |
-| NZB | SABnzbd or NZBGet | 11 |
-| `tg://<channel>/<message>` | native Telegram | 5 |
-| `http(s)://` file | direct download with resume | 4 |
+| `magnet:` / `.torrent` link | qBittorrent | available |
+| NZB | SABnzbd or NZBGet | planned |
+| `tg://<channel>/<message>` | native Telegram | planned (iteration 5) |
+| `http(s)://` file | direct download with resume | planned (iteration 4) |
+
+Torrent and NZB links found in Torznab/Newznab feeds are stored as `torrent+https://...` and
+`nzb+https://...` so they are not mistaken for direct downloads.
+
+Manage clients in **Settings → Download clients** (admin). With several clients of the same kind the
+one with the lowest **Priority** wins. **Test** checks the connection and the credentials.
+
+## qBittorrent
+
+| Field | Meaning |
+| --- | --- |
+| URL | WebUI address, e.g. `http://qbittorrent:8080`. |
+| Username / Password | WebUI credentials (qBittorrent 4.6+ prints a temporary password in its log on first start; set your own in its WebUI). |
+| Category | Category given to arrgo's torrents (created if missing), default `arrgo`. |
+| Save path | Where qBittorrent saves, **as qBittorrent sees it**. Use `/data/downloads/torrent` when it mounts the same `/data` as arrgo. |
+| Seed ratio limit / Seeding time limit | Passed to qBittorrent per torrent; 0 keeps qBittorrent's defaults. |
+| Remove torrents after seeding | When qBittorrent stops a torrent because its limits were reached, arrgo removes it (and its data in the downloads folder; the library copy is a hardlink or a copy and stays). |
+| Remote path mapping | Only when qBittorrent sees another path: one `remote=local` per line, e.g. `/downloads=/data/downloads/torrent`. |
+
+arrgo fetches `.torrent` links itself (through the Cloudflare-aware fetcher) and uploads the file, so
+qBittorrent does not need access to your indexers. Links that redirect to a magnet are followed.
+
+## Tracking and failures
+
+- Every `engine.tick_seconds` (15) arrgo asks the client for the progress of each download.
+- A download that reports an error, disappears from the client, or makes no progress for
+  `engine.stalled_minutes` (360) fails: the release goes to the **Blocklist**, the download is
+  removed and arrgo searches again for the next candidate.
+- **Queue → Remove** cancels a download (tick **blocklist** to never grab that release again).

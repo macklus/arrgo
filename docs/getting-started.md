@@ -31,7 +31,32 @@ On the first start arrgo also creates default quality profiles and one root fold
 More users are created in **Settings → Users**; API tokens in **Account** (see
 [users and API](users-and-api.md)).
 
-## First movie end to end (planned)
+## First movie end to end
 
-Adding a movie and having it appear in your media server arrives with iteration 2
-(TMDB, Torznab, qBittorrent, import and Jellyfin/Plex notification).
+You need three things configured once (all in **Settings**, admin only):
+
+1. **General → TMDB key.** Get a free key at <https://www.themoviedb.org/settings/api> (the v3
+   "API Key" or the v4 "API Read Access Token" both work) and paste it. Without it you can still add
+   movies by hand (title + year), but you get no posters, alternative titles or runtimes.
+2. **Sources → Torznab.** Point arrgo at your indexers, e.g. Jackett's aggregate feed
+   `http://jackett:9117/api/v2.0/indexers/all/results/torznab/` with Jackett's API key. Use **Test**
+   before saving. See [sources](sources.md).
+3. **Download clients → qBittorrent.** URL, username and password of the WebUI, and the save path
+   *as qBittorrent sees it* (`/data/downloads/torrent` when it mounts `/data` like arrgo). See
+   [download clients](download-clients.md).
+4. Optional but recommended: **Media servers → Jellyfin/Plex**, so new files appear at once. See
+   [media servers](media-servers.md).
+
+Then:
+
+1. **Movies → Add**, search the title (or `tmdb:<id>`), pick the root folder and profile, keep
+   **Monitored** and **Search now** ticked and press **Add**.
+2. arrgo looks for the movie in its local index and asks the indexers directly, picks the best
+   release allowed by the profile and sends it to qBittorrent. Watch it in **Queue**.
+3. When the download finishes arrgo hardlinks the file to
+   `/data/media/movies/<Title> (<Year>) {tmdb-<id>}/<Title> (<Year>) [<Quality>].<ext>`, records
+   it, and asks the media server to rescan that folder (notifications for one folder are grouped for
+   `engine.notify_window_seconds`, 30 s by default).
+4. The movie page shows the file, the download and the history. If nothing acceptable is found the
+   movie stays in **Wanted** and is grabbed as soon as a matching release shows up in a source
+   (every poll) or in the periodic backlog search.

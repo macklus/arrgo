@@ -56,3 +56,34 @@ Decision: add `HDTV-720p`, `HDTV-1080p` and `HDTV-2160p` below the WEBRip of the
 
 ## 2026-12-06 — Users reloaded on every request
 Decision: the session only stores the user id; the user row is read on every request so role changes and disabling apply immediately. API tokens resolve to their user the same way.
+
+## 2026-12-06 — Reference prefixes for torrent and NZB links
+Context: the router picks clients by reference scheme, but `.torrent` and NZB links are plain http(s) URLs, like direct downloads.
+Decision: Torznab/Newznab/RSS links are stored as `torrent+https://...` and `nzb+https://...`; clients strip the prefix.
+Rejected: a separate protocol column (the design routes by scheme).
+
+## 2026-12-06 — One job per entity cycle
+Context: the state machine has `failed → wanted`.
+Decision: a job row follows one entity through attempts: wanted → searching → grabbed → ... → imported. A failure blocklists the release, records history and moves the same job back to wanted for the next candidate. At most one non-final job per entity. Cancelling closes the job as failed.
+
+## 2026-12-06 — Queue refresh by polling
+Context: the UI may only load `htmx.min.js`, and htmx's SSE support is a separate extension.
+Decision: the queue table refreshes with `hx-trigger="every 3s"`; `/events` (SSE) stays for API clients and integrations.
+Rejected: loading the htmx SSE extension or inline scripts.
+
+## 2026-12-06 — Who can add
+Decision: admins add, edit, delete, grab and remove downloads; users can search (search now, interactive search, search all wanted) and will request (iteration 7); viewers only read.
+
+## 2026-12-06 — Adding without TMDB
+Context: TMDB needs a personal API key.
+Decision: movies (and later other kinds) can be added by hand (title, year, optional ids) when no metadata provider is configured, so the workflow can be tested without credentials.
+
+## 2026-12-06 — Component settings in tables with generic forms
+Decision: sources, download clients, media servers and notifiers live in their own app.db tables with a JSON config; `internal/registry` describes their fields (`Spec`) so one generic web form, test button and REST shape serve them all.
+
+## 2026-12-06 — qBittorrent in the test stack
+Context: qBittorrent 4.6+ generates a random WebUI password on first start.
+Decision: `deploy/dev/qbittorrent-init.sh`, mounted in linuxserver's `/custom-cont-init.d`, whitelists private networks for the API. Test stack only.
+
+## 2026-12-06 — Interrupted pipelines restart from verify
+Decision: steps are idempotent (an import of an already linked file is skipped), so a job found in downloaded/verifying/unpacking/importing after a restart runs the pipeline again from verify.

@@ -1,11 +1,48 @@
 # Sources
 
-**(planned)** — Torznab/Newznab and RSS arrive in iteration 2, Cloudflare handling in iteration 4.
+Sources feed arrgo's local index (`index.db`). Every enabled source is polled on its own interval;
+new items are parsed (title, year, season/episode, quality, codec, language, group) and stored,
+deduplicated by source and GUID. Searches for wanted items run against this local index first, and
+also directly against the sources that support searching (when you add something, press **Search
+now**, or during the backlog search).
 
-Every source is polled on its own interval; new items are parsed and stored in the local index
-(`index.db`), and searches run against that index.
+Manage sources in **Settings → Sources** (admin). Each row shows the number of indexed items, the
+last successful poll, the last error and the next poll; **Poll now** polls at once.
+
+## Torznab (Jackett, Prowlarr) and Newznab
+
+| Field | Meaning |
+| --- | --- |
+| URL | The Torznab/Newznab endpoint. arrgo appends `api` when the URL does not end in `/api`. Jackett: `http://jackett:9117/api/v2.0/indexers/<id or all>/results/torznab/`. Prowlarr: `http://prowlarr:9696/<id>/api`. |
+| API key | The indexer's (or Jackett's/Prowlarr's) API key. |
+| Categories | Comma separated categories polled: `2000` movies, `5000` TV, `3000` audio, `7000` books (sub-categories like `2040` also work). |
+| Media kind | Forces the kind of every item; empty guesses it from the category and the title. |
+| Poll interval | Seconds between polls (minimum 60, default 900). |
+
+**Test** asks the endpoint for its capabilities (`t=caps`) and shows the indexer's error if any
+(for example a wrong API key).
+
+Active searches use the best mode the indexer supports: `t=movie` with `imdbid`/`tmdbid` for movies,
+`t=tvsearch` with `tvdbid`, season and episode for TV, `t=music` and `t=book`, or a plain text search.
+
+Newznab sources produce NZB releases, which need a usenet download client (planned).
+
+## RSS
+
+Any RSS feed whose items link to `.torrent` files, magnets or NZBs. RSS feeds cannot be searched;
+they only feed the index on every poll. Tick **Items are NZB files** for usenet feeds.
+
+## Polling, errors and back-off
+
+- The cursor of each source (newest publication time seen) is stored, so a poll only processes what
+  is new; GUIDs deduplicate anyway.
+- After an error the source waits 1 minute, then doubles the wait on each failure up to 6 hours.
+  `Retry-After` from the indexer is honoured. The error is shown in **Settings → Sources**.
+- On start-up every source is polled at once (catch-up).
+- Items that match nothing in the library are removed after `index.retention_days` (180).
 
 ## Cloudflare and trawl
 
 When an indexer answers with a Cloudflare or DDoS-Guard challenge, arrgo asks a
-FlareSolverr-compatible solver (trawl by default, `solver.url`) to solve it.
+FlareSolverr-compatible solver (trawl by default, `solver.url`) to solve it. Browser-fingerprinted
+requests and cookie reuse arrive with iteration 4.

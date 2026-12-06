@@ -4,9 +4,9 @@
 
 | Role | Can |
 | --- | --- |
-| `admin` | Everything, settings included. |
-| `user` | Search, add, request, see the queue. |
-| `viewer` | Read only. |
+| `admin` | Everything: settings, adding and deleting library items, grabbing releases, removing downloads. |
+| `user` | What a viewer can, plus searching (search now, interactive search, search all wanted) and requesting (iteration 7). |
+| `viewer` | Read only: library, queue, wanted, history, blocklist. |
 
 The first user is created at `/setup` and is always `admin`. Admins manage the others in
 **Settings → Users**: create, change role, disable, reset password, delete. arrgo refuses to demote,
@@ -53,11 +53,26 @@ Base path `/api/v1`. JSON in and out. Errors: `{"error": "<message>"}` with the 
 | POST | `/rootfolders` | admin | Add a root folder: `{"kind":"movie","path":"/data/media/movies","profile_id":1}` |
 | DELETE | `/rootfolders/{id}` | admin | Delete an unused root folder |
 | GET | `/users` | admin | Users and roles |
+| GET | `/movies`, `/tv`, `/music`, `/books` | viewer | Library items of a kind (`?q=` filters by title) |
+| GET | `/movies/{id}` (and the other kinds) | viewer | One item; TV includes its episodes as `children` |
+| POST | `/movies` (and the other kinds) | admin | Add: `{"key":"tmdb:329865","search":true}` or by hand `{"title":"Arrival","year":2016}`; optional `root_id`, `profile_id`, `monitored`, `min_availability`, `monitor`, `series_type` |
+| DELETE | `/movies/{id}` (and the other kinds) | admin | Remove from the library (files stay) |
+| GET | `/lookup?kind=movie&term=arrival` | user | Metadata search; each result has the `key` to add it |
+| POST | `/command/search` | user | Search now: `{"entity_id": 12}` |
+| GET | `/queue` | viewer | Active downloads |
+| DELETE | `/queue/{id}?blocklist=true` | admin | Cancel a download |
+| GET | `/wanted` | viewer | Items waiting for a release |
+| GET | `/history?entity_id=&limit=&offset=` | viewer | Events: added, grabbed, imported, upgraded, failed, deleted |
+| GET | `/blocklist` | viewer | Blocked releases |
 
-Example:
+Examples:
 
 ```sh
 curl -H "X-Api-Key: arrgo_..." http://localhost:7878/api/v1/profiles
+curl -H "X-Api-Key: arrgo_..." "http://localhost:7878/api/v1/lookup?kind=movie&term=arrival"
+curl -H "X-Api-Key: arrgo_..." -H "Content-Type: application/json" \
+     -d '{"key":"tmdb:329865","search":true}' http://localhost:7878/api/v1/movies
+curl -H "X-Api-Key: arrgo_..." http://localhost:7878/api/v1/queue
 ```
 
 ## Live updates

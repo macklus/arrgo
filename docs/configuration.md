@@ -31,7 +31,7 @@ Booleans accept `true/false/1/0`.
 | `config_dir` | `/config` | State folder: databases, Telegram sessions, keys, packs, backups, logs. |
 | `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |
 | `solver.url` | empty | FlareSolverr-compatible API used for Cloudflare challenges (trawl: `http://trawl:8191/v1`). |
-| `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token (planned, iteration 2). |
+| `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → General** takes precedence. |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials (planned, iteration 5). |
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
@@ -40,8 +40,8 @@ Booleans accept `true/false/1/0`.
 | `scan.interval_min` | `360` | Library rescan interval (planned, iteration 3). |
 | `scan.watch` | `false` | Watch root folders with fsnotify. Do not enable on NFS/SMB. |
 | `images.mode` | `ref` | Only `ref`: images are stored as provider references, never as bytes. |
-| `engine.tick_seconds` | `15` | Download tracking interval (planned). |
-| `engine.backlog_interval_min` | `360` | Active search for wanted items (planned). |
+| `engine.tick_seconds` | `15` | Download tracking interval. |
+| `engine.backlog_interval_min` | `360` | Interval of the backlog search: every monitored item that is missing or below the cutoff is searched actively on the sources. |
 | `engine.notify_window_seconds` | `30` | Media server notifications for one folder are grouped in this window. |
 | `engine.stalled_minutes` | `360` | A download without progress for this long fails. |
 | `index.retention_days` | `180` | Indexed items that match nothing are dropped after this many days. |

@@ -250,3 +250,25 @@ func TestAvailability(t *testing.T) {
 		t.Fatal("aired episode")
 	}
 }
+
+type lyingProber struct{}
+
+func (lyingProber) Probe(_ context.Context, _, claimed string) (string, string, error) {
+	return `{"height":720}`, "WEBDL-720p", nil
+}
+
+func TestQualityMismatchBlocklists(t *testing.T) {
+	v := setup(t)
+	v.e.Probe = lyingProber{}
+	ctx := context.Background()
+	v.index(t, "Alien.1979.1080p.WEB-DL-LIAR")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Alien", Year: 1979, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	v.waitJob(t, id)
+	if q := v.e.App.BestQuality(ctx, id); q != "WEBDL-720p" {
+		t.Fatalf("recorded quality %q, want the real one", q)
+	}
+	if !v.e.App.Blocked(ctx, 1, "Alien.1979.1080p.WEB-DL-LIAR", "") {
+		t.Fatal("a lying release is blocklisted")
+	}
+}
