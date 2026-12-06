@@ -1,0 +1,73 @@
+# Test environment. `make up` starts it and opens a shell in `arrgo`; leaving the shell stops everything.
+# `make clean` removes volumes and local images to start from scratch.
+name: arrgo-dev
+
+services:
+  arrgo:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.dev
+    working_dir: /src
+    command: sleep infinity          # inside: `make run`
+    environment:
+      ARRGO_CONFIG: /src/config.dev.yaml
+    ports:
+      - "7878:7878"
+    volumes:
+      - .:/src
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+      - arrgo-config:/config
+      - arrgo-data:/data
+    depends_on: [trawl, qbittorrent, jackett, jellyfin]
+
+  trawl:                            # Cloudflare / captchas, FlareSolverr-compatible API on :8191/v1
+    image: ghcr.io/germondai/trawl:1.9.2
+    shm_size: 1gb
+    environment:
+      SESSION_CACHE_DRIVER: memory
+      BROWSER_POOL_SIZE: "1"
+    ports:
+      - "127.0.0.1:8191:8191"
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    environment:
+      PUID: "0"
+      PGID: "0"
+      WEBUI_PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - qbit-config:/config
+      - arrgo-data:/data            # same /data path as arrgo (hardlinks)
+
+  jackett:                          # test Torznab indexers
+    image: lscr.io/linuxserver/jackett:latest
+    environment:
+      PUID: "0"
+      PGID: "0"
+      AUTO_UPDATE: "false"
+    ports:
+      - "127.0.0.1:9117:9117"
+    volumes:
+      - jackett-config:/config
+
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    ports:
+      - "127.0.0.1:8096:8096"
+    volumes:
+      - jellyfin-config:/config
+      - jellyfin-cache:/cache
+      - arrgo-data:/data:ro         # sees /data/media at the same path: no path mapping
+
+volumes:
+  gomod:
+  gocache:
+  arrgo-config:
+  arrgo-data:
+  qbit-config:
+  jackett-config:
+  jellyfin-config:
+  jellyfin-cache:

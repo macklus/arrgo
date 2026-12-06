@@ -1,0 +1,41 @@
+mode: serve            # serve | metanode
+listen: ":7878"
+secure_cookie: false   # true detrás de un proxy inverso con HTTPS
+# Usuarios y tokens de API se gestionan desde la web; el primer arranque abre /setup.
+
+solver:
+  url: http://trawl:8191/v1
+
+profiles:
+  - name: pelis-hd
+    qualities: [WEBDL-720p, WEBDL-1080p, Bluray-1080p]   # menor → mayor
+    min: WEBDL-720p
+    max: Bluray-1080p
+    upgrades: true
+  - name: musica
+    qualities: [MP3-320, FLAC, FLAC-24bit]
+    min: MP3-320
+    max: FLAC
+    upgrades: true
+
+root_folders:
+  - { kind: movie, path: /data/media/movies, profile: pelis-hd }
+  - { kind: tv,    path: /data/media/tv,     profile: pelis-hd }
+  - { kind: music, path: /data/media/music,  profile: musica }
+
+media_servers:
+  - type: jellyfin
+    url: http://jellyfin:8096
+    token: "api-key-de-jellyfin"
+    path_map: [{ from: /data/media, to: /media }]
+  - type: plex
+    url: http://plex:32400
+    token: "x-plex-token"
+    path_map: [{ from: /data/media, to: /media }]
+
+scan:
+  interval_min: 360
+  watch: false           # true solo si /data no es NFS/SMB
+
+images:
+  mode: ref              # solo referencias

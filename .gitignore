@@ -1,0 +1,8 @@
+bin/
+tmp/
+*_templ.go
+.env
+*.session
+/config/
+/data/
+internal/web/views/static/htmx.min.js

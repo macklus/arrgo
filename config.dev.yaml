@@ -1,0 +1,32 @@
+# Dev config for the test compose. No real secrets.
+mode: serve
+listen: ":7878"
+secure_cookie: false
+config_dir: /config
+data_dir: /data
+
+solver:
+  url: http://trawl:8191/v1
+
+profiles:
+  - name: pelis-hd
+    qualities: [WEBDL-720p, WEBDL-1080p, Bluray-1080p]
+    min: WEBDL-720p
+    max: Bluray-1080p
+    upgrades: true
+
+root_folders:
+  - { kind: movie, path: /data/media/movies, profile: pelis-hd }
+  - { kind: tv,    path: /data/media/tv,     profile: pelis-hd }
+
+media_servers:
+  - type: jellyfin
+    url: http://jellyfin:8096
+    token: ""            # create an API key in Jellyfin (Dashboard → API Keys) and paste it here
+
+scan:
+  interval_min: 60
+  watch: true
+
+images:
+  mode: ref
