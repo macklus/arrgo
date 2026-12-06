@@ -2,8 +2,23 @@
 
 ## Health
 
-`GET /api/v1/health` answers `{"status":"ok"}` while the process is up (used by the Docker
-`HEALTHCHECK`).
+- `GET /api/v1/health` answers `{"status":"ok"}` while the process is up (used by the Docker
+  `HEALTHCHECK`).
+- **Settings → Health** (and the home page) list the checks arrgo runs every 15 minutes, with
+  **Run the checks now**. `GET /api/v1/system/health` returns them as JSON (admin token).
+  A check that starts failing sends a `health` notification.
+
+| Check | Problem when |
+| --- | --- |
+| Root folder | missing, not writable, or less than 5 GiB free |
+| Download clients | none enabled, or the connection test fails |
+| Sources | none enabled, or failing polls (error after 3 in a row) |
+| Media servers | the connection test fails |
+| Metadata | a root folder kind has no provider (no TMDB key for movies/TV) |
+| ffprobe | not installed |
+| Challenge solver | `solver.url` is set but not reachable |
+| Config volume | less than 1 GiB free |
+| Backups | none yet, or the newest is older than two days |
 
 ## Common problems
 
@@ -23,4 +38,6 @@
 | Files show up as unmapped | Name the folder `Title (Year)` (best: `Title (Year) {tmdb-ID}`) and scan again, or assign them in **Library → Unmapped files**. |
 | An existing movie was added with the wrong title | Without a TMDB key items are created from folder names; set the key and use folders with `{tmdb-ID}`. |
 | "ffprobe not found" in the log | Real qualities are not verified; the official image includes ffmpeg. |
+| A RAR release fails with "unpack ..." | The archive is incomplete, encrypted (add the password in Settings → General) or corrupt; the release is blocklisted and the next one is tried. |
+| "is behind a challenge and the solver failed" | trawl is down or cannot solve that site; check `solver.url` and trawl's logs. |
 | Logs are too quiet | Set `log_level: debug` (or `ARRGO_LOG_LEVEL=debug`). |

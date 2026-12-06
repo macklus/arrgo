@@ -14,6 +14,7 @@ Internal working files (design, brief, progress, decisions) live in [`dev/`](dev
 | [Telegram](telegram.md) | Account login, public and private channels, FloodWait, index packs |
 | [Download clients](download-clients.md) | qBittorrent, SABnzbd/NZBGet, Telegram, direct HTTP |
 | [Media servers](media-servers.md) | Plex, Jellyfin, Emby, Kodi |
+| [Notifications](notifications.md) | Telegram bot, Discord, ntfy, Gotify, email, webhook, script |
 | [Users and API](users-and-api.md) | Roles, sessions, API tokens, REST API reference |
 | [Packs](packs.md) | Index and metadata packs, metanode mode, trust |
 | [Backups](backups.md) | What to back up and how to restore |

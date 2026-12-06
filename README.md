@@ -32,15 +32,16 @@ Only features that work today are listed here.
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
 - Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start.
 - Local index (`index.db`) with full-text search; active searches by IMDb/TMDB id when the indexer supports them.
-- Cloudflare challenges solved through trawl (FlareSolverr API).
+- Requests with a Chrome TLS fingerprint (tls-client); Cloudflare challenges solved through trawl (FlareSolverr API) with the clearance cookies reused per domain.
 
 ### Downloads
 - qBittorrent: magnets and `.torrent` links (fetched by arrgo), category, save path, seeding limits, remote path mapping, removal after seeding.
 - Live queue, wanted list, search all, cancel with optional blocklist.
 - Stalled and failed download detection; failures blocklist the release and grab the next candidate.
+- Direct HTTP downloads with resume.
 
 ### Post-processing
-- Verify → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
+- Verify → unpack (rar, multi-volume rar, 7z, zip, iso, tar with xtractr; zip-slip, bomb and executable protection; archive passwords) → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
 - Release parser for movies (title, year, quality, codec, language, group, PROPER/REPACK).
 - ffprobe verification of the real resolution: lying releases are recorded with their real quality and blocklisted.
 
@@ -56,11 +57,13 @@ Only features that work today are listed here.
 
 ### Integrations
 - Media servers: Jellyfin, Emby, Plex and Kodi, partial rescan of the imported folder, path mapping, grouped notifications.
-- Settings pages with a **Test** button for sources, download clients and media servers.
+- Notifications per event (grab, import, upgrade, failure, health): Telegram bot, Discord, ntfy, Gotify, email, webhook, script.
+- Health checks (folders, clients, sources, media servers, metadata, ffprobe, solver, backups, disk) with notifications.
+- Settings pages with a **Test** button for sources, download clients, media servers and notifiers.
 
 ### Storage
 - SQLite only (app, index, cache) with embedded migrations, WAL and a single writer.
-- Daily hot backup of `app.db` with retention.
+- Daily hot backup of `app.db` with retention, manual backup and download from Settings → Backups.
 
 ### Configuration
 - `config.yaml` with `ARRGO_*` environment overrides for every scalar key.
@@ -68,10 +71,8 @@ Only features that work today are listed here.
 ## Roadmap
 
 - Library: TV, music and books.
-- Sources: Telegram channels over MTProto; browser-fingerprinted requests.
-- Downloads: SABnzbd/NZBGet, native Telegram, direct HTTP.
-- Post-processing: unpacking.
-- Integrations: Telegram, Discord, ntfy, Gotify, email, webhook and script notifications.
+- Sources: Telegram channels over MTProto.
+- Downloads: SABnzbd/NZBGet, native Telegram.
 - Sharing: signed index and metadata packs, metanode mode.
 - User requests with approval, calendar and iCal, import lists.
 

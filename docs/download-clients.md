@@ -7,7 +7,7 @@ The client is chosen from the release reference:
 | `magnet:` / `.torrent` link | qBittorrent | available |
 | NZB | SABnzbd or NZBGet | planned |
 | `tg://<channel>/<message>` | native Telegram | planned (iteration 5) |
-| `http(s)://` file | direct download with resume | planned (iteration 4) |
+| `http(s)://` file | direct download with resume | available (built in, nothing to configure) |
 
 Torrent and NZB links found in Torznab/Newznab feeds are stored as `torrent+https://...` and
 `nzb+https://...` so they are not mistaken for direct downloads.
@@ -37,3 +37,21 @@ qBittorrent does not need access to your indexers. Links that redirect to a magn
   `engine.stalled_minutes` (360) fails: the release goes to the **Blocklist**, the download is
   removed and arrgo searches again for the next candidate.
 - **Queue → Remove** cancels a download (tick **blocklist** to never grab that release again).
+
+## Direct HTTP downloads
+
+Releases that are plain `http(s)://` links are downloaded by arrgo itself into
+`/data/downloads/http/<id>/`, through the same Cloudflare-aware fetcher as the sources. Interrupted
+downloads resume with `Range` requests, also after a restart (each folder keeps a `.url` file).
+
+## After the download: verify and unpack
+
+- **Verify**: the download must exist where the client says, contain media files of the item's kind
+  (or archives), no empty files and nothing suspicious (`.exe`, `.scr`, `.bat`, `.lnk`, `.js`...):
+  suspicious releases fail and are blocklisted.
+- **Unpack**: when a download only contains archives (`.rar`, `.partN.rar`, `.r00`, `.7z`,
+  `.7z.001`, `.zip`, `.iso`, `.tar`...), arrgo extracts the first volume of each into
+  `/data/.tmp/unpack/<job>/` with golift.io/xtractr (pure Go). Paths escaping the folder, symlinks,
+  archive bombs (more than 100× the archive size or 500 GB) and suspicious files are refused.
+  Passwords to try for encrypted archives are set in **Settings → General → Unpacking**. The
+  extracted files are removed after the import.

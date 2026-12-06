@@ -43,6 +43,18 @@ they only feed the index on every poll. Tick **Items are NZB files** for usenet 
 
 ## Cloudflare and trawl
 
-When an indexer answers with a Cloudflare or DDoS-Guard challenge, arrgo asks a
-FlareSolverr-compatible solver (trawl by default, `solver.url`) to solve it. Browser-fingerprinted
-requests and cookie reuse arrive with iteration 4.
+Every request to a source (and every `.torrent` or direct download) goes through arrgo's fetcher:
+
+1. **Tier 1**: an HTTP client with the TLS and HTTP/2 fingerprint of Chrome
+   (`bogdanfinn/tls-client`) and a Chrome user agent. Many sites that block Go's default client
+   answer it like a browser.
+2. **Tier 2**: when the answer is a Cloudflare or DDoS-Guard challenge (403/503/429 with the
+   challenge page), arrgo asks a FlareSolverr-compatible solver to open the page in a real browser.
+   trawl is the default (`solver.url: http://trawl:8191/v1`); Byparr and FlareSolverr work too.
+3. The cookies (`cf_clearance`...) and the user agent of the solved challenge are stored per domain
+   in `cache.db` for 30 minutes and reused by tier 1, so the solver only runs when the clearance
+   expires. After solving, arrgo retries the original request with the cookies to get the raw
+   RSS/XML instead of the browser's rendering.
+
+Without `solver.url`, challenged sources fail with the challenge error in **Settings → Sources**.
+**Settings → Health** warns when the solver is not reachable.

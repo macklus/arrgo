@@ -16,6 +16,9 @@
 Every 24 h arrgo writes a hot copy of `app.db` with `VACUUM INTO` to
 `/config/backups/app-YYYYMMDD-HHMMSS.db` and keeps the newest `backup.keep` (default 7).
 
+**Settings → Backups** lists the backups with a download link and **Back up now**; the API offers
+`POST /api/v1/system/backup` (admin).
+
 ## Restore
 
 1. Stop arrgo.

@@ -64,6 +64,9 @@ Base path `/api/v1`. JSON in and out. Errors: `{"error": "<message>"}` with the 
 | GET | `/wanted` | viewer | Items waiting for a release |
 | GET | `/history?entity_id=&limit=&offset=` | viewer | Events: added, grabbed, imported, upgraded, failed, deleted |
 | GET | `/blocklist` | viewer | Blocked releases |
+| GET | `/system/status` | viewer | Version and uptime |
+| GET | `/system/health` | admin | Health check results |
+| POST | `/system/backup` | admin | Write a backup of app.db now |
 
 Examples:
 

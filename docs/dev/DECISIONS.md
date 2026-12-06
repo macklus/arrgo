@@ -98,3 +98,17 @@ Decision: a scan that finds a folder of an unknown title adds it to the library 
 
 ## 2026-12-06 — Files gone from disk are kept as "missing"
 Decision: removed files keep their row with status `missing` (so moves can be detected and the user sees what disappeared); the item counts as missing and gets a wanted job if monitored.
+
+## 2026-12-06 — tls-client pinned to v1.16.0
+Context: tls-client ≥ 1.17 and its fhttp/utls/quic-go-utls/websocket releases require Go 1.27.
+Decision: pin tls-client v1.16.0 with fhttp v0.6.9, utls v1.7.8, quic-go-utls v1.0.10, websocket v1.5.6 (the versions it declares) and set `GOTOOLCHAIN=local` in the images so a newer requirement fails loudly instead of downloading a toolchain.
+
+## 2026-12-06 — Solver clearance reuse
+Decision: cookies and user agent of a solved challenge are stored per domain in cache.db for 30 minutes; tier 1 reuses them and the original request is retried with them to get raw XML (the solver's browser may render RSS as HTML).
+
+## 2026-12-06 — Test-only RAR writer
+Context: no `rar` binary exists to build fixtures, and the "release in RAR" criterion needs a RAR with a video inside.
+Decision: `unpack.WriteStoredRAR` writes RAR 4.x stored archives for tests; multi-volume coverage uses xtractr's MIT fixtures in `internal/unpack/testdata`.
+
+## 2026-12-06 — Notifiers in their own table
+Decision: notifiers are components (`notifiers` table, migration app/0004) with the events they subscribe to; the dispatcher sends in the background and never blocks the workflow.
