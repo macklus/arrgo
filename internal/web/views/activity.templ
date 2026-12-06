@@ -1,0 +1,312 @@
+package views
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/macklus/arrgo/internal/registry"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// QueueRow is a job with its display title.
+type QueueRow struct {
+	Job   store.JobRow
+	Title string
+	URL   string
+}
+
+// SourceStatus is the poller state shown next to a source.
+type SourceStatus struct {
+	LastOK    time.Time
+	LastError string
+	NextPoll  time.Time
+	Items     int
+}
+
+// General is the data of the general settings page.
+type General struct {
+	TMDBKeySet     bool
+	TMDBConfigured bool
+}
+
+templ Queue(p Page, rows []QueueRow) {
+	@layout(p) {
+		<section id="queue" hx-get="/ui/queue" hx-trigger="every 3s" hx-swap="innerHTML">
+			@QueueTable(p, rows)
+		</section>
+	}
+}
+
+templ QueueTable(p Page, rows []QueueRow) {
+	<table>
+		<thead><tr><th>Title</th><th>Release</th><th>State</th><th>Progress</th><th>Client</th><th>Message</th><th>Remove</th></tr></thead>
+		<tbody>
+			for _, r := range rows {
+				<tr>
+					<td><a href={ templ.SafeURL(r.URL) }>{ r.Title }</a></td>
+					<td>{ r.Job.Release.Title }</td>
+					<td>{ string(r.Job.State) }</td>
+					<td><progress max="100" value={ fmt.Sprintf("%.0f", r.Job.Progress) }>{ fmt.Sprintf("%.0f%%", r.Job.Progress) }</progress> { fmt.Sprintf("%.0f%%", r.Job.Progress) }</td>
+					<td>{ r.Job.Client }</td>
+					<td>{ r.Job.Error }</td>
+					<td>
+						if p.Can("admin") {
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/queue/%d/remove", r.Job.ID)) }>
+								@csrfField(p)
+								<label><input type="checkbox" name="block"/> blocklist</label>
+								<button type="submit">Remove</button>
+							</form>
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+	if len(rows) == 0 {
+		<p>The queue is empty.</p>
+	}
+}
+
+templ Wanted(p Page, rows []QueueRow) {
+	@layout(p) {
+		if p.Can("user") {
+			<form method="post" action="/wanted/search">
+				@csrfField(p)
+				<button type="submit">Search all</button>
+			</form>
+		}
+		<table>
+			<thead><tr><th>Title</th><th>Attempts</th><th>Last result</th><th>Waiting until</th></tr></thead>
+			<tbody>
+				for _, r := range rows {
+					<tr>
+						<td><a href={ templ.SafeURL(r.URL) }>{ r.Title }</a></td>
+						<td>{ fmt.Sprint(r.Job.Attempts) }</td>
+						<td>{ r.Job.Error }</td>
+						<td>{ when(r.Job.WaitUntil) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(rows) == 0 {
+			<p>Nothing is wanted.</p>
+		}
+	}
+}
+
+templ History(p Page, h []store.HistoryEntry, page int) {
+	@layout(p) {
+		@historyTable(h)
+		<nav aria-label="Pages">
+			if page > 1 {
+				<a href={ templ.SafeURL(fmt.Sprintf("/history?page=%d", page-1)) }>Newer</a>
+			}
+			if len(h) == 100 {
+				<a href={ templ.SafeURL(fmt.Sprintf("/history?page=%d", page+1)) }>Older</a>
+			}
+		</nav>
+	}
+}
+
+templ Blocklist(p Page, b []store.BlockEntry) {
+	@layout(p) {
+		<table>
+			<thead><tr><th>When</th><th>Release</th><th>Reason</th><th>Remove</th></tr></thead>
+			<tbody>
+				for _, e := range b {
+					<tr>
+						<td>{ when(e.At) }</td>
+						<td>{ e.Title }</td>
+						<td>{ e.Reason }</td>
+						<td>
+							if p.Can("admin") {
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/blocklist/%d/delete", e.ID)) }>
+									@csrfField(p)
+									<button type="submit">Remove</button>
+								</form>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(b) == 0 {
+			<p>The blocklist is empty.</p>
+		}
+	}
+}
+
+templ Components(p Page, seg string, comps []store.Component, specs []registry.Spec, st map[int64]SourceStatus) {
+	@layout(p) {
+		@backToSettings()
+		<table>
+			<thead>
+				<tr>
+					<th>Name</th><th>Type</th><th>Enabled</th>
+					if seg == "sources" {
+						<th>Items</th><th>Last success</th><th>Last error</th><th>Next poll</th><th>Poll</th>
+					}
+					<th>Delete</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, c := range comps {
+					<tr>
+						<td><a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/%d", seg, c.ID)) }>{ c.Name }</a></td>
+						<td>{ c.Type }</td>
+						<td>{ yesNo(c.Enabled) }</td>
+						if seg == "sources" {
+							<td>{ fmt.Sprint(st[c.ID].Items) }</td>
+							<td>{ when(st[c.ID].LastOK) }</td>
+							<td>{ st[c.ID].LastError }</td>
+							<td>{ when(st[c.ID].NextPoll) }</td>
+							<td>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d/poll", c.ID)) }>
+									@csrfField(p)
+									<button type="submit">Poll now</button>
+								</form>
+							</td>
+						}
+						<td>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/%s/%d/delete", seg, c.ID)) }>
+								@csrfField(p)
+								<button type="submit">Delete</button>
+							</form>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		<h2>Add</h2>
+		<ul>
+			for _, s := range specs {
+				<li><a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/new?type=%s", seg, s.Type)) }>{ s.Label }</a></li>
+			}
+		</ul>
+	}
+}
+
+templ ComponentForm(p Page, seg, table string, c store.Component, spec registry.Spec, msg string) {
+	@layout(p) {
+		<p><a href={ templ.SafeURL("/settings/" + seg) }>Back</a></p>
+		if msg != "" {
+			<p role="status">{ msg }</p>
+		}
+		<h2>{ spec.Label }</h2>
+		<form method="post" action={ templ.SafeURL("/settings/" + seg) }>
+			@csrfField(p)
+			<input type="hidden" name="id" value={ fmt.Sprint(c.ID) }/>
+			<input type="hidden" name="type" value={ c.Type }/>
+			<p><label>Name <input name="name" value={ c.Name } required/></label></p>
+			<p><label><input type="checkbox" name="enabled" checked?={ c.Enabled }/> Enabled</label></p>
+			if table == "sources" {
+				<p><label>Poll interval (seconds) <input name="interval" type="number" min="60" value={ fmt.Sprint(c.Interval) }/></label></p>
+			}
+			if table == "download_clients" {
+				<p><label>Priority (lower first) <input name="interval" type="number" min="0" value={ fmt.Sprint(c.Interval) }/></label></p>
+			}
+			for _, f := range spec.Fields {
+				@componentField(c, f)
+			}
+			if table == "notifiers" {
+				<fieldset>
+					<legend>Events</legend>
+					for _, ev := range []string{"grab", "import", "upgrade", "failure", "health", "request"} {
+						<label><input type="checkbox" name="events" value={ ev } checked?={ hasString(c.Events, ev) }/> { ev }</label>
+					}
+				</fieldset>
+			}
+			<p>
+				<button type="submit" name="action" value="save">Save</button>
+				<button type="submit" name="action" value="test">Test</button>
+			</p>
+		</form>
+	}
+}
+
+func hasString(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
+templ componentField(c store.Component, f registry.Field) {
+	<p>
+		switch f.Type {
+			case "bool":
+				<label><input type="checkbox" name={ "cfg_" + f.Key } checked?={ c.Config[f.Key] == "true" || c.Config[f.Key] == "on" }/> { f.Label }</label>
+			case "textarea":
+				<label>{ f.Label } <textarea name={ "cfg_" + f.Key } rows="3">{ c.Config[f.Key] }</textarea></label>
+			case "password":
+				<label>
+					{ f.Label }
+					<input type="password" name={ "cfg_" + f.Key } autocomplete="off" placeholder={ secretPlaceholder(c.Config[f.Key]) }/>
+				</label>
+			case "select":
+				<label>
+					{ f.Label }
+					<select name={ "cfg_" + f.Key }>
+						for _, o := range f.Options {
+							<option value={ o } selected?={ c.Config[f.Key] == o }>{ optionLabel(o) }</option>
+						}
+					</select>
+				</label>
+			case "number":
+				<label>{ f.Label } <input type="number" step="any" name={ "cfg_" + f.Key } value={ c.Config[f.Key] }/></label>
+			default:
+				<label>{ f.Label } <input name={ "cfg_" + f.Key } value={ c.Config[f.Key] } required?={ f.Required }/></label>
+		}
+		if f.Help != "" {
+			<br/><small>{ f.Help }</small>
+		}
+	</p>
+}
+
+func secretPlaceholder(v string) string {
+	if v != "" {
+		return "stored (leave empty to keep)"
+	}
+	return ""
+}
+
+func optionLabel(o string) string {
+	if o == "" {
+		return "automatic"
+	}
+	return o
+}
+
+templ GeneralSettings(p Page, g General) {
+	@layout(p) {
+		@backToSettings()
+		<form method="post" action="/settings/general">
+			@csrfField(p)
+			<fieldset>
+				<legend>TMDB (movies and TV metadata)</legend>
+				<p>
+					if g.TMDBConfigured {
+						A TMDB key is configured
+						if !g.TMDBKeySet {
+							(from config.yaml or ARRGO_TMDB_API_KEY)
+						}
+						.
+					} else {
+						No TMDB key: movies and TV can only be added by hand.
+					}
+				</p>
+				<p><label>API key (v3) or read access token (v4) <input type="password" name="tmdb_api_key" autocomplete="off"/></label></p>
+				if g.TMDBKeySet {
+					<p><label><input type="checkbox" name="clear_tmdb"/> Remove the stored key</label></p>
+				}
+			</fieldset>
+			<p><button type="submit">Save</button></p>
+		</form>
+		<form method="post" action="/settings/backup">
+			@csrfField(p)
+			<p><button type="submit">Back up app.db now</button></p>
+		</form>
+	}
+}

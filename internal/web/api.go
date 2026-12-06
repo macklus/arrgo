@@ -21,6 +21,7 @@ func (s *Server) apiRoutes(g *echo.Group) {
 	admin.POST("/rootfolders", s.apiRootSave)
 	admin.DELETE("/rootfolders/:id", s.apiRootDelete)
 	admin.GET("/users", s.apiUsers)
+	s.apiLibraryRoutes(g)
 }
 
 func badRequest(err error) error { return echo.NewHTTPError(http.StatusBadRequest, err.Error()) }

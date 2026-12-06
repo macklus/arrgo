@@ -1,0 +1,431 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/engine"
+	"github.com/macklus/arrgo/internal/indexer"
+	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/metadata"
+	"github.com/macklus/arrgo/internal/registry"
+	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/web/views"
+)
+
+// Backend groups the services the web drives. Any of them may be nil in tests.
+type Backend struct {
+	Engine         *engine.Engine
+	Indexer        *indexer.Manager
+	Registry       *registry.Registry
+	Meta           *metadata.Chain
+	Kinds          media.Registry
+	Index          store.Index
+	TMDBConfigured func() bool
+	Backup         func(ctx context.Context) (string, error)
+}
+
+// kindPaths maps media kinds to their URL segment.
+var kindPaths = map[core.MediaKind]string{core.KindMovie: "movies", core.KindTV: "tv", core.KindMusic: "music", core.KindBook: "books"}
+
+func kindTitle(k core.MediaKind) string {
+	return map[core.MediaKind]string{core.KindMovie: "Movies", core.KindTV: "TV", core.KindMusic: "Music", core.KindBook: "Books"}[k]
+}
+
+func (s *Server) libraryRoutes(viewer, user, admin *echo.Group) {
+	for kind, seg := range kindPaths {
+		k := kind
+		base := "/" + seg
+		viewer.GET(base, func(c *echo.Context) error { return s.libraryList(c, k) })
+		viewer.GET(base+"/:id", func(c *echo.Context) error { return s.libraryDetail(c, k) })
+		user.GET(base+"/:id/releases", func(c *echo.Context) error { return s.releases(c, k) })
+		user.POST(base+"/:id/search", func(c *echo.Context) error { return s.searchNow(c, k) })
+		admin.GET(base+"/add", func(c *echo.Context) error { return s.addForm(c, k) })
+		admin.POST(base+"/add", func(c *echo.Context) error { return s.addSubmit(c, k) })
+		admin.POST(base+"/:id/grab", func(c *echo.Context) error { return s.grab(c, k) })
+		admin.POST(base+"/:id/edit", func(c *echo.Context) error { return s.editEntity(c, k) })
+		admin.POST(base+"/:id/delete", func(c *echo.Context) error { return s.deleteEntity(c, k) })
+	}
+}
+
+func entityURL(e core.Entity) string {
+	return fmt.Sprintf("/%s/%d", kindPaths[e.Kind], e.ID)
+}
+
+// available reports whether the kind has a plugin in this build.
+func (s *Server) available(k core.MediaKind) bool {
+	if s.B == nil || s.B.Kinds == nil {
+		return false
+	}
+	_, ok := s.B.Kinds[k]
+	return ok
+}
+
+func (s *Server) libraryList(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	p := s.settingsPage(c, kindTitle(k))
+	if !s.available(k) {
+		return render(c, http.StatusOK, views.NotYet(p, kindTitle(k)))
+	}
+	filter := c.QueryParam("filter")
+	ents, err := s.App.Entities(ctx, store.EntityFilter{Kind: k, ParentID: -1, Search: c.QueryParam("q")})
+	if err != nil {
+		return err
+	}
+	rows := make([]views.EntityRow, 0, len(ents))
+	for _, e := range ents {
+		r := s.entityRow(ctx, e)
+		switch filter {
+		case "missing":
+			if r.HasFile {
+				continue
+			}
+		case "have":
+			if !r.HasFile {
+				continue
+			}
+		case "unmonitored":
+			if e.Monitored {
+				continue
+			}
+		}
+		rows = append(rows, r)
+	}
+	return render(c, http.StatusOK, views.Library(p, string(k), kindPaths[k], rows, c.QueryParam("q"), filter))
+}
+
+func (s *Server) entityRow(ctx context.Context, e core.Entity) views.EntityRow {
+	r := views.EntityRow{Entity: e, URL: entityURL(e)}
+	if e.Kind == core.KindTV {
+		mon := true
+		eps, _ := s.App.Entities(ctx, store.EntityFilter{ParentID: e.ID, Monitored: &mon})
+		have := 0
+		for _, ep := range eps {
+			if s.App.HasFile(ctx, ep.ID) {
+				have++
+			}
+		}
+		r.HasFile = len(eps) > 0 && have == len(eps)
+		r.Status = fmt.Sprintf("%d of %d episodes", have, len(eps))
+	} else {
+		r.HasFile = s.App.HasFile(ctx, e.ID)
+		r.Quality = s.App.BestQuality(ctx, e.ID)
+		switch {
+		case r.HasFile:
+			r.Status = "downloaded"
+		case !e.Monitored:
+			r.Status = "unmonitored"
+		default:
+			r.Status = "missing"
+		}
+	}
+	if j, err := s.App.ActiveJob(ctx, e.ID); err == nil && j.State != core.StateWanted {
+		r.Status = string(j.State)
+	}
+	return r
+}
+
+func (s *Server) loadEntity(c *echo.Context, k core.MediaKind) (core.Entity, error) {
+	e, err := s.App.Entity(c.Request().Context(), paramInt(c, "id"))
+	if err != nil {
+		return e, err
+	}
+	if e.Kind != k || e.ParentID != 0 {
+		return e, core.ErrNotFound
+	}
+	return e, nil
+}
+
+func (s *Server) libraryDetail(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	e, err := s.loadEntity(c, k)
+	if err != nil {
+		return err
+	}
+	d := views.EntityDetail{Row: s.entityRow(ctx, e), KindPath: kindPaths[k]}
+	d.Files, _ = s.App.FilesForEntity(ctx, e.ID)
+	d.History, _ = s.App.History(ctx, e.ID, 50, 0)
+	d.Jobs, _ = s.App.JobsForEntity(ctx, e.ID)
+	d.Profiles, _ = s.App.Profiles(ctx)
+	if e.Kind == core.KindTV {
+		d.Children, _ = s.App.Entities(ctx, store.EntityFilter{ParentID: e.ID})
+		d.ChildHas = map[int64]string{}
+		for _, ch := range d.Children {
+			if s.App.HasFile(ctx, ch.ID) {
+				d.ChildHas[ch.ID] = s.App.BestQuality(ctx, ch.ID)
+				if d.ChildHas[ch.ID] == "" {
+					d.ChildHas[ch.ID] = "yes"
+				}
+			}
+		}
+	}
+	if root, err := s.App.RootFolder(ctx, e.RootID); err == nil {
+		d.Folder = filepath.Join(root.Path, e.Path)
+	}
+	return render(c, http.StatusOK, views.Detail(s.settingsPage(c, views.EntityTitle(e)), d))
+}
+
+func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	p := s.settingsPage(c, "Add "+strings.ToLower(kindTitle(k)))
+	if !s.available(k) {
+		return render(c, http.StatusOK, views.NotYet(p, kindTitle(k)))
+	}
+	f := views.AddForm{Kind: string(k), KindPath: kindPaths[k], Query: strings.TrimSpace(c.QueryParam("q"))}
+	f.Roots, _ = s.App.RootFolders(ctx, k)
+	f.Profiles, _ = s.App.Profiles(ctx)
+	f.MetaAvailable = s.B.Meta != nil && s.B.Meta.Available(k) && (k != core.KindMovie && k != core.KindTV || s.B.TMDBConfigured == nil || s.B.TMDBConfigured())
+	if f.Query != "" && f.MetaAvailable {
+		year := 0
+		q := f.Query
+		if m := yearSuffix(q); m > 0 {
+			year, q = m, strings.TrimSpace(q[:len(q)-4])
+		}
+		res, err := s.B.Meta.Lookup(ctx, core.Query{Kind: k, Text: q, Year: year})
+		if err != nil && !errors.Is(err, metadata.ErrNotConfigured) {
+			f.Error = "Lookup failed: " + err.Error()
+		}
+		for _, r := range res {
+			row := views.LookupRow{Entity: r}
+			for prov, id := range r.IDs {
+				if existing, err := s.App.EntityByProviderID(ctx, k, prov, id); err == nil {
+					row.ExistingURL = entityURL(existing)
+					break
+				}
+			}
+			row.Key = lookupKey(r)
+			f.Results = append(f.Results, row)
+		}
+	}
+	return render(c, http.StatusOK, views.Add(p, f))
+}
+
+func yearSuffix(q string) int {
+	if len(q) < 6 || q[len(q)-5] != ' ' {
+		return 0
+	}
+	y, err := strconv.Atoi(q[len(q)-4:])
+	if err != nil || y < 1880 || y > 2100 {
+		return 0
+	}
+	return y
+}
+
+// lookupKey is the provider id used to add a lookup result: "tmdb:438631".
+func lookupKey(e core.Entity) string {
+	for _, p := range []string{"tmdb", "mbid", "olid", "isbn"} {
+		if v := e.IDs[p]; v != "" {
+			return p + ":" + v
+		}
+	}
+	return ""
+}
+
+func (s *Server) addSubmit(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	ent, err := s.entityFromForm(ctx, c, k)
+	if err != nil {
+		return s.redirect(c, "/"+kindPaths[k]+"/add", err.Error())
+	}
+	id, err := s.B.Engine.Add(ctx, ent, formBool(c, "search"))
+	if err != nil {
+		return s.redirect(c, "/"+kindPaths[k]+"/add", "Cannot add: "+err.Error())
+	}
+	s.Log.Info("added", "kind", k, "title", ent.Title, "entity_id", id, "by", currentUser(c).Username)
+	return s.redirect(c, fmt.Sprintf("/%s/%d", kindPaths[k], id), views.EntityTitle(ent)+" added.")
+}
+
+// entityFromForm resolves the provider id (or manual fields) into a full entity.
+func (s *Server) entityFromForm(ctx context.Context, c *echo.Context, k core.MediaKind) (core.Entity, error) {
+	var ent core.Entity
+	key := strings.TrimSpace(c.FormValue("key"))
+	if key != "" {
+		prov, id, ok := strings.Cut(key, ":")
+		if !ok {
+			return ent, errors.New("bad provider id")
+		}
+		if existing, err := s.App.EntityByProviderID(ctx, k, prov, id); err == nil {
+			return ent, fmt.Errorf("%s is already in the library", views.EntityTitle(existing))
+		}
+		if s.B.Meta == nil {
+			return ent, errors.New("no metadata provider")
+		}
+		got, err := s.B.Meta.Get(ctx, k, id)
+		if err != nil {
+			return ent, fmt.Errorf("cannot load %s: %w", key, err)
+		}
+		ent = *got
+	} else {
+		ent = core.Entity{Kind: k, Title: strings.TrimSpace(c.FormValue("title")), Year: int(formInt(c, "year")),
+			IDs: map[string]string{}, Extra: map[string]string{}}
+		if ent.Title == "" {
+			return ent, errors.New("a title is required")
+		}
+		for _, f := range []string{"tmdb", "imdb", "tvdb", "mbid", "isbn"} {
+			if v := strings.TrimSpace(c.FormValue(f)); v != "" {
+				ent.IDs[f] = v
+			}
+		}
+		for _, f := range []string{"artist", "author"} {
+			if v := strings.TrimSpace(c.FormValue(f)); v != "" {
+				ent.Extra[f] = v
+			}
+		}
+	}
+	ent.Kind = k
+	ent.Monitored = formBool(c, "monitored")
+	ent.RootID = formInt(c, "root_id")
+	ent.ProfileID = formInt(c, "profile_id")
+	if ent.Extra == nil {
+		ent.Extra = map[string]string{}
+	}
+	if v := c.FormValue("min_availability"); v != "" {
+		ent.Extra["min_availability"] = v
+	}
+	if v := c.FormValue("series_type"); v != "" {
+		ent.Extra["series_type"] = v
+	}
+	if v := c.FormValue("monitor"); v != "" {
+		ent.Extra["monitor"] = v
+		applyMonitorOption(&ent, v)
+	}
+	if ent.RootID == 0 {
+		roots, _ := s.App.RootFolders(ctx, k)
+		if len(roots) == 0 {
+			return ent, fmt.Errorf("add a root folder for %s first", k)
+		}
+		ent.RootID = roots[0].ID
+	}
+	return ent, nil
+}
+
+// applyMonitorOption marks which episodes of a new series are monitored:
+// all, future, missing, first_season, last_season, none.
+func applyMonitorOption(e *core.Entity, opt string) {
+	last := 0
+	for _, ch := range e.Children {
+		if ch.Season > last {
+			last = ch.Season
+		}
+	}
+	for i := range e.Children {
+		ch := &e.Children[i]
+		switch opt {
+		case "future":
+			ch.Monitored = ch.Extra["air_date"] == "" || !engine.Available(*ch, e, nowFunc())
+		case "first_season":
+			ch.Monitored = ch.Season == 1
+		case "last_season":
+			ch.Monitored = ch.Season == last
+		case "none":
+			ch.Monitored = false
+		default: // all, missing
+			ch.Monitored = ch.Season > 0
+		}
+	}
+}
+
+func (s *Server) searchNow(c *echo.Context, k core.MediaKind) error {
+	e, err := s.loadEntity(c, k)
+	if err != nil {
+		return err
+	}
+	if err := s.B.Engine.SearchEntity(c.Request().Context(), e.ID, true); err != nil {
+		return s.redirect(c, entityURL(e), "Search finished with errors: "+err.Error())
+	}
+	return s.redirect(c, entityURL(e), "Search finished.")
+}
+
+func (s *Server) releases(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	e, err := s.App.Entity(ctx, paramInt(c, "id"))
+	if err != nil || e.Kind != k {
+		return core.ErrNotFound
+	}
+	res, err := s.B.Engine.Candidates(ctx, e.ID, c.QueryParam("active") == "1")
+	if err != nil {
+		return err
+	}
+	back := entityURL(e)
+	if e.ParentID > 0 {
+		back = fmt.Sprintf("/%s/%d", kindPaths[k], e.ParentID)
+	}
+	return render(c, http.StatusOK, views.Releases(s.settingsPage(c, "Releases for "+views.EntityTitle(e)), e, back,
+		kindPaths[k], res.Ranked, res.Rejections, !res.WaitUntil.IsZero(), auth.Role(currentUser(c).Role).Can(auth.RoleAdmin)))
+}
+
+func (s *Server) grab(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	e, err := s.App.Entity(ctx, paramInt(c, "id"))
+	if err != nil || e.Kind != k {
+		return core.ErrNotFound
+	}
+	back := entityURL(e)
+	if e.ParentID > 0 {
+		back = fmt.Sprintf("/%s/%d", kindPaths[k], e.ParentID)
+	}
+	if err := s.B.Engine.GrabItem(ctx, e.ID, formInt(c, "item_id")); err != nil {
+		return s.redirect(c, back, "Grab failed: "+err.Error())
+	}
+	return s.redirect(c, back, "Sent to the download client.")
+}
+
+func (s *Server) editEntity(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	e, err := s.loadEntity(c, k)
+	if err != nil {
+		return err
+	}
+	e.Monitored = formBool(c, "monitored")
+	if pid := formInt(c, "profile_id"); pid > 0 {
+		e.ProfileID = pid
+	}
+	for _, f := range []string{"min_availability", "series_type", "tags"} {
+		if v, ok := c.FormValues(); ok == nil && v.Has(f) {
+			e.Extra[f] = strings.TrimSpace(c.FormValue(f))
+		}
+	}
+	if _, err := s.App.SaveEntity(ctx, e); err != nil {
+		return err
+	}
+	if e.Monitored {
+		_ = s.B.Engine.EnsureJobs(ctx, e.ID)
+	}
+	return s.redirect(c, entityURL(e), "Saved.")
+}
+
+func (s *Server) deleteEntity(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	e, err := s.loadEntity(c, k)
+	if err != nil {
+		return err
+	}
+	if formBool(c, "delete_files") {
+		files, _ := s.App.FilesForEntity(ctx, e.ID)
+		for _, f := range files {
+			if root, err := s.App.RootFolder(ctx, f.RootID); err == nil {
+				_ = os.Remove(filepath.Join(root.Path, f.RelPath))
+			}
+			_ = s.App.DeleteFile(ctx, f.ID)
+		}
+	}
+	jobs, _ := s.App.JobsForEntity(ctx, e.ID)
+	for _, j := range jobs {
+		_ = s.B.Engine.Cancel(ctx, j.ID, false)
+	}
+	if err := s.App.DeleteEntity(ctx, e.ID); err != nil {
+		return err
+	}
+	_ = s.App.AddHistory(ctx, 0, "deleted", views.EntityTitle(e), map[string]string{"by": currentUser(c).Username})
+	return s.redirect(c, "/"+kindPaths[k], views.EntityTitle(e)+" deleted.")
+}

@@ -144,7 +144,7 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 
 // cleanupSeeded removes imported torrents whose seeding goals are met.
 func (e *Engine) cleanupSeeded(ctx context.Context) {
-	if !e.RemoveAfterSeeding || e.Router == nil {
+	if e.RemoveAfterSeeding == nil || !e.RemoveAfterSeeding() || e.Router == nil {
 		return
 	}
 	jobs, err := e.App.Jobs(ctx, 200, core.StateImported)

@@ -5,6 +5,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -21,5 +22,12 @@ func (s *Server) dashboard(c *echo.Context) error {
 	d.Profiles = len(ps)
 	rs, _ := s.App.RootFolders(ctx, "")
 	d.Roots = len(rs)
+	d.Movies = s.App.CountEntities(ctx, core.KindMovie)
+	d.Series = s.App.CountEntities(ctx, core.KindTV)
+	d.Albums = s.App.CountEntities(ctx, core.KindMusic)
+	d.Books = s.App.CountEntities(ctx, core.KindBook)
+	wanted, _ := s.App.Jobs(ctx, 0, core.StateWanted)
+	d.Wanted = len(wanted)
+	d.Queue = len(s.queueRows(ctx))
 	return render(c, http.StatusOK, views.DashboardFragment(d))
 }

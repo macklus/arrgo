@@ -14,10 +14,23 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/config"
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/engine"
 	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/fetch"
+	"github.com/macklus/arrgo/internal/indexer"
+	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/movie"
+	"github.com/macklus/arrgo/internal/mediaserver"
+	"github.com/macklus/arrgo/internal/metadata"
+	"github.com/macklus/arrgo/internal/metadata/tmdb"
+	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web"
 )
+
+// SettingTMDBKey is the settings key of the TMDB API key edited from the web.
+const SettingTMDBKey = "tmdb_api_key"
 
 // App is a running arrgo instance.
 type App struct {
@@ -29,8 +42,19 @@ type App struct {
 	IndexDB *store.DB
 	CacheDB *store.DB
 
-	Events *events.Hub
-	Web    *web.Server
+	Repo     store.App
+	Index    store.Index
+	Cache    store.Cache
+	Events   *events.Hub
+	Fetch    *fetch.Client
+	Registry *registry.Registry
+	TMDB     *tmdb.Client
+	Meta     *metadata.Chain
+	Kinds    media.Registry
+	Indexer  *indexer.Manager
+	Engine   *engine.Engine
+	Batcher  *mediaserver.Batcher
+	Web      *web.Server
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -51,15 +75,41 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Close()
 		return nil, err
 	}
-	repo := store.App{DB: a.AppDB}
-	if err := Seed(ctx, repo, cfg); err != nil {
+	a.Repo, a.Index, a.Cache = store.App{DB: a.AppDB}, store.Index{DB: a.IndexDB}, store.Cache{DB: a.CacheDB}
+	if err := Seed(ctx, a.Repo, cfg); err != nil {
 		a.Close()
 		return nil, err
 	}
 	a.Events = events.New()
+
+	a.Fetch = &fetch.Client{}
+	if cfg.Solver.URL != "" {
+		a.Fetch.Solver = &fetch.Solver{URL: cfg.Solver.URL}
+	}
+	a.Registry = &registry.Registry{App: a.Repo, Fetch: a.Fetch, Log: log}
+	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
+		if k := a.Repo.Setting(context.Background(), SettingTMDBKey, ""); k != "" {
+			return k
+		}
+		return cfg.TMDB.APIKey
+	}}
+	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.TMDB}}
+	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}}
+
+	a.Batcher = &mediaserver.Batcher{Servers: a.Registry.MediaServers, Window: time.Duration(cfg.Engine.NotifyWindowSec) * time.Second, Log: log}
+	a.Indexer = &indexer.Manager{Index: a.Index, App: a.Repo, Factories: a.Registry.SourceFactories(), Events: a.Events, Log: log}
+	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
+		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir,
+		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
+	a.Indexer.OnNew = func(ctx context.Context, items []store.IndexedItem) {
+		go a.Engine.RSSSync(context.WithoutCancel(ctx), items)
+	}
+
 	a.Web = web.New(web.Options{
-		App: repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
+		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
+		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
+			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow},
 	})
 	return a, nil
 }
@@ -73,11 +123,20 @@ func (a *App) Close() {
 	}
 }
 
+// Start launches the background loops (pollers, engine, maintenance) without the HTTP server.
+func (a *App) Start(ctx context.Context) {
+	if err := a.Indexer.Start(ctx); err != nil {
+		a.Log.Warn("some sources did not start", "err", err)
+	}
+	go a.Engine.Run(ctx, time.Duration(a.Cfg.Engine.TickSeconds)*time.Second, time.Duration(a.Cfg.Engine.BacklogIntervalMin)*time.Minute)
+	go a.dailyBackup(ctx)
+	go a.maintenance(ctx)
+	go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
+}
+
 // Run starts the background loops and the HTTP server until ctx is cancelled.
 func (a *App) Run(ctx context.Context) error {
-	go a.dailyBackup(ctx)
-	go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
-
+	a.Start(ctx)
 	srv := &http.Server{Addr: a.Cfg.Listen, Handler: a.Web, ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() {
@@ -94,8 +153,28 @@ func (a *App) Run(ctx context.Context) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
+	a.Batcher.Flush(shutdown)
 	a.Log.Info("arrgo stopped")
 	return nil
+}
+
+// maintenance purges old index items and expired cache entries once a day.
+func (a *App) maintenance(ctx context.Context) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if n, err := a.Indexer.Purge(ctx, time.Duration(a.Cfg.Index.RetentionDays)*24*time.Hour); err != nil {
+				a.Log.Warn("index purge", "err", err)
+			} else if n > 0 {
+				a.Log.Info("index purged", "items", n)
+			}
+			_ = a.Cache.Purge(ctx)
+		}
+	}
 }
 
 // BackupNow writes a hot copy of app.db into /config/backups and prunes old ones.

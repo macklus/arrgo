@@ -1,0 +1,219 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/macklus/arrgo/internal/registry"
+	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/web/views"
+)
+
+// componentSections maps URL segments to component tables.
+var componentSections = []struct {
+	Seg, Table, Title string
+}{
+	{"sources", store.TableSources, "Sources (indexers)"},
+	{"clients", store.TableClients, "Download clients"},
+	{"mediaservers", store.TableMediaServers, "Media servers"},
+	{"notifiers", store.TableNotifiers, "Notifications"},
+}
+
+func (s *Server) componentRoutes(g *echo.Group) {
+	for _, sec := range componentSections {
+		sec := sec
+		g.GET("/"+sec.Seg, func(c *echo.Context) error { return s.componentsPage(c, sec.Seg, sec.Table, sec.Title) })
+		g.GET("/"+sec.Seg+"/new", func(c *echo.Context) error { return s.componentForm(c, sec.Seg, sec.Table, sec.Title) })
+		g.GET("/"+sec.Seg+"/:id", func(c *echo.Context) error { return s.componentForm(c, sec.Seg, sec.Table, sec.Title) })
+		g.POST("/"+sec.Seg, func(c *echo.Context) error { return s.componentSave(c, sec.Seg, sec.Table, sec.Title) })
+		g.POST("/"+sec.Seg+"/:id/delete", func(c *echo.Context) error { return s.componentDelete(c, sec.Seg, sec.Table) })
+		g.POST("/"+sec.Seg+"/:id/poll", func(c *echo.Context) error {
+			if s.B != nil && s.B.Indexer != nil {
+				s.B.Indexer.PollNow(paramInt(c, "id"))
+			}
+			return s.redirect(c, "/settings/sources", "Polling now.")
+		})
+	}
+	g.GET("/general", s.generalPage)
+	g.POST("/general", s.generalSave)
+	g.POST("/backup", s.backupNow)
+}
+
+func (s *Server) componentsPage(c *echo.Context, seg, table, title string) error {
+	comps, err := s.App.Components(c.Request().Context(), table)
+	if err != nil {
+		return err
+	}
+	var statuses map[int64]views.SourceStatus
+	if table == store.TableSources && s.B != nil && s.B.Indexer != nil {
+		statuses = map[int64]views.SourceStatus{}
+		counts := s.B.Index.CountBySource(c.Request().Context())
+		for _, st := range s.B.Indexer.Statuses() {
+			statuses[st.ID] = views.SourceStatus{LastOK: st.LastOK, LastError: st.LastError, NextPoll: st.NextPoll, Items: counts[st.ID]}
+		}
+	}
+	return render(c, http.StatusOK, views.Components(s.settingsPage(c, title), seg, comps, registry.SpecsFor(table), statuses))
+}
+
+func (s *Server) componentForm(c *echo.Context, seg, table, title string) error {
+	comp := store.Component{Type: c.QueryParam("type"), Enabled: true, Interval: 900, Config: map[string]string{}}
+	if id := paramInt(c, "id"); id > 0 {
+		var err error
+		if comp, err = s.App.Component(c.Request().Context(), table, id); err != nil {
+			return err
+		}
+	}
+	spec, ok := registry.SpecFor(table, comp.Type)
+	if !ok {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown type")
+	}
+	if comp.ID == 0 {
+		for _, f := range spec.Fields {
+			comp.Config[f.Key] = f.Default
+		}
+	}
+	return render(c, http.StatusOK, views.ComponentForm(s.settingsPage(c, title), seg, table, comp, spec, ""))
+}
+
+func componentFromForm(c *echo.Context, table string) (store.Component, registry.Spec, bool) {
+	comp := store.Component{ID: formInt(c, "id"), Name: strings.TrimSpace(c.FormValue("name")), Type: c.FormValue("type"),
+		Enabled: formBool(c, "enabled"), Interval: int(formInt(c, "interval")), Config: map[string]string{}}
+	spec, ok := registry.SpecFor(table, comp.Type)
+	if !ok {
+		return comp, spec, false
+	}
+	for _, f := range spec.Fields {
+		v := c.FormValue("cfg_" + f.Key)
+		if f.Type == "bool" {
+			v = "false"
+			if formBool(c, "cfg_"+f.Key) {
+				v = "true"
+			}
+		}
+		comp.Config[f.Key] = strings.TrimSpace(v)
+	}
+	if vals, err := c.FormValues(); err == nil {
+		comp.Events = vals["events"]
+	}
+	if table == store.TableSources && comp.Interval < 60 {
+		comp.Interval = 900
+	}
+	return comp, spec, true
+}
+
+func (s *Server) componentSave(c *echo.Context, seg, table, title string) error {
+	ctx := c.Request().Context()
+	comp, spec, ok := componentFromForm(c, table)
+	if !ok {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown type")
+	}
+	// Keep stored secrets when the password field is left empty.
+	if comp.ID > 0 {
+		if old, err := s.App.Component(ctx, table, comp.ID); err == nil {
+			for _, f := range spec.Fields {
+				if f.Type == "password" && comp.Config[f.Key] == "" {
+					comp.Config[f.Key] = old.Config[f.Key]
+				}
+			}
+		}
+	}
+	for _, f := range spec.Fields {
+		if f.Required && comp.Config[f.Key] == "" {
+			return render(c, http.StatusUnprocessableEntity, views.ComponentForm(s.page(c, title), seg, table, comp, spec, f.Label+" is required."))
+		}
+	}
+	if comp.Name == "" {
+		return render(c, http.StatusUnprocessableEntity, views.ComponentForm(s.page(c, title), seg, table, comp, spec, "The name is required."))
+	}
+	if c.FormValue("action") == "test" {
+		msg := "Test passed."
+		if err := s.testComponent(ctx, table, comp); err != nil {
+			msg = "Test failed: " + err.Error()
+		}
+		return render(c, http.StatusOK, views.ComponentForm(s.page(c, title), seg, table, comp, spec, msg))
+	}
+	if _, err := s.App.SaveComponent(ctx, table, comp); err != nil {
+		return render(c, http.StatusUnprocessableEntity, views.ComponentForm(s.page(c, title), seg, table, comp, spec, err.Error()))
+	}
+	s.componentsChanged(ctx, table)
+	return s.redirect(c, "/settings/"+seg, comp.Name+" saved.")
+}
+
+func (s *Server) testComponent(ctx context.Context, table string, comp store.Component) error {
+	if s.B == nil || s.B.Registry == nil {
+		return nil
+	}
+	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return s.B.Registry.Test(tctx, table, comp)
+}
+
+// componentsChanged rebuilds what depends on a component table.
+func (s *Server) componentsChanged(ctx context.Context, table string) {
+	if s.B == nil {
+		return
+	}
+	if s.B.Registry != nil {
+		s.B.Registry.Invalidate()
+	}
+	if table == store.TableSources && s.B.Indexer != nil {
+		if err := s.B.Indexer.Reload(context.WithoutCancel(ctx)); err != nil {
+			s.Log.Warn("reload sources", "err", err)
+		}
+	}
+	if s.OnComponentsChanged != nil {
+		s.OnComponentsChanged(table)
+	}
+}
+
+func (s *Server) componentDelete(c *echo.Context, seg, table string) error {
+	ctx := c.Request().Context()
+	id := paramInt(c, "id")
+	if err := s.App.DeleteComponent(ctx, table, id); err != nil {
+		return err
+	}
+	if table == store.TableSources && s.B != nil {
+		_ = s.B.Index.DeleteSource(ctx, id)
+	}
+	s.componentsChanged(ctx, table)
+	return s.redirect(c, "/settings/"+seg, "Deleted.")
+}
+
+// General settings.
+const settingTMDBKey = "tmdb_api_key"
+
+func (s *Server) generalPage(c *echo.Context) error {
+	ctx := c.Request().Context()
+	g := views.General{TMDBKeySet: s.App.Setting(ctx, settingTMDBKey, "") != ""}
+	if s.B != nil && s.B.TMDBConfigured != nil {
+		g.TMDBConfigured = s.B.TMDBConfigured()
+	}
+	return render(c, http.StatusOK, views.GeneralSettings(s.settingsPage(c, "General"), g))
+}
+
+func (s *Server) generalSave(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if formBool(c, "clear_tmdb") {
+		_ = s.App.SetSetting(ctx, settingTMDBKey, "")
+	} else if k := strings.TrimSpace(c.FormValue("tmdb_api_key")); k != "" {
+		if err := s.App.SetSetting(ctx, settingTMDBKey, k); err != nil {
+			return err
+		}
+	}
+	return s.redirect(c, "/settings/general", "Saved.")
+}
+
+func (s *Server) backupNow(c *echo.Context) error {
+	if s.B == nil || s.B.Backup == nil {
+		return s.redirect(c, "/settings", "Backups are not available.")
+	}
+	dst, err := s.B.Backup(c.Request().Context())
+	if err != nil {
+		return s.redirect(c, "/settings", "Backup failed: "+err.Error())
+	}
+	return s.redirect(c, "/settings", "Backup written to "+dst+".")
+}

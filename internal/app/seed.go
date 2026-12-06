@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/macklus/arrgo/internal/config"
 	"github.com/macklus/arrgo/internal/core"
@@ -70,6 +71,27 @@ func Seed(ctx context.Context, a store.App, cfg config.Config) error {
 			}
 			if _, err := a.SaveRootFolder(ctx, store.RootFolder{Kind: core.MediaKind(r.Kind), Path: r.Path, ProfileID: pid}); err != nil {
 				return fmt.Errorf("seed root folder %s: %w", r.Path, err)
+			}
+		}
+	}
+	servers, err := a.Components(ctx, store.TableMediaServers)
+	if err != nil {
+		return err
+	}
+	if len(servers) == 0 {
+		for i, ms := range cfg.MediaServers {
+			name := ms.Name
+			if name == "" {
+				name = fmt.Sprintf("%s-%d", ms.Type, i+1)
+			}
+			var maps []string
+			for _, m := range ms.PathMap {
+				maps = append(maps, m.From+"="+m.To)
+			}
+			c := store.Component{Name: name, Type: ms.Type, Enabled: ms.Token != "" || ms.Type == "kodi", Config: map[string]string{
+				"url": ms.URL, "token": ms.Token, "user": ms.User, "password": ms.Pass, "path_map": strings.Join(maps, "\n")}}
+			if _, err := a.SaveComponent(ctx, store.TableMediaServers, c); err != nil {
+				return fmt.Errorf("seed media server %s: %w", name, err)
 			}
 		}
 	}

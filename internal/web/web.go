@@ -44,6 +44,11 @@ type Server struct {
 	Log      *slog.Logger
 	Version  string
 
+	// B holds the services the pages drive (engine, indexer, registry...).
+	B *Backend
+	// OnComponentsChanged is called after sources, clients, media servers or notifiers change.
+	OnComponentsChanged func(table string)
+
 	settingsSections []views.Link
 }
 
@@ -55,6 +60,7 @@ type Options struct {
 	Log          *slog.Logger
 	Events       *events.Hub   // nil = a private hub
 	Limiter      *LoginLimiter // nil = 10 failures per 15 minutes
+	Backend      *Backend      // nil = pages without services (tests)
 }
 
 // New builds the server and its routes.
@@ -77,10 +83,17 @@ func New(o Options) *Server {
 	if o.Limiter == nil {
 		o.Limiter = NewLoginLimiter(10, 15*time.Minute)
 	}
-	s := &Server{E: echo.New(), Sessions: sm, App: o.App, Events: o.Events, Limiter: o.Limiter, Log: o.Log, Version: o.Version}
+	if o.Backend == nil {
+		o.Backend = &Backend{}
+	}
+	s := &Server{E: echo.New(), Sessions: sm, App: o.App, Events: o.Events, Limiter: o.Limiter, Log: o.Log, Version: o.Version, B: o.Backend}
 	s.settingsSections = []views.Link{
+		{Href: "/settings/general", Title: "General (metadata keys)"},
 		{Href: "/settings/profiles", Title: "Quality profiles"},
 		{Href: "/settings/roots", Title: "Root folders"},
+		{Href: "/settings/sources", Title: "Sources (indexers)"},
+		{Href: "/settings/clients", Title: "Download clients"},
+		{Href: "/settings/mediaservers", Title: "Media servers"},
 		{Href: "/settings/users", Title: "Users"},
 	}
 	e := s.E
@@ -137,9 +150,14 @@ func New(o Options) *Server {
 	app.POST("/account/tokens", s.tokenCreate)
 	app.POST("/account/tokens/:id/delete", s.tokenDelete)
 	s.uiRoutes(app)
+	user := ui.Group("", s.requireUser(auth.RoleUser))
+	adminUI := ui.Group("", s.requireUser(auth.RoleAdmin))
+	s.libraryRoutes(app, user, adminUI)
+	s.activityRoutes(app, user, adminUI)
 
 	admin := ui.Group("/settings", s.requireUser(auth.RoleAdmin))
 	s.settingsRoutes(admin)
+	s.componentRoutes(admin)
 
 	return s
 }

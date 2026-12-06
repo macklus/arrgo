@@ -64,8 +64,9 @@ type Engine struct {
 
 	DataDir      string        // /data, for the recycle bin and temporary files
 	StalledAfter time.Duration // no progress for this long → failed
-	// RemoveAfterSeeding removes torrents from the client once their seeding goals are met.
-	RemoveAfterSeeding bool
+	// RemoveAfterSeeding reports whether torrents are removed from the client once their
+	// seeding goals are met (nil = never).
+	RemoveAfterSeeding func() bool
 	Now                func() time.Time
 
 	mu   sync.Mutex

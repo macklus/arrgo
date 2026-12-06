@@ -1,0 +1,450 @@
+package views
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// EntityRow is one line of a library list.
+type EntityRow struct {
+	Entity  core.Entity
+	URL     string
+	HasFile bool
+	Quality string
+	Status  string
+}
+
+// EntityDetail is the data of an entity page.
+type EntityDetail struct {
+	Row      EntityRow
+	KindPath string
+	Folder   string
+	Files    []store.LibraryFile
+	History  []store.HistoryEntry
+	Jobs     []store.JobRow
+	Profiles []store.Profile
+	Children []core.Entity
+	ChildHas map[int64]string
+}
+
+// LookupRow is one metadata search result.
+type LookupRow struct {
+	Entity      core.Entity
+	Key         string
+	ExistingURL string
+}
+
+// AddForm is the data of the add page.
+type AddForm struct {
+	Kind          string
+	KindPath      string
+	Query         string
+	Results       []LookupRow
+	Roots         []store.RootFolder
+	Profiles      []store.Profile
+	MetaAvailable bool
+	Error         string
+}
+
+// EntityTitle renders "Title (Year)" or "Artist - Album (Year)".
+func EntityTitle(e core.Entity) string {
+	t := e.Title
+	if a := e.Extra["artist"]; a != "" {
+		t = a + " - " + t
+	} else if a := e.Extra["author"]; a != "" {
+		t = a + " - " + t
+	}
+	if e.Year > 0 {
+		t += fmt.Sprintf(" (%d)", e.Year)
+	}
+	return t
+}
+
+// ChildTitle renders an episode: "Show S01E02 - Title".
+func ChildTitle(parent, e core.Entity) string {
+	t := fmt.Sprintf("%s S%02dE%02d", parent.Title, e.Season, e.Episode)
+	if e.Title != "" {
+		t += " - " + e.Title
+	}
+	return t
+}
+
+func when(t interface{ IsZero() bool; Format(string) string }) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
+func ids(e core.Entity) string {
+	var parts []string
+	for _, k := range []string{"tmdb", "imdb", "tvdb", "mbid", "olid", "isbn"} {
+		if v := e.IDs[k]; v != "" {
+			parts = append(parts, k+": "+v)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+templ NotYet(p Page, what string) {
+	@layout(p) {
+		<p>{ what } are not available in this version yet.</p>
+	}
+}
+
+templ Library(p Page, kind, seg string, rows []EntityRow, q, filter string) {
+	@layout(p) {
+		if p.Can("admin") {
+			<p><a href={ templ.SafeURL("/" + seg + "/add") }>Add</a></p>
+		}
+		<form method="get" action={ templ.SafeURL("/" + seg) } role="search">
+			<label>Title <input name="q" value={ q }/></label>
+			<label>
+				Show
+				<select name="filter">
+					<option value="" selected?={ filter == "" }>all</option>
+					<option value="missing" selected?={ filter == "missing" }>missing</option>
+					<option value="have" selected?={ filter == "have" }>downloaded</option>
+					<option value="unmonitored" selected?={ filter == "unmonitored" }>unmonitored</option>
+				</select>
+			</label>
+			<button type="submit">Filter</button>
+		</form>
+		<table>
+			<thead><tr><th>Title</th><th>Monitored</th><th>Status</th><th>Quality</th></tr></thead>
+			<tbody>
+				for _, r := range rows {
+					<tr>
+						<td><a href={ templ.SafeURL(r.URL) }>{ EntityTitle(r.Entity) }</a></td>
+						<td>{ yesNo(r.Entity.Monitored) }</td>
+						<td>{ r.Status }</td>
+						<td>{ r.Quality }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(rows) == 0 {
+			<p>Nothing here yet.</p>
+		}
+	}
+}
+
+templ rootProfileFields(f AddForm) {
+	<p>
+		<label>
+			Root folder
+			<select name="root_id">
+				for _, r := range f.Roots {
+					<option value={ fmt.Sprint(r.ID) }>{ r.Path }</option>
+				}
+			</select>
+		</label>
+	</p>
+	<p>
+		<label>
+			Quality profile
+			<select name="profile_id">
+				<option value="0">root folder default</option>
+				for _, pr := range f.Profiles {
+					if pr.Kind == f.Kind {
+						<option value={ fmt.Sprint(pr.ID) }>{ pr.Name }</option>
+					}
+				}
+			</select>
+		</label>
+	</p>
+	if f.Kind == "movie" {
+		<p>
+			<label>
+				Minimum availability
+				<select name="min_availability">
+					<option value="announced">announced</option>
+					<option value="in_cinemas" selected>in cinemas</option>
+					<option value="released">released</option>
+				</select>
+			</label>
+		</p>
+	}
+	if f.Kind == "tv" {
+		<p>
+			<label>
+				Monitor
+				<select name="monitor">
+					<option value="all">all episodes</option>
+					<option value="future">future episodes</option>
+					<option value="missing">missing episodes</option>
+					<option value="first_season">first season</option>
+					<option value="last_season">last season</option>
+					<option value="none">none</option>
+				</select>
+			</label>
+		</p>
+		<p>
+			<label>
+				Series type
+				<select name="series_type">
+					<option value="standard">standard</option>
+					<option value="daily">daily</option>
+					<option value="anime">anime</option>
+				</select>
+			</label>
+		</p>
+	}
+	<p><label><input type="checkbox" name="monitored" checked/> Monitored</label></p>
+	<p><label><input type="checkbox" name="search" checked/> Search now</label></p>
+}
+
+templ Add(p Page, f AddForm) {
+	@layout(p) {
+		if f.Error != "" {
+			<p role="alert">{ f.Error }</p>
+		}
+		if f.MetaAvailable {
+			<form method="get" action={ templ.SafeURL("/" + f.KindPath + "/add") } role="search">
+				<p>
+					<label>Search <input name="q" value={ f.Query } placeholder="title, title year, or an id like tmdb:438631" required/></label>
+					<button type="submit">Search</button>
+				</p>
+			</form>
+			if f.Query != "" && len(f.Results) == 0 && f.Error == "" {
+				<p>No results.</p>
+			}
+			for _, r := range f.Results {
+				<article>
+					<h2>{ EntityTitle(r.Entity) }</h2>
+					if r.Entity.ImageRefs["poster"] != "" {
+						<img src={ r.Entity.ImageRefs["poster"] } alt={ "Poster of " + r.Entity.Title } width="120" loading="lazy"/>
+					}
+					<p>{ r.Entity.Overview }</p>
+					<p><small>{ ids(r.Entity) }</small></p>
+					if r.ExistingURL != "" {
+						<p>Already in the library: <a href={ templ.SafeURL(r.ExistingURL) }>open</a></p>
+					} else if r.Key != "" {
+						<details>
+							<summary>Add</summary>
+							<form method="post" action={ templ.SafeURL("/" + f.KindPath + "/add") }>
+								@csrfField(p)
+								<input type="hidden" name="key" value={ r.Key }/>
+								@rootProfileFields(f)
+								<p><button type="submit">Add { r.Entity.Title }</button></p>
+							</form>
+						</details>
+					}
+				</article>
+			}
+		} else {
+			<p>No metadata provider is configured for this kind (for movies and TV set a TMDB key in <a href="/settings/general">Settings → General</a>). You can still add it by hand.</p>
+		}
+		<details open?={ !f.MetaAvailable }>
+			<summary>Add by hand</summary>
+			<form method="post" action={ templ.SafeURL("/" + f.KindPath + "/add") }>
+				@csrfField(p)
+				if f.Kind == "music" {
+					<p><label>Artist <input name="artist" required/></label></p>
+				}
+				if f.Kind == "book" {
+					<p><label>Author <input name="author" required/></label></p>
+				}
+				<p><label>Title <input name="title" required/></label></p>
+				<p><label>Year <input name="year" type="number" min="1880" max="2100"/></label></p>
+				if f.Kind == "movie" || f.Kind == "tv" {
+					<p><label>TMDB id (optional) <input name="tmdb"/></label></p>
+					<p><label>IMDb id (optional) <input name="imdb"/></label></p>
+				}
+				@rootProfileFields(f)
+				<p><button type="submit">Add</button></p>
+			</form>
+		</details>
+	}
+}
+
+templ Detail(p Page, d EntityDetail) {
+	@layout(p) {
+		<p><a href={ templ.SafeURL("/" + d.KindPath) }>Back to the list</a></p>
+		<section>
+			if d.Row.Entity.ImageRefs["poster"] != "" {
+				<img src={ d.Row.Entity.ImageRefs["poster"] } alt={ "Poster of " + d.Row.Entity.Title } width="200" loading="lazy"/>
+			}
+			<p>{ d.Row.Entity.Overview }</p>
+			<dl>
+				<dt>Status</dt><dd>{ d.Row.Status }</dd>
+				<dt>Monitored</dt><dd>{ yesNo(d.Row.Entity.Monitored) }</dd>
+				<dt>Folder</dt><dd>{ d.Folder }</dd>
+				<dt>Ids</dt><dd>{ ids(d.Row.Entity) }</dd>
+				<dt>Quality profile</dt><dd>{ profileName(d.Profiles, d.Row.Entity.ProfileID) }</dd>
+			</dl>
+		</section>
+		if p.Can("user") {
+			<section>
+				<h2>Actions</h2>
+				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/%s/%d/search", d.KindPath, d.Row.Entity.ID)) }>
+					@csrfField(p)
+					<button type="submit">Search now</button>
+				</form>
+				if d.Row.Entity.Kind != "tv" {
+					<p><a href={ templ.SafeURL(fmt.Sprintf("/%s/%d/releases?active=1", d.KindPath, d.Row.Entity.ID)) }>Interactive search</a></p>
+				}
+			</section>
+		}
+		if len(d.Children) > 0 {
+			<section>
+				<h2>Episodes</h2>
+				<table>
+					<thead><tr><th>Episode</th><th>Title</th><th>Air date</th><th>Monitored</th><th>File</th><th>Search</th></tr></thead>
+					<tbody>
+						for _, ch := range d.Children {
+							<tr>
+								<td>{ fmt.Sprintf("S%02dE%02d", ch.Season, ch.Episode) }</td>
+								<td>{ ch.Title }</td>
+								<td>{ ch.Extra["air_date"] }</td>
+								<td>{ yesNo(ch.Monitored) }</td>
+								<td>{ d.ChildHas[ch.ID] }</td>
+								<td>
+									if p.Can("user") {
+										<a href={ templ.SafeURL(fmt.Sprintf("/%s/%d/releases?active=1", d.KindPath, ch.ID)) }>Releases</a>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</section>
+		}
+		<section>
+			<h2>Files</h2>
+			if len(d.Files) == 0 {
+				<p>No files.</p>
+			}
+			<ul>
+				for _, f := range d.Files {
+					<li>{ f.RelPath } — { f.Quality } — { humanBytes(f.Size) }</li>
+				}
+			</ul>
+		</section>
+		<section>
+			<h2>Downloads</h2>
+			<table>
+				<thead><tr><th>State</th><th>Release</th><th>Progress</th><th>Message</th><th>Updated</th></tr></thead>
+				<tbody>
+					for _, j := range d.Jobs {
+						<tr>
+							<td>{ string(j.State) }</td>
+							<td>{ j.Release.Title }</td>
+							<td>{ fmt.Sprintf("%.0f%%", j.Progress) }</td>
+							<td>{ j.Error }</td>
+							<td>{ when(j.UpdatedAt) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</section>
+		<section>
+			<h2>History</h2>
+			@historyTable(d.History)
+		</section>
+		if p.Can("admin") {
+			<section>
+				<h2>Edit</h2>
+				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/%s/%d/edit", d.KindPath, d.Row.Entity.ID)) }>
+					@csrfField(p)
+					<p><label><input type="checkbox" name="monitored" checked?={ d.Row.Entity.Monitored }/> Monitored</label></p>
+					<p>
+						<label>
+							Quality profile
+							<select name="profile_id">
+								<option value="0">root folder default</option>
+								for _, pr := range d.Profiles {
+									if pr.Kind == string(d.Row.Entity.Kind) {
+										<option value={ fmt.Sprint(pr.ID) } selected?={ pr.ID == d.Row.Entity.ProfileID }>{ pr.Name }</option>
+									}
+								}
+							</select>
+						</label>
+					</p>
+					<p><label>Tags (comma separated) <input name="tags" value={ d.Row.Entity.Extra["tags"] }/></label></p>
+					<p><button type="submit">Save</button></p>
+				</form>
+				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/%s/%d/delete", d.KindPath, d.Row.Entity.ID)) }>
+					@csrfField(p)
+					<p><label><input type="checkbox" name="delete_files"/> Also delete the files</label> <button type="submit">Delete</button></p>
+				</form>
+			</section>
+		}
+	}
+}
+
+templ Releases(p Page, e core.Entity, back, seg string, ranked []core.Release, rejected []core.Rejection, delayed bool, canGrab bool) {
+	@layout(p) {
+		<p><a href={ templ.SafeURL(back) }>Back</a></p>
+		if delayed {
+			<p role="status">The profile delay is running: arrgo waits before grabbing these automatically.</p>
+		}
+		<h2>Accepted</h2>
+		<table>
+			<thead><tr><th>Release</th><th>Quality</th><th>Size</th><th>Seeders</th><th>Language</th><th>Published</th><th>Grab</th></tr></thead>
+			<tbody>
+				for _, r := range ranked {
+					@releaseRow(p, e, seg, r, "", canGrab)
+				}
+			</tbody>
+		</table>
+		<h2>Rejected</h2>
+		<table>
+			<thead><tr><th>Release</th><th>Quality</th><th>Size</th><th>Seeders</th><th>Language</th><th>Published</th><th>Grab anyway</th></tr></thead>
+			<tbody>
+				for _, r := range rejected {
+					@releaseRow(p, e, seg, r.Release, r.Reason, canGrab)
+				}
+			</tbody>
+		</table>
+	}
+}
+
+templ releaseRow(p Page, e core.Entity, seg string, r core.Release, reason string, canGrab bool) {
+	<tr>
+		<td>
+			{ r.Title }
+			if reason != "" {
+				<br/><small>{ reason }</small>
+			}
+		</td>
+		<td>{ r.Parsed.Quality }</td>
+		<td>{ humanBytes(r.Size) }</td>
+		<td>{ fmt.Sprint(r.Seeders) }</td>
+		<td>{ r.Parsed.Lang }</td>
+		<td>{ when(r.PublishedAt) }</td>
+		<td>
+			if canGrab && r.ID > 0 {
+				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/%s/%d/grab", seg, e.ID)) }>
+					@csrfField(p)
+					<input type="hidden" name="item_id" value={ fmt.Sprint(r.ID) }/>
+					<button type="submit">Grab</button>
+				</form>
+			}
+		</td>
+	</tr>
+}
+
+templ historyTable(h []store.HistoryEntry) {
+	<table>
+		<thead><tr><th>When</th><th>Event</th><th>Title</th><th>Details</th></tr></thead>
+		<tbody>
+			for _, e := range h {
+				<tr>
+					<td>{ when(e.At) }</td>
+					<td>{ e.Event }</td>
+					<td>{ e.Title }</td>
+					<td>
+						for k, v := range e.Data {
+							{ k }: { v }
+							<br/>
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
