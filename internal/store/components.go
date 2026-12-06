@@ -19,7 +19,7 @@ type Component struct {
 	Type     string
 	Config   map[string]string
 	Enabled  bool
-	Interval int // sources: poll interval in seconds; clients: priority
+	Interval int      // sources: poll interval in seconds; clients: priority
 	Events   []string // notifiers: event types
 }
 

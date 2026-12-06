@@ -73,7 +73,9 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 }
 
 // Upsert implements core.IndexRepo with parser version 0 (callers that parse use UpsertParsed).
-func (x Index) Upsert(ctx context.Context, items []core.Item) error { return x.UpsertParsed(ctx, items, 0) }
+func (x Index) Upsert(ctx context.Context, items []core.Item) error {
+	return x.UpsertParsed(ctx, items, 0)
+}
 
 const itemCols = `id, source_id, guid, title, coalesce(size, 0), coalesce(published_at, 0), source_ref, coalesce(kind, ''),
 	coalesce(year, 0), coalesce(season, 0), coalesce(episode, 0), coalesce(quality, ''), coalesce(codec, ''), coalesce(lang, ''),
