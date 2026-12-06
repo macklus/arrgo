@@ -144,3 +144,25 @@ Done when: a release in RAR is imported; an indexer behind Cloudflare responds.
 3. **Settings → Notifications → Webhook**: point it at `https://webhook.site/...` or a local `nc -l`, tick *grab/import/failure*, **Test** → a JSON arrives.
 4. **Settings → Health**: stop qBittorrent (`docker compose stop qbittorrent`), **Run the checks now** → *Download client ... error*; the home page lists the problem.
 5. **Settings → Backups → Back up now** → a new `app-*.db` you can download.
+
+## Iteration 5 — Telegram
+
+- [x] `telegram.API` interface, `GotdAPI` (gotd/td v0.177, user account, file session) and `Fake`
+- [x] Account login from the web: application credentials, phone → code → two-step password, logout
+- [x] Channel source: @name, t.me links, invite links (joins), numeric ids; full history in batches, cursor by message id, push updates wake the poller, split releases grouped, FloodWait → back-off, `#arrgo-index` hook
+- [x] Native downloader: multi-part, resume after restart, file references refreshed, FloodWait waits
+- [x] Health check for the account
+- [x] Tests: telegram package with the fake, app test (login with 2FA, private channel by invite, index, download, import, push update)
+- [x] Docs (`docs/telegram.md`) and README
+
+Done when: a private channel is indexed and a movie is downloaded from it.
+
+### How to test (iteration 5)
+
+Needs: `api_id`/`api_hash` from https://my.telegram.org and a Telegram account; a private channel you can invite yourself to (create one, post a small video file named like `Big.Buck.Bunny.2008.1080p.WEB-DL.x264-TEST.mkv`).
+
+1. `make up` → `make run`; **Settings → Telegram account**: enter api_id/api_hash, then the phone, the code from your Telegram app and the 2FA password if any → "Logged in as ...".
+2. **Settings → Sources → Telegram channel**: paste the private channel's invite link (`https://t.me/+...`) → **Test** → **Save**. The source shows 1 item after the first poll.
+3. **Movies → Add** by hand: *Big Buck Bunny*, 2008 (or search it with TMDB), *Search now*.
+4. **Queue** shows the `telegram` client downloading; the file lands in `/data/media/movies/Big Buck Bunny (2008)/`.
+5. Post another file to the channel: within seconds (push update) it appears in the index (the source's item count grows).

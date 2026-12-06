@@ -27,6 +27,10 @@ Active searches use the best mode the indexer supports: `t=movie` with `imdbid`/
 
 Newznab sources produce NZB releases, which need a usenet download client (planned).
 
+## Telegram channels
+
+Public and private channels read with a Telegram user account. See [Telegram](telegram.md).
+
 ## RSS
 
 Any RSS feed whose items link to `.torrent` files, magnets or NZBs. RSS feeds cannot be searched;

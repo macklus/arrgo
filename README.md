@@ -30,6 +30,7 @@ Only features that work today are listed here.
 
 ### Sources
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
+- Telegram channels, public and private (invite links), read with a user account over MTProto: login from the web (code and two-step password), full history then push updates, split releases grouped, FloodWait honoured.
 - Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start.
 - Local index (`index.db`) with full-text search; active searches by IMDb/TMDB id when the indexer supports them.
 - Requests with a Chrome TLS fingerprint (tls-client); Cloudflare challenges solved through trawl (FlareSolverr API) with the clearance cookies reused per domain.
@@ -39,6 +40,7 @@ Only features that work today are listed here.
 - Live queue, wanted list, search all, cancel with optional blocklist.
 - Stalled and failed download detection; failures blocklist the release and grab the next candidate.
 - Direct HTTP downloads with resume.
+- Native Telegram downloads (multi-part, resumable).
 
 ### Post-processing
 - Verify → unpack (rar, multi-volume rar, 7z, zip, iso, tar with xtractr; zip-slip, bomb and executable protection; archive passwords) → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
@@ -71,8 +73,7 @@ Only features that work today are listed here.
 ## Roadmap
 
 - Library: TV, music and books.
-- Sources: Telegram channels over MTProto.
-- Downloads: SABnzbd/NZBGet, native Telegram.
+- Downloads: SABnzbd/NZBGet.
 - Sharing: signed index and metadata packs, metanode mode.
 - User requests with approval, calendar and iCal, import lists.
 

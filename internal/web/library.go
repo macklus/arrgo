@@ -22,6 +22,7 @@ import (
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/telegram"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -38,6 +39,7 @@ type Backend struct {
 	Scanner        Scanner
 	Health         HealthChecker
 	BackupDir      string
+	Telegram       func() telegram.API
 }
 
 // HealthChecker is what the web needs from the health checks.

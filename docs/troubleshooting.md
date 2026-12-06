@@ -40,4 +40,7 @@
 | "ffprobe not found" in the log | Real qualities are not verified; the official image includes ffmpeg. |
 | A RAR release fails with "unpack ..." | The archive is incomplete, encrypted (add the password in Settings → General) or corrupt; the release is blocklisted and the next one is tried. |
 | "is behind a challenge and the solver failed" | trawl is down or cannot solve that site; check `solver.url` and trawl's logs. |
+| Telegram login says the code is invalid | The code arrives in your Telegram apps, not by SMS; request a new one (codes expire quickly). |
+| A Telegram source shows FLOOD_WAIT | Telegram limits the account; arrgo waits the time it asks and continues. Avoid adding many channels at once. |
+| "channel ... not found among your chats" | Use the channel's @name or invite link instead of its numeric id. |
 | Logs are too quiet | Set `log_level: debug` (or `ARRGO_LOG_LEVEL=debug`). |

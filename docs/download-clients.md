@@ -6,7 +6,7 @@ The client is chosen from the release reference:
 | --- | --- | --- |
 | `magnet:` / `.torrent` link | qBittorrent | available |
 | NZB | SABnzbd or NZBGet | planned |
-| `tg://<channel>/<message>` | native Telegram | planned (iteration 5) |
+| `tg://<channel>/<message>` | native Telegram (built in, uses the logged-in account) | available |
 | `http(s)://` file | direct download with resume | available (built in, nothing to configure) |
 
 Torrent and NZB links found in Torznab/Newznab feeds are stored as `torrent+https://...` and

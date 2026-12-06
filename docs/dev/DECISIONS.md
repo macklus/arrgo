@@ -112,3 +112,13 @@ Decision: `unpack.WriteStoredRAR` writes RAR 4.x stored archives for tests; mult
 
 ## 2026-12-06 — Notifiers in their own table
 Decision: notifiers are components (`notifiers` table, migration app/0004) with the events they subscribe to; the dispatcher sends in the background and never blocks the workflow.
+
+## 2026-12-06 — One Telegram account per instance
+Decision: a single user account ("main", session `/config/telegram/main.session`) serves every Telegram source and the native downloader. api_id/api_hash come from config.yaml or, if absent, from the web settings.
+Rejected: several accounts per instance (more UI and per-source account selection for little gain now).
+
+## 2026-12-06 — Telegram behind an own interface
+Decision: `telegram.API` covers login, resolve, history, messages, download and push updates; `GotdAPI` implements it with gotd/td, `telegram.Fake` backs every test. Resolved channels (with their per-account access hash) are cached in app.db settings because resolving usernames is heavily rate limited.
+
+## 2026-12-06 — Split Telegram releases are one item
+Decision: parts of one release (`.7z.001`, `.partN.rar`, `.mkv.001`) posted in the same batch become one index item whose reference lists every message (`tg://<chan>/<m1>,<m2>`); the downloader fetches all parts into one folder and the pipeline unpacks them.

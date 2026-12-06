@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/macklus/arrgo/internal/probe"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/telegram"
 	"github.com/macklus/arrgo/internal/unpack"
 	"github.com/macklus/arrgo/internal/web"
 )
@@ -66,7 +68,10 @@ type App struct {
 	Scanner  *library.Scanner
 	Notify   *notify.Dispatcher
 	Health   *health.Checker
-	Web      *web.Server
+	// TG is the Telegram API (gotd); tests replace it with telegram.Fake before Start.
+	TG    telegram.API
+	Peers *telegram.Peers
+	Web   *web.Server
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -104,8 +109,26 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Fetch.Solver = &fetch.Solver{URL: cfg.Solver.URL}
 	}
 	a.Registry = &registry.Registry{App: a.Repo, Fetch: a.Fetch, Log: log}
+	a.TG = &telegram.GotdAPI{SessionPath: filepath.Join(cfg.ConfigDir, "telegram", "main.session"), Log: log,
+		Creds: func() (int, string) {
+			if cfg.Telegram.APIID != 0 && cfg.Telegram.APIHash != "" {
+				return cfg.Telegram.APIID, cfg.Telegram.APIHash
+			}
+			id, _ := strconv.Atoi(a.Repo.Setting(context.Background(), "telegram_api_id", ""))
+			return id, a.Repo.Setting(context.Background(), "telegram_api_hash", "")
+		}}
+	a.Peers = &telegram.Peers{API: a.TG, Store: a.Repo}
 	httpClient := &direct.Client{Dir: filepath.Join(cfg.DataDir, "downloads", "http"), Fetch: a.Fetch, Log: log}
-	a.Registry.Always = func() []core.Downloader { return []core.Downloader{httpClient} }
+	tgClient := &telegram.Downloader{Peers: a.Peers, Dir: filepath.Join(cfg.DataDir, "downloads", "telegram"), Log: log}
+	a.Registry.Always = func() []core.Downloader { return []core.Downloader{tgClient, httpClient} }
+	a.Registry.SourceBuilders = map[string]indexer.Factory{
+		"telegram": func(c store.Component) (core.Source, error) {
+			if c.Get("channel") == "" {
+				return nil, errors.New("channel is required")
+			}
+			return &telegram.Source{ID: c.ID, Label: c.Name, Ref: c.Get("channel"), Peers: a.Peers}, nil
+		},
+	}
 	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
 		if k := a.Repo.Setting(context.Background(), SettingTMDBKey, ""); k != "" {
 			return k
@@ -163,13 +186,24 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			}
 			return out
 		},
+		Telegram: func(ctx context.Context) (bool, string, error) {
+			comps, _ := a.Repo.Components(ctx, store.TableSources)
+			for _, c := range comps {
+				if c.Type == "telegram" && c.Enabled {
+					name, err := a.TG.Self(ctx)
+					return true, name, err
+				}
+			}
+			return false, "", nil
+		},
 		Announce: a.Notify.Announce, Events: a.Events, Log: log}
 	a.Web = web.New(web.Options{
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
 			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow, Scanner: a.Scanner,
-			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups")},
+			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
+			Telegram: func() telegram.API { return a.TG }},
 	})
 	a.Web.OnComponentsChanged = func(table string) {
 		if table == store.TableNotifiers {
@@ -198,6 +232,7 @@ func (a *App) Start(ctx context.Context) {
 	go a.dailyBackup(ctx)
 	go a.maintenance(ctx)
 	go a.Health.Loop(ctx, 15*time.Minute)
+	go telegram.RunUpdates(ctx, a.TG, a.wakeTelegramSource)
 	go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
 }
 
@@ -223,6 +258,23 @@ func (a *App) Run(ctx context.Context) error {
 	a.Batcher.Flush(shutdown)
 	a.Log.Info("arrgo stopped")
 	return nil
+}
+
+// wakeTelegramSource polls the source of a channel that received a push update.
+func (a *App) wakeTelegramSource(channelID int64) {
+	ctx := context.Background()
+	comps, err := a.Repo.Components(ctx, store.TableSources)
+	if err != nil {
+		return
+	}
+	for _, c := range comps {
+		if c.Type != "telegram" || !c.Enabled {
+			continue
+		}
+		if ch, err := a.Peers.Resolve(ctx, c.Get("channel")); err == nil && ch.ID == channelID {
+			a.Indexer.PollNow(c.ID)
+		}
+	}
 }
 
 // maintenance purges old index items and expired cache entries once a day.

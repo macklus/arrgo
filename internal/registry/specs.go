@@ -41,6 +41,10 @@ var Specs = []Spec{
 		{Key: "categories", Label: "Categories", Type: "text", Default: "2000,5000"},
 		kindField,
 	}},
+	{Table: store.TableSources, Type: "telegram", Label: "Telegram channel", Fields: []Field{
+		{Key: "channel", Label: "Channel", Type: "text", Required: true, Help: "@name, https://t.me/name, an invite link https://t.me/+... (private channels) or the numeric id of a channel you are in. Log in first in Settings → Telegram account."},
+		kindField,
+	}},
 	{Table: store.TableSources, Type: "rss", Label: "RSS feed", Fields: []Field{
 		{Key: "url", Label: "Feed URL", Type: "text", Required: true},
 		{Key: "usenet", Label: "Items are NZB files", Type: "bool"},

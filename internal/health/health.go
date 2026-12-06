@@ -55,6 +55,8 @@ type Checker struct {
 	Clients      func() []core.Downloader
 	MediaServers func() []core.MediaServer
 	MetadataOK   func(kind core.MediaKind) bool
+	// Telegram reports the account state when Telegram sources are enabled (nil = none).
+	Telegram     func(ctx context.Context) (needed bool, account string, err error)
 	FFprobe      bool
 	SolverURL    string
 	ConfigDir    string
@@ -175,6 +177,15 @@ func (c *Checker) Run(ctx context.Context) []Check {
 		for k := range kinds {
 			if !c.MetadataOK(k) {
 				add("Metadata for "+string(k), Warn, "No metadata provider: items can only be added by hand. For movies and TV set a TMDB key in Settings → General.")
+			}
+		}
+	}
+	if c.Telegram != nil {
+		if needed, account, err := c.Telegram(ctx); needed {
+			if err != nil {
+				add("Telegram account", Error, "Telegram channels are configured but the account is not usable: "+err.Error())
+			} else {
+				add("Telegram account", OK, "Logged in as "+account+".")
 			}
 		}
 	}

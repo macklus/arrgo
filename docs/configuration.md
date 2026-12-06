@@ -33,7 +33,7 @@ Booleans accept `true/false/1/0`.
 | `solver.url` | empty | FlareSolverr-compatible API used for Cloudflare challenges (trawl: `http://trawl:8191/v1`). |
 | `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → General** takes precedence. |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
-| `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials (planned, iteration 5). |
+| `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials from my.telegram.org. Can also be entered in **Settings → Telegram account**; the file wins. See [Telegram](telegram.md). |
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
 | `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |
 | `media_servers` | none | Media servers seeded on first start. See [media servers](media-servers.md). |
