@@ -144,3 +144,7 @@ Rejected: a full TMDB mirror (cost) and dump-based MusicBrainz/Open Library mirr
 
 ## 2026-12-06 — Metadata feeds over HTTP
 Decision: a metanode serves `index.json` and its signed packs publicly at `/packs/meta/` (read only, nothing else exposed); friends list feed URLs in Settings → Packs. Signatures, not transport, carry the trust.
+
+## 2026-12-06 — Retry after a lost race on failure
+Context: after a failure the immediate re-search may run while the failing pipeline still holds the job, and silently skip it.
+Decision: a failed job is saved as wanted with `wait_until = now`, so the next tick searches it if the immediate re-search could not.

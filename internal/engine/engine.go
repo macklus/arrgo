@@ -618,6 +618,9 @@ func (e *Engine) Fail(ctx context.Context, j *store.JobRow, reason string, block
 		j.Attempts++
 		j.ClientRef, j.Client, j.Path, j.Progress, j.Files, j.Imported = "", "", "", 0, nil, nil
 		j.Release = core.Release{}
+		// If the immediate re-search below loses the race for the job (it is still claimed
+		// by the failing step), the next tick searches it.
+		j.WaitUntil = e.now()
 		_ = e.App.SaveJob(ctx, j)
 		go func(id int64) {
 			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
