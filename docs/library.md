@@ -69,9 +69,23 @@ and grabbed once for the whole season; its files are imported per episode. Other
 only replace existing files the profile would upgrade. Multi-episode files (`S01E02E03`) count for
 every episode they contain.
 
+## Music and books
+
+- **Music → Add** searches MusicBrainz release groups (`Artist - Album` narrows the search, `mbid:<id>`
+  looks up by id). An album is one item with its artist; every audio file of a release is imported
+  into the album folder, keeping the track file names (`CD1`/`Disc 2` folders become a
+  `Disc N - ` prefix). Qualities: `MP3-192 < MP3-320 < FLAC < FLAC-24bit`. MusicBrainz is called at
+  most once per second, with an arrgo User-Agent.
+- **Books → Add** searches Open Library works (`Author - Title`, or `olid:<id>`). The best format of
+  a download is imported (`epub > azw3 > mobi > pdf`).
+- Without results (or offline) both can be added by hand with artist/author, title and year.
+- Releases match on title, year (±1) and artist/author.
+
 ## Naming
 
 | Kind | Folder | File |
 | --- | --- | --- |
 | Movie | `Title (Year) {tmdb-ID}` | `Title (Year) [Quality].ext` |
+| Music | `Artist/Album (Year)` | original track names, `Disc N - ` prefix for multi-disc |
+| Book | `Author/Title (Year)` | `Title.ext` |
 | TV | `Show (Year) {tvdb-ID}/Season 01` (`Specials` for season 0) | `Show - S01E02 - Episode Title [Quality].ext`, `Show - S01E02-E03 [Quality].ext`, daily `Show - 2024-01-15 - Title`, anime `Show - S01E05 - 005 - Title` |

@@ -23,6 +23,8 @@ Only features that work today are listed here.
 
 ### Library
 - Movies: add from TMDB search (or by hand without a TMDB key), monitored flag, quality profile, minimum availability.
+- Music: albums from MusicBrainz (artist, year, track count), tracks imported into `Artist/Album (Year)`, multi-disc aware.
+- Books: works from Open Library (author, year, ISBN, cover), best format imported into `Author/Title (Year)`.
 - TV: series with seasons and episodes from TMDB, monitoring options (all, future, missing, first or last season, none), per episode and per season monitoring, standard, daily and anime series, season packs imported per episode, multi-episode files, daily refresh of new episodes.
 - Library pages per kind with filters (missing, downloaded, unmonitored), item page with files, downloads and history.
 - Folder naming with the provider id: `Title (Year) {tmdb-ID}/Title (Year) [Quality].ext`.
@@ -78,7 +80,6 @@ Only features that work today are listed here.
 
 ## Roadmap
 
-- Library: music and books.
 - Downloads: SABnzbd/NZBGet.
 - Calendar and iCal, import lists.
 

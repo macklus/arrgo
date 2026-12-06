@@ -252,3 +252,22 @@ Open point for the user: the metanode maintains TMDB only; MusicBrainz, Open Lib
 2. Wait for "metadata pack published" in its log; `curl localhost:7879/packs/meta/index.json` lists a full pack.
 3. On the main instance remove the TMDB key (**Settings → General → Remove the stored key**, and no `ARRGO_TMDB_API_KEY`), then **Settings → Packs → Metadata pack feeds**: `http://localhost:7879/packs/meta/` → **Save and sync now** → "meta-tmdb.db: N movie".
 4. **Movies → Add**: search a popular film → results come from the local metadata; add it. No TMDB key is set, so nothing could have called TMDB.
+
+## Iteration 10 — Music and books
+
+- [x] MusicBrainz provider (release groups, 1 req/s, neutral User-Agent, cache) and Open Library provider (works, authors, covers)
+- [x] Music kind: matching by album/artist/year, `Artist/Album (Year)` with every track, multi-disc prefix, `ParsePath`
+- [x] Book kind: matching by title/author/year, best format, `Author/Title (Year)/Title.ext`, `ParsePath`
+- [x] Two-level item folders (`core.FolderDepther`) in engine, scanner and organize; scanner checks artist/author
+- [x] Engine: files replaced by an upgrade are recycled once per entity (albums have many files)
+- [x] Tests: providers, plugins, app test with an album and a book from lookup to import; `make it` green for iteration 9
+- [x] Docs and README
+
+Done when: an album and a book end to end.
+
+### How to test (iteration 10)
+
+1. Jackett with an indexer that has music and books; Torznab source with categories `2000,5000,3000,7000`.
+2. **Music → Add**: `Artist - Album` → **Add** with *Search now* → the album folder appears under `/data/media/music/<Artist>/<Album> (<Year>)/` with its tracks.
+3. **Books → Add**: `Author - Title` → **Add** → `/data/media/books/<Author>/<Title> (<Year>)/<Title>.epub`.
+4. Existing music/books libraries in that layout are picked up by **Library → Scan**.
