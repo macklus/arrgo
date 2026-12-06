@@ -81,6 +81,42 @@ var Specs = []Spec{
 	}},
 }
 
+func init() {
+	Specs = append(Specs,
+		Spec{Table: store.TableNotifiers, Type: "telegram", Label: "Telegram bot", Fields: []Field{
+			{Key: "token", Label: "Bot token", Type: "password", Required: true, Help: "From @BotFather."},
+			{Key: "chat_id", Label: "Chat id", Type: "text", Required: true, Help: "Your user id or a group/channel id (the bot must be a member)."},
+		}},
+		Spec{Table: store.TableNotifiers, Type: "discord", Label: "Discord", Fields: []Field{
+			{Key: "webhook", Label: "Webhook URL", Type: "password", Required: true},
+		}},
+		Spec{Table: store.TableNotifiers, Type: "ntfy", Label: "ntfy", Fields: []Field{
+			{Key: "server", Label: "Server", Type: "text", Default: "https://ntfy.sh"},
+			{Key: "topic", Label: "Topic", Type: "text", Required: true},
+			{Key: "token", Label: "Access token", Type: "password"},
+		}},
+		Spec{Table: store.TableNotifiers, Type: "gotify", Label: "Gotify", Fields: []Field{
+			{Key: "url", Label: "Server URL", Type: "text", Required: true},
+			{Key: "token", Label: "Application token", Type: "password", Required: true},
+		}},
+		Spec{Table: store.TableNotifiers, Type: "email", Label: "Email (SMTP)", Fields: []Field{
+			{Key: "host", Label: "SMTP host", Type: "text", Required: true},
+			{Key: "port", Label: "Port", Type: "number", Default: "587"},
+			{Key: "user", Label: "Username", Type: "text"},
+			{Key: "password", Label: "Password", Type: "password"},
+			{Key: "from", Label: "From", Type: "text", Required: true},
+			{Key: "to", Label: "To (comma separated)", Type: "text", Required: true},
+		}},
+		Spec{Table: store.TableNotifiers, Type: "webhook", Label: "Webhook (JSON POST)", Fields: []Field{
+			{Key: "url", Label: "URL", Type: "text", Required: true},
+			{Key: "header", Label: "Extra header (Name: value)", Type: "password"},
+		}},
+		Spec{Table: store.TableNotifiers, Type: "script", Label: "Script", Fields: []Field{
+			{Key: "path", Label: "Executable path", Type: "text", Required: true, Help: "Receives ARRGO_EVENT_TYPE, ARRGO_EVENT_TITLE and ARRGO_EVENT_MESSAGE."},
+		}},
+	)
+}
+
 // SpecsFor returns the specs of a table.
 func SpecsFor(table string) []Spec {
 	var out []Spec

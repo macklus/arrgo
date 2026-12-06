@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
 	"github.com/macklus/arrgo/internal/auth"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/engine"
+	"github.com/macklus/arrgo/internal/health"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/metadata"
@@ -34,6 +36,15 @@ type Backend struct {
 	TMDBConfigured func() bool
 	Backup         func(ctx context.Context) (string, error)
 	Scanner        Scanner
+	Health         HealthChecker
+	BackupDir      string
+}
+
+// HealthChecker is what the web needs from the health checks.
+type HealthChecker interface {
+	Run(ctx context.Context) []health.Check
+	Last() ([]health.Check, time.Time)
+	Problems() []health.Check
 }
 
 // kindPaths maps media kinds to their URL segment.

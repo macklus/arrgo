@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ func TestQBittorrent(t *testing.T) {
 	name := randName("it-qbit-") + ".mkv"
 	file := filepath.Join("/data/downloads/torrent", name)
 	makeVideo(t, file)
+	defer os.Remove(file)
 	tor := makeTorrent(t, file)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(tor) }))
 	defer srv.Close()
@@ -55,6 +57,7 @@ func TestJellyfinNotify(t *testing.T) {
 	token := jellyfinToken(t, base)
 	dir := "/data/media/movies/" + randName("It Movie ") + " (2001)"
 	makeVideo(t, filepath.Join(dir, filepath.Base(dir)+".mkv"))
+	defer os.RemoveAll(dir)
 	j := &mediaserver.Jellyfin{BaseURL: base, APIKey: token}
 	if err := j.Test(context.Background()); err != nil {
 		t.Fatal(err)

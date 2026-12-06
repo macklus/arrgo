@@ -31,6 +31,7 @@ func TestMovieFlow(t *testing.T) {
 	defer cancel()
 
 	title := randName("Itmovie")
+	tmdbID := fmt.Sprint(900000 + time.Now().UnixNano()%99999)
 	release := title + ".2019.1080p.WEB-DL.x264-ARRGO"
 	payload := filepath.Join("/data/downloads/torrent", release+".mkv")
 	makeVideo(t, payload)
@@ -38,10 +39,10 @@ func TestMovieFlow(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/3/search/movie", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"results":[{"id":900001,"title":%q,"release_date":"2019-05-01"}]}`, title)
+		fmt.Fprintf(w, `{"results":[{"id":%s,"title":%q,"release_date":"2019-05-01"}]}`, tmdbID, title)
 	})
-	mux.HandleFunc("/3/movie/900001", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"id":900001,"title":%q,"release_date":"2019-05-01","runtime":90,"status":"Released"}`, title)
+	mux.HandleFunc("/3/movie/"+tmdbID, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"id":%s,"title":%q,"release_date":"2019-05-01","runtime":90,"status":"Released"}`, tmdbID, title)
 	})
 	var base string
 	mux.HandleFunc("/torznab/api", func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +83,7 @@ func TestMovieFlow(t *testing.T) {
 	}
 	a.Start(ctx)
 
-	ent, err := a.Meta.Get(ctx, core.KindMovie, "900001")
+	ent, err := a.Meta.Get(ctx, core.KindMovie, tmdbID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,9 @@ func TestMovieFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	folder := fmt.Sprintf("%s (2019) {tmdb-900001}", title)
+	folder := fmt.Sprintf("%s (2019) {tmdb-%s}", title, tmdbID)
+	defer os.RemoveAll(filepath.Join("/data/media/movies", folder))
+	defer os.Remove(payload)
 	waitFor(t, 3*time.Minute, "the movie to be imported", func() bool { return a.Repo.HasFile(ctx, id) })
 	if _, err := os.Stat(filepath.Join("/data/media/movies", folder, title+" (2019) [WEBDL-1080p].mkv")); err != nil {
 		t.Fatal(err)

@@ -189,6 +189,14 @@ func (e *Engine) Add(ctx context.Context, ent core.Entity, search bool) (int64, 
 	if err != nil {
 		return 0, err
 	}
+	for prov, pid := range ent.IDs {
+		if pid == "" {
+			continue
+		}
+		if existing, err := e.App.EntityByProviderID(ctx, ent.Kind, prov, pid); err == nil {
+			return existing.ID, fmt.Errorf("%s is already in the library", existing.Title)
+		}
+	}
 	if ent.Path == "" {
 		ent.Path = h.Folder(ent)
 	}

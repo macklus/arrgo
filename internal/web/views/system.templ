@@ -1,0 +1,65 @@
+package views
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/macklus/arrgo/internal/health"
+)
+
+// BackupRow is one backup file.
+type BackupRow struct {
+	Name string
+	Size int64
+	At   time.Time
+}
+
+templ HealthPage(p Page, res []health.Check, at time.Time) {
+	@layout(p) {
+		@backToSettings()
+		if at.IsZero() {
+			<p>The checks have not run yet.</p>
+		} else {
+			<p>Last run: { when(at) }</p>
+		}
+		<form method="post" action="/settings/health">
+			@csrfField(p)
+			<p><button type="submit">Run the checks now</button></p>
+		</form>
+		<table>
+			<thead><tr><th>Check</th><th>Status</th><th>Details</th></tr></thead>
+			<tbody>
+				for _, r := range res {
+					<tr><td>{ r.Name }</td><td>{ r.Level }</td><td>{ r.Message }</td></tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+templ BackupsPage(p Page, dir string, rows []BackupRow) {
+	@layout(p) {
+		@backToSettings()
+		<p>Backups of app.db are written every day to <code>{ dir }</code>. See the documentation to restore one.</p>
+		<form method="post" action="/settings/backup">
+			@csrfField(p)
+			<p><button type="submit">Back up now</button></p>
+		</form>
+		<table>
+			<thead><tr><th>File</th><th>Size</th><th>Written</th></tr></thead>
+			<tbody>
+				for _, r := range rows {
+					<tr>
+						<td><a href={ templ.SafeURL("/settings/backups/" + r.Name) }>{ r.Name }</a></td>
+						<td>{ humanBytes(r.Size) }</td>
+						<td>{ when(r.At) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(rows) == 0 {
+			<p>No backups yet.</p>
+		}
+		<p><small>{ fmt.Sprint(len(rows)) } backups kept.</small></p>
+	}
+}

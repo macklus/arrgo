@@ -222,5 +222,5 @@ func (s *Server) backupNow(c *echo.Context) error {
 	if err != nil {
 		return s.redirect(c, "/settings", "Backup failed: "+err.Error())
 	}
-	return s.redirect(c, "/settings", "Backup written to "+dst+".")
+	return s.redirect(c, "/settings/backups", "Backup written to "+dst+".")
 }

@@ -29,5 +29,10 @@ func (s *Server) dashboard(c *echo.Context) error {
 	wanted, _ := s.App.Jobs(ctx, 0, core.StateWanted)
 	d.Wanted = len(wanted)
 	d.Queue = len(s.queueRows(ctx))
+	if s.B.Health != nil {
+		for _, h := range s.B.Health.Problems() {
+			d.Health = append(d.Health, h.Name+": "+h.Message)
+		}
+	}
 	return render(c, http.StatusOK, views.DashboardFragment(d))
 }

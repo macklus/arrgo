@@ -46,7 +46,7 @@ func makeVideo(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	if _, err := exec.LookPath("ffmpeg"); err == nil {
-		cmd := exec.Command("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=3:size=1280x720:rate=10",
+		cmd := exec.Command("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=3:size=1920x1080:rate=10",
 			"-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		if out, err := cmd.CombinedOutput(); err == nil {
 			return

@@ -94,6 +94,9 @@ func New(o Options) *Server {
 		{Href: "/settings/sources", Title: "Sources (indexers)"},
 		{Href: "/settings/clients", Title: "Download clients"},
 		{Href: "/settings/mediaservers", Title: "Media servers"},
+		{Href: "/settings/notifiers", Title: "Notifications"},
+		{Href: "/settings/health", Title: "Health"},
+		{Href: "/settings/backups", Title: "Backups"},
 		{Href: "/settings/users", Title: "Users"},
 	}
 	e := s.E
@@ -159,6 +162,7 @@ func New(o Options) *Server {
 	admin := ui.Group("/settings", s.requireUser(auth.RoleAdmin))
 	s.settingsRoutes(admin)
 	s.componentRoutes(admin)
+	s.systemRoutes(admin, apiAuth)
 
 	return s
 }

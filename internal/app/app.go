@@ -18,6 +18,7 @@ import (
 	"github.com/macklus/arrgo/internal/engine"
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/fetch"
+	"github.com/macklus/arrgo/internal/health"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
@@ -25,6 +26,7 @@ import (
 	"github.com/macklus/arrgo/internal/mediaserver"
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/metadata/tmdb"
+	"github.com/macklus/arrgo/internal/notify"
 	"github.com/macklus/arrgo/internal/probe"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
@@ -61,6 +63,8 @@ type App struct {
 	Engine   *engine.Engine
 	Batcher  *mediaserver.Batcher
 	Scanner  *library.Scanner
+	Notify   *notify.Dispatcher
+	Health   *health.Checker
 	Web      *web.Server
 }
 
@@ -113,6 +117,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
 		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir,
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
+	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log}
+	a.Engine.Announce = a.Notify
 	a.Engine.Unpack = &unpack.Xtractr{TmpDir: filepath.Join(cfg.DataDir, ".tmp", "unpack"),
 		Limits: unpack.Limits{MaxTotalBytes: 500 << 30, MaxRatio: 100},
 		Passwords: func() []string {
@@ -138,12 +144,35 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		go a.Engine.RSSSync(context.WithoutCancel(ctx), items)
 	}
 
+	a.Health = &health.Checker{App: a.Repo, ConfigDir: cfg.ConfigDir, SolverURL: cfg.Solver.URL, FFprobe: a.Engine.Probe != nil,
+		Clients:      func() []core.Downloader { return a.Registry.Router().Clients },
+		MediaServers: a.Registry.MediaServers,
+		MetadataOK: func(k core.MediaKind) bool {
+			if k == core.KindMovie || k == core.KindTV {
+				return a.TMDB.Configured()
+			}
+			return a.Meta.Available(k)
+		},
+		Sources: func() []health.SourceStatus {
+			var out []health.SourceStatus
+			for _, st := range a.Indexer.Statuses() {
+				out = append(out, health.SourceStatus{Name: st.Name, Failures: st.Failures, LastError: st.LastError})
+			}
+			return out
+		},
+		Announce: a.Notify.Announce, Events: a.Events, Log: log}
 	a.Web = web.New(web.Options{
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
-			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow, Scanner: a.Scanner},
+			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow, Scanner: a.Scanner,
+			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups")},
 	})
+	a.Web.OnComponentsChanged = func(table string) {
+		if table == store.TableNotifiers {
+			a.Notify.Invalidate()
+		}
+	}
 	return a, nil
 }
 
@@ -165,6 +194,7 @@ func (a *App) Start(ctx context.Context) {
 	go a.Scanner.Run(ctx, time.Duration(a.Cfg.Scan.IntervalMin)*time.Minute, a.Cfg.Scan.Watch)
 	go a.dailyBackup(ctx)
 	go a.maintenance(ctx)
+	go a.Health.Loop(ctx, 15*time.Minute)
 	go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/macklus/arrgo/internal/download/qbit"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/mediaserver"
+	"github.com/macklus/arrgo/internal/notify"
 	"github.com/macklus/arrgo/internal/source/rss"
 	"github.com/macklus/arrgo/internal/source/torznab"
 	"github.com/macklus/arrgo/internal/store"
@@ -215,6 +216,8 @@ func (r *Registry) Test(ctx context.Context, table string, c store.Component) er
 		obj, err = r.Client(c)
 	case store.TableMediaServers:
 		obj, err = MediaServer(c)
+	case store.TableNotifiers:
+		return notify.Test(ctx, c)
 	case store.TableSources:
 		f, ok := r.SourceFactories()[c.Type]
 		if !ok {
