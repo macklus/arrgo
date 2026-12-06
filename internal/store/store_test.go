@@ -1,0 +1,106 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+)
+
+// openTest opens a migrated database of the given set in a temporary folder.
+func openTest(t *testing.T, set string) *DB {
+	t.Helper()
+	db, err := OpenMigrated(context.Background(), filepath.Join(t.TempDir(), set+".db"), set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func TestMigrateAllSets(t *testing.T) {
+	ctx := context.Background()
+	for _, set := range []string{"app", "index", "cache"} {
+		t.Run(set, func(t *testing.T) {
+			db := openTest(t, set)
+			files, err := MigrationFiles(set)
+			if err != nil || len(files) == 0 {
+				t.Fatalf("no migrations for %s: %v", set, err)
+			}
+			var n int
+			if err := db.R.QueryRowContext(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != len(files) {
+				t.Fatalf("applied %d of %d migrations", n, len(files))
+			}
+			// Migrating again is a no-op.
+			if err := Migrate(ctx, db.W, set); err != nil {
+				t.Fatal(err)
+			}
+			var mode string
+			db.R.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode)
+			if mode != "wal" {
+				t.Fatalf("journal_mode = %s", mode)
+			}
+		})
+	}
+}
+
+func TestReadPoolIsReadOnly(t *testing.T) {
+	db := openTest(t, "cache")
+	if _, err := db.R.Exec(`INSERT INTO http_cache(key, body, expires_at) VALUES ('k', x'00', 0)`); err == nil {
+		t.Fatal("the read pool must not write")
+	}
+}
+
+func TestIndexFTS(t *testing.T) {
+	db := openTest(t, "index")
+	ctx := context.Background()
+	if _, err := db.W.ExecContext(ctx, `INSERT INTO items(source_id, guid, title, title_norm, source_ref) VALUES (1, 'g', 'Dune.2021', 'dune 2021', 'magnet:?')`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	db.R.QueryRowContext(ctx, `SELECT count(*) FROM items_fts WHERE items_fts MATCH 'dune'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("fts matches = %d", n)
+	}
+}
+
+func TestBackup(t *testing.T) {
+	db := openTest(t, "app")
+	dst := filepath.Join(t.TempDir(), "b", "app.db")
+	if err := Backup(context.Background(), db.W, dst); err != nil {
+		t.Fatal(err)
+	}
+	b, err := OpenMigrated(context.Background(), dst, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Close()
+}
+
+func TestUsersAndTokens(t *testing.T) {
+	a := App{openTest(t, "app")}
+	ctx := context.Background()
+	id, err := a.CreateFirstAdmin(ctx, "Admin", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.CreateFirstAdmin(ctx, "other", "h"); err == nil {
+		t.Fatal("second first-admin must fail")
+	}
+	u, err := a.UserByName(ctx, "admin")
+	if err != nil || u.ID != id || u.Role != "admin" {
+		t.Fatalf("case-insensitive lookup failed: %+v %v", u, err)
+	}
+	if _, err := a.CreateToken(ctx, id, "cli", "hash1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.UserByTokenHash(ctx, "hash1"); err != nil || got.ID != id {
+		t.Fatalf("token lookup: %+v %v", got, err)
+	}
+	a.UpdateUser(ctx, id, "admin", true)
+	if _, err := a.UserByTokenHash(ctx, "hash1"); err == nil {
+		t.Fatal("disabled user's token must not resolve")
+	}
+}

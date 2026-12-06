@@ -1,0 +1,43 @@
+# Volumes and paths
+
+arrgo uses two volumes.
+
+## `/config` — state
+
+```
+/config
+├── config.yaml
+├── db/{app,index,cache}.db      SQLite databases (WAL)
+├── meta/meta-<provider>.db      metadata imported from packs (planned)
+├── telegram/<account>.session   Telegram sessions (planned)
+├── keys/                        signing keys for packs (planned)
+├── packs/{incoming,outgoing}    index and metadata packs (planned)
+├── backups/                     daily app.db copies
+└── logs/
+```
+
+| Database | Contents | Backup |
+| --- | --- | --- |
+| `app.db` | users, sessions, settings, library, profiles, jobs, history, blocklist, requests | critical |
+| `index.db` | items from every source + full-text index | regenerable |
+| `cache.db` | API responses, fetch sessions | disposable |
+
+## `/data` — downloads and media
+
+```
+/data
+├── downloads/{torrent,usenet,telegram,http}
+├── media/{movies,tv,music,books}
+├── .tmp/unpack
+└── .recycle
+```
+
+`/data` must be **one mount**: downloads and media on the same filesystem let arrgo import with
+hardlinks (instant, no extra space). Across filesystems it falls back to copying.
+
+## Path mappings
+
+Download clients and media servers should see the same `/data` path as arrgo. When they do not
+(for example Jellyfin mounts the media at `/media`), configure a path mapping on that service:
+`from: /data/media` → `to: /media`. Details per service in [download clients](download-clients.md)
+and [media servers](media-servers.md).

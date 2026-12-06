@@ -1,11 +1,10 @@
-// Package download elige el Downloader según el esquema del SourceRef.
-// Clientes previstos: qbit (iteración 2), telegram nativo (iteración 5), sab/nzbget, http directo.
+// Package download picks the Downloader from the SourceRef scheme.
 package download
 
 import (
 	"fmt"
 
-	"github.com/jpandres/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/core"
 )
 
 type Router struct{ Clients []core.Downloader }
@@ -16,5 +15,5 @@ func (r *Router) For(ref core.SourceRef) (core.Downloader, error) {
 			return c, nil
 		}
 	}
-	return nil, fmt.Errorf("ningún cliente acepta %q", ref)
+	return nil, fmt.Errorf("no download client accepts %q", ref)
 }

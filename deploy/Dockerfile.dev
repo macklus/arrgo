@@ -1,5 +1,5 @@
 # Dev container: Go + tools. The source is mounted at /src.
-FROM golang:1.24-bookworm
+FROM golang:1.26-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg sqlite3 make git curl jq zstd ca-certificates \
  && rm -rf /var/lib/apt/lists/*

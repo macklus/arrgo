@@ -1,28 +1,28 @@
-// Package pipeline ejecuta el post-proceso como lista de pasos y mueve la máquina de estados.
+// Package pipeline runs post-processing as a list of steps and drives the state machine.
 package pipeline
 
 import (
 	"context"
 	"fmt"
 
-	"github.com/jpandres/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/core"
 )
 
-// StepState asocia cada paso con el estado al que entra el job.
+// StepState binds each step to the state the job enters.
 type StepState struct {
 	State core.JobState
 	Step  core.Step
 }
 
-// Pipeline es la lista configurable: verify → unpack → import (probe, extras, notify, cleanup dentro de import).
+// Pipeline is the configurable list: verify → unpack → import (probe, extras, notify and cleanup run inside import).
 type Pipeline struct {
 	Steps []StepState
-	// Save persiste el job tras cada cambio de estado (app.db). Idempotencia: al reiniciar,
-	// el job retoma desde el último estado guardado.
+	// Save persists the job after every state change (app.db). Idempotency: after a restart
+	// the job resumes from the last saved state.
 	Save func(ctx context.Context, j *core.Job) error
 }
 
-// Run procesa un job que acaba de terminar de descargarse.
+// Run processes a job whose download has just finished.
 func (p *Pipeline) Run(ctx context.Context, j *core.Job) error {
 	for _, s := range p.Steps {
 		if err := j.Move(s.State); err != nil {

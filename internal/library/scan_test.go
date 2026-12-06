@@ -20,15 +20,15 @@ func TestWalkAndCompare(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(disk) != 1 {
-		t.Fatalf("esperaba 1 fichero de medios, hay %d", len(disk))
+		t.Fatalf("expected 1 media file, got %d", len(disk))
 	}
 	stored := []FileStat{{RelPath: "Gone.mkv", Size: 1}}
 	d := Compare(disk, stored)
 	if len(d.Added) != 1 || len(d.Removed) != 1 || d.Unchanged != 0 {
-		t.Fatalf("diff inesperado: %+v", d)
+		t.Fatalf("unexpected diff: %+v", d)
 	}
 	d = Compare(disk, disk)
 	if d.Unchanged != 1 {
-		t.Fatalf("debería estar igual: %+v", d)
+		t.Fatalf("should be unchanged: %+v", d)
 	}
 }

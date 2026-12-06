@@ -21,12 +21,21 @@ func TestJobFailAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := j.Move(StateImported); err == nil {
-		t.Fatal("wanted → imported debería fallar")
+		t.Fatal("wanted → imported should fail")
 	}
 }
 
 func TestImportedIsFinal(t *testing.T) {
 	if CanTransition(StateImported, StateFailed) {
-		t.Fatal("imported es final")
+		t.Fatal("imported is final")
+	}
+	if !StateImported.Final() || StateDownloading.Final() {
+		t.Fatal("Final() is wrong")
+	}
+}
+
+func TestKindValid(t *testing.T) {
+	if !KindMovie.Valid() || MediaKind("game").Valid() {
+		t.Fatal("Valid() is wrong")
 	}
 }

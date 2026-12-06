@@ -2,8 +2,9 @@ package views
 
 import "embed"
 
-// Static sirve CSS y JS embebidos en el binario.
-// Descargar htmx.min.js a static/ (versión fijada) en `make assets`.
+// Static serves the JS embedded in the binary. htmx.min.js (pinned version) is
+// downloaded into static/ by `make assets`; "all:" keeps .gitkeep so the build
+// works before that.
 //
-//go:embed static
+//go:embed all:static
 var Static embed.FS

@@ -1,5 +1,5 @@
-// Package pack define los packs firmados para compartir índices y metadata.
-// Formato: <nombre>.tar.zst con manifest.json + items.ndjson. Firma ed25519 sobre el manifest.
+// Package pack defines the signed packs used to share indexes and metadata.
+// Format: <name>.tar.zst with manifest.json + items.ndjson. ed25519 signature over the manifest.
 package pack
 
 import (
@@ -14,39 +14,39 @@ import (
 
 const FormatVersion = 1
 
-// Kind del pack.
+// Pack kinds.
 const (
-	KindIndex    = "index"    // items de una fuente (Telegram, etc.)
-	KindMetadata = "metadata" // datos de un proveedor (tmdb, musicbrainz...)
+	KindIndex    = "index"    // items from a source (Telegram, etc.)
+	KindMetadata = "metadata" // data from a provider (tmdb, musicbrainz...)
 )
 
-// Manifest describe el contenido. ItemsSHA256 ata la firma a items.ndjson.
+// Manifest describes the contents. ItemsSHA256 binds the signature to items.ndjson.
 type Manifest struct {
 	Format      int       `json:"format"`
 	Kind        string    `json:"kind"`
-	Source      string    `json:"source"`         // p. ej. "tg:-1001234567890" o "tmdb"
-	From        string    `json:"from,omitempty"` // msg_id o fecha inicial
+	Source      string    `json:"source"`         // e.g. "tg:-1001234567890" or "tmdb"
+	From        string    `json:"from,omitempty"` // first msg_id or date
 	To          string    `json:"to,omitempty"`
 	Full        bool      `json:"full"`
 	Count       int       `json:"count"`
 	ItemsSHA256 string    `json:"items_sha256"`
 	CreatedAt   time.Time `json:"created_at"`
 	PubKey      string    `json:"pubkey"`              // base64
-	Signature   string    `json:"signature,omitempty"` // base64, sobre el manifest sin este campo
+	Signature   string    `json:"signature,omitempty"` // base64, over the manifest without this field
 }
 
-// IndexItem es una línea de items.ndjson en un pack de índice.
-// El título va en bruto: el importador lo parsea con su propio parser.
+// IndexItem is one line of items.ndjson in an index pack.
+// The title is raw: the importer parses it with its own parser.
 type IndexItem struct {
 	GUID        string            `json:"guid"`
 	Title       string            `json:"title"`
 	Size        int64             `json:"size"`
 	PublishedAt time.Time         `json:"published_at"`
-	Ref         string            `json:"ref"`             // tg://<channel_id>/<msg_id>, sin access_hash
-	Hints       map[string]string `json:"hints,omitempty"` // tmdb_id, SxxEyy... a verificar
+	Ref         string            `json:"ref"`             // tg://<channel_id>/<msg_id>, without access_hash
+	Hints       map[string]string `json:"hints,omitempty"` // tmdb_id, SxxEyy... to be verified
 }
 
-// HashItems calcula el sha256 del fichero items.ndjson.
+// HashItems computes the sha256 of items.ndjson.
 func HashItems(ndjson []byte) string {
 	h := sha256.Sum256(ndjson)
 	return hex.EncodeToString(h[:])
@@ -57,7 +57,7 @@ func (m Manifest) payload() ([]byte, error) {
 	return json.Marshal(m)
 }
 
-// Sign rellena PubKey y Signature.
+// Sign fills PubKey and Signature.
 func (m *Manifest) Sign(priv ed25519.PrivateKey) error {
 	m.PubKey = base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
 	p, err := m.payload()
@@ -68,28 +68,28 @@ func (m *Manifest) Sign(priv ed25519.PrivateKey) error {
 	return nil
 }
 
-// Verify comprueba la firma y que items.ndjson coincide con el manifest.
+// Verify checks the signature and that items.ndjson matches the manifest.
 func (m Manifest) Verify(ndjson []byte) error {
 	if m.Format != FormatVersion {
-		return errors.New("versión de formato no soportada")
+		return errors.New("unsupported format version")
 	}
 	pub, err := base64.StdEncoding.DecodeString(m.PubKey)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return errors.New("clave pública no válida")
+		return errors.New("invalid public key")
 	}
 	sig, err := base64.StdEncoding.DecodeString(m.Signature)
 	if err != nil {
-		return errors.New("firma no válida")
+		return errors.New("invalid signature encoding")
 	}
 	p, err := m.payload()
 	if err != nil {
 		return err
 	}
 	if !ed25519.Verify(ed25519.PublicKey(pub), p, sig) {
-		return errors.New("firma incorrecta")
+		return errors.New("bad signature")
 	}
 	if HashItems(ndjson) != m.ItemsSHA256 {
-		return errors.New("items.ndjson no coincide con el manifest")
+		return errors.New("items.ndjson does not match the manifest")
 	}
 	return nil
 }

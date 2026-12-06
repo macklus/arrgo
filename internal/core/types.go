@@ -1,4 +1,4 @@
-// Package core define los tipos y contratos comunes a todos los tipos de medio.
+// Package core defines the types and contracts shared by every media kind.
 package core
 
 import (
@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// MediaKind identifica el plugin de tipo de medio.
+// MediaKind identifies the media kind plugin.
 type MediaKind string
 
 const (
@@ -16,57 +16,79 @@ const (
 	KindBook  MediaKind = "book"
 )
 
-// SourceRef apunta a algo descargable. El esquema decide el Downloader:
+// Kinds lists every known media kind in display order.
+var Kinds = []MediaKind{KindMovie, KindTV, KindMusic, KindBook}
+
+// Valid reports whether k is a known media kind.
+func (k MediaKind) Valid() bool {
+	for _, v := range Kinds {
+		if v == k {
+			return true
+		}
+	}
+	return false
+}
+
+// SourceRef points to something downloadable. Its scheme selects the Downloader:
 // magnet:/torrent, nzb, tg://<channel_id>/<msg_id>, http(s).
 type SourceRef string
 
-// Item es la unidad normalizada que guardan los pollers en index.db.
+// Item is the normalised unit that pollers store in index.db.
 type Item struct {
+	ID          int64 // row id in index.db (0 when not stored yet)
 	SourceID    int64
 	GUID        string
 	Title       string
 	Size        int64
 	PublishedAt time.Time
 	Ref         SourceRef
+	InfoURL     string
+	Seeders     int
 	Parsed      Parsed
 }
 
-// Parsed es el resultado del parser sobre el título.
+// Parsed is the result of parsing a release title.
 type Parsed struct {
-	Kind    MediaKind
-	Title   string
-	Year    int
-	Season  int
-	Episode int
-	Quality string
-	Codec   string
-	Lang    string
-	Group   string
-	Proper  bool
+	Kind       MediaKind
+	Title      string
+	Year       int
+	Season     int
+	Episode    int
+	Episodes   []int // multi-episode releases (S01E01E02); Episode is the first one
+	FullSeason bool
+	AirDate    string // daily series, YYYY-MM-DD
+	Absolute   int    // anime absolute episode number
+	Artist     string // music
+	Author     string // books
+	Quality    string
+	Codec      string
+	Lang       string
+	Group      string
+	Proper     bool
 }
 
-// Release es un Item candidato para una entidad concreta.
+// Release is a candidate Item for a concrete entity.
 type Release struct {
 	Item
 	EntityID int64
 	Score    int
 }
 
-// Rejection explica por qué el decisor descartó una release.
+// Rejection explains why the decider discarded a release.
 type Rejection struct {
 	Release Release
 	Reason  string
 }
 
-// Wanted es una entidad monitorizada sin fichero o por debajo del cutoff.
+// Wanted is a monitored entity without a file or below the cutoff.
 type Wanted struct {
 	EntityID       int64
 	Kind           MediaKind
 	ProfileID      int64
-	CurrentQuality string // vacío si no hay fichero
+	CurrentQuality string // empty when there is no file
 }
 
-// JobState es el estado de un job de descarga (máquina de estados persistente).
+// JobState is the state of a download job (persistent state machine).
 type JobState string
 
 const (
@@ -94,8 +116,11 @@ var transitions = map[JobState][]JobState{
 	StateFailed:      {StateWanted},
 }
 
-// CanTransition dice si se puede pasar de un estado a otro.
-// Cualquier estado no final puede ir a failed.
+// Final reports whether no further transitions are expected from s.
+func (s JobState) Final() bool { return s == StateImported || s == StateFailed }
+
+// CanTransition reports whether a job may move from one state to another.
+// Any non-final state may move to failed.
 func CanTransition(from, to JobState) bool {
 	if to == StateFailed {
 		return from != StateImported && from != StateFailed
@@ -108,22 +133,28 @@ func CanTransition(from, to JobState) bool {
 	return false
 }
 
-// Job es una descarga en curso para una entidad.
+// Job is a download in progress for an entity.
 type Job struct {
 	ID        int64
 	EntityID  int64
+	Kind      MediaKind
 	Release   Release
 	State     JobState
-	ClientRef string // id en el cliente de descarga
-	Path      string // ruta local al terminar la descarga
+	Client    string // download client name
+	ClientRef string // id inside the download client
+	Path      string // local path once the download has finished
+	Progress  float64
 	Error     string
+	Files     []string // media files produced by the unpack step
+	Imported  []string // destination paths written by the import step
 	UpdatedAt time.Time
+	CreatedAt time.Time
 }
 
-// Move cambia el estado validando la transición.
+// Move changes the state after validating the transition.
 func (j *Job) Move(to JobState) error {
 	if !CanTransition(j.State, to) {
-		return fmt.Errorf("transición no válida: %s → %s", j.State, to)
+		return fmt.Errorf("invalid transition: %s → %s", j.State, to)
 	}
 	j.State = to
 	j.UpdatedAt = time.Now()

@@ -13,7 +13,7 @@ func TestJellyfinNotify(t *testing.T) {
 	var got map[string][]map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/Library/Media/Updated" || r.Header.Get("X-MediaBrowser-Token") != "k" {
-			t.Errorf("petición inesperada %s", r.URL.Path)
+			t.Errorf("unexpected request %s", r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &got)
@@ -25,7 +25,7 @@ func TestJellyfinNotify(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got["Updates"][0]["Path"] != "/media/movies/Dune (2021)" {
-		t.Fatalf("path mal mapeado: %v", got)
+		t.Fatalf("path badly mapped: %v", got)
 	}
 }
 
@@ -38,7 +38,7 @@ func TestPlexNotify(t *testing.T) {
 		case "/library/sections/2/refresh":
 			refreshed = r.URL.Query().Get("path")
 		default:
-			t.Errorf("ruta inesperada %s", r.URL.Path)
+			t.Errorf("unexpected path %s", r.URL.Path)
 		}
 	}))
 	defer srv.Close()

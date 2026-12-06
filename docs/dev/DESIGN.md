@@ -1,154 +1,154 @@
-# arrgo — diseño
+# arrgo — design
 
-Fuente de verdad del proyecto. Si algo del código contradice este documento, manda este documento; si este documento está mal, se corrige aquí y se anota en `docs/dev/DECISIONS.md`.
+Source of truth for the project. If the code contradicts this document, this document wins; if this document is wrong, it is fixed here and the change is recorded in `docs/dev/DECISIONS.md`.
 
-## 1. Objetivo y alcance
+## 1. Goal and scope
 
-Aplicación web en Go, un solo binario, que sustituye a Sonarr, Radarr, Lidarr, Readarr, Prowlarr y Unpackerr, con Telegram (canales públicos y privados) como fuente nativa.
+A Go web application, a single binary, that replaces Sonarr, Radarr, Lidarr, Readarr, Prowlarr and Unpackerr, with Telegram (public and private channels) as a native source.
 
-- Tipos de medio: películas, series, música, libros. Cada uno es un plugin del core (`MediaKind`).
-- Multiusuario (grupo de amigos en una instancia): roles `admin`, `user`, `viewer`.
-- Persistencia: solo SQLite. Ningún servicio de base de datos aparte.
-- Imágenes: solo referencias (URL o path del proveedor). Nunca se guardan bytes de imágenes.
-- Fuera del binario solo va **trawl** (sidecar) para Cloudflare y captchas.
-- Referencia de código para leer: Replacearr (Go, MIT), Sonarr/Radarr (lógica de parser y decisión; GPL: leer, no copiar código).
+- Media kinds: movies, TV, music, books. Each one is a plugin of the core (`MediaKind`).
+- Multi-user (a group of friends on one instance): roles `admin`, `user`, `viewer`.
+- Persistence: SQLite only. No separate database service.
+- Images: references only (provider URL or path). Image bytes are never stored.
+- Only **trawl** (sidecar) lives outside the binary, for Cloudflare and captchas.
+- Code to read for reference: Replacearr (Go, MIT), Sonarr/Radarr (parser and decision logic; GPL: read, do not copy code).
 
 ## 2. Stack
 
-| Pieza | Elección |
+| Piece | Choice |
 | --- | --- |
-| Lenguaje | Go 1.24+, `CGO_ENABLED=0` |
+| Language | Go 1.24+, `CGO_ENABLED=0` |
 | Web | Echo v5 (`github.com/labstack/echo/v5`), handlers `func(c *echo.Context) error` |
-| Sesiones | `github.com/alexedwards/scs/v2`, store propio sobre `app.db` (`internal/web/sessionstore.go`) |
-| Vistas | templ (`github.com/a-h/templ`) + HTMX; SSE para datos en vivo. **Sin CSS ni diseño** por ahora |
-| SQLite | `modernc.org/sqlite` (sin cgo), WAL, un escritor por DB |
-| Config | YAML (`gopkg.in/yaml.v3`) en `/config/config.yaml` |
-| Contraseñas | argon2id (`golang.org/x/crypto/argon2`) |
-| Telegram | `github.com/gotd/td` (MTProto, cuenta de usuario) |
-| Descompresión | `golift.io/xtractr` (rar, 7z, zip, iso; Go puro) |
-| HTTP con huella de navegador | `github.com/bogdanfinn/tls-client` |
-| Reto Cloudflare | trawl `ghcr.io/germondai/trawl`, API compatible FlareSolverr en `http://trawl:8191/v1` |
-| Probe de vídeo | `ffprobe` (paquete ffmpeg en la imagen) |
+| Sessions | `github.com/alexedwards/scs/v2`, own store on `app.db` (`internal/web/sessionstore.go`) |
+| Views | templ (`github.com/a-h/templ`) + HTMX; SSE for live data. **No CSS or design** for now |
+| SQLite | `modernc.org/sqlite` (no cgo), WAL, one writer per DB |
+| Config | YAML (`gopkg.in/yaml.v3`) in `/config/config.yaml` |
+| Passwords | argon2id (`golang.org/x/crypto/argon2`) |
+| Telegram | `github.com/gotd/td` (MTProto, user account) |
+| Unpacking | `golift.io/xtractr` (rar, 7z, zip, iso; pure Go) |
+| HTTP with browser fingerprint | `github.com/bogdanfinn/tls-client` |
+| Cloudflare challenge | trawl `ghcr.io/germondai/trawl`, FlareSolverr-compatible API at `http://trawl:8191/v1` |
+| Video probe | `ffprobe` (ffmpeg package in the image) |
 | Logs | `log/slog` |
 
-## 3. Arquitectura
+## 3. Architecture
 
-Flujo: **Fuentes → Pollers y parser → index.db → Decisor → Router de descargas → Clientes → Post-proceso → /data/media → Media servers.**
+Flow: **Sources → Pollers and parser → index.db → Decider → Download router → Clients → Post-processing → /data/media → Media servers.**
 
-Interfaces del core (`internal/core/interfaces.go`): `Source`, `IndexRepo`, `Parser`, `Decider`, `Downloader`, `Step`, `MetadataProvider`, `MediaServer`, `Notifier`, `Fetcher`. El core no conoce tipos de medio concretos.
+Core interfaces (`internal/core/interfaces.go`): `Source`, `IndexRepo`, `Parser`, `Decider`, `Downloader`, `Step`, `MetadataProvider`, `MediaServer`, `Notifier`, `Fetcher`. The core does not know concrete media kinds.
 
-## 4. Workflow de una descarga
+## 4. Download workflow
 
-Disparadores:
-- Pasivo: pollers por fuente cada X minutos; updates push de Telegram.
-- Activo: al añadir un item, por backlog, por upgrade bajo el cutoff.
-- Manual: búsqueda interactiva desde la web.
+Triggers:
+- Passive: per-source pollers every X minutes; Telegram push updates.
+- Active: when an item is added, for the backlog, for upgrades below the cutoff.
+- Manual: interactive search from the web.
 
-Fases:
-1. **Encontrar**: candidatos del índice local (búsqueda activa Torznab `t=search` solo para backlog) → parser → match con la biblioteca → decisor (rechazos + perfil) → mejor release.
-2. **Descargar**: router por esquema de `SourceRef`: `magnet:`/torrent → qBittorrent; nzb → SABnzbd/NZBGet; `tg://<channel_id>/<msg_id>` → Telegram nativo; `http(s)` → descarga directa con reanudación. Seguimiento, detección de estancadas y fallos.
-3. **Procesar** (lista configurable de `Step`, igual para todas las fuentes): verify → unpack → re-match de los ficheros reales → ffprobe → import (hardlink si mismo FS, si no copia; rename con plantilla) → extras → notify (media servers + notificaciones) → cleanup (borrar extraídos; torrent: sembrar hasta ratio/tiempo).
+Phases:
+1. **Find**: candidates from the local index (active Torznab `t=search` only for the backlog) → parser → match against the library → decider (rejections + profile) → best release.
+2. **Download**: router by `SourceRef` scheme: `magnet:`/torrent → qBittorrent; nzb → SABnzbd/NZBGet; `tg://<channel_id>/<msg_id>` → native Telegram; `http(s)` → direct download with resume. Tracking, stalled-download detection and failures.
+3. **Process** (configurable list of `Step`s, the same for every source): verify → unpack → re-match of the real files → ffprobe → import (hardlink on the same FS, copy otherwise; rename with a template) → extras → notify (media servers + notifications) → cleanup (delete extracted files; torrent: seed until ratio/time).
 
-Fallo en cualquier fase → blocklist de la release → vuelta a la fase 1 con el siguiente candidato.
+A failure in any phase → the release is blocklisted → back to phase 1 with the next candidate.
 
-Estados (persistidos en `jobs`, idempotentes, se retoman tras reinicio):
+States (persisted in `jobs`, idempotent, resumed after a restart):
 ```
 wanted → searching → grabbed → downloading → downloaded → verifying → unpacking → importing → imported
-cualquier estado no final → failed → wanted
+any non-final state → failed → wanted
 ```
 
-## 5. Fuentes e indexado
+## 5. Sources and indexing
 
-- Todo se normaliza a `core.Item` y se guarda en `index.db`. Las búsquedas van contra el índice local.
-- Poller por fuente: intervalo propio, cursor (último guid/fecha/msg_id) en `source_cursors`, dedupe por `(source_id, guid)`, parseo al indexar (`parsed_ver` para re-parsear), backoff exponencial, respetar `Retry-After` y FloodWait. Al arrancar: búsqueda de recuperación.
-- Tras indexar: evento "items nuevos" → el decisor mira los `wanted`.
-- Retención configurable de items que no encajan con nada.
-- Torznab/Newznab ya son RSS 2.0 con extensiones.
-- **Telegram**: cuenta de usuario por MTProto (los canales privados solo funcionan así). Historial completo la primera vez, después updates push y poll de respaldo. El `access_hash` es por cuenta: nunca se comparte. Ficheros >2 GB llegan partidos (`.7z.001`, `.partN.rar`).
-- **HTTP**: nivel 1 tls-client con perfil Chrome; si `fetch.Challenged()` detecta reto → trawl. Cookies + UA por dominio en `cache.db` (`fetch_sessions`), reutilizadas con la misma IP y UA.
+- Everything is normalised to `core.Item` and stored in `index.db`. Searches run against the local index.
+- Poller per source: own interval, cursor (last guid/date/msg_id) in `source_cursors`, dedupe by `(source_id, guid)`, parse on indexing (`parsed_ver` to re-parse), exponential backoff, honour `Retry-After` and FloodWait. On start-up: catch-up search.
+- After indexing: "new items" event → the decider looks at the `wanted` entities.
+- Configurable retention for items that match nothing.
+- Torznab/Newznab are already RSS 2.0 with extensions.
+- **Telegram**: user account over MTProto (private channels only work this way). Full history the first time, then push updates and a fallback poll. The `access_hash` is per account: it is never shared. Files >2 GB arrive split (`.7z.001`, `.partN.rar`).
+- **HTTP**: tier 1 tls-client with a Chrome profile; if `fetch.Challenged()` detects a challenge → trawl. Cookies + UA per domain in `cache.db` (`fetch_sessions`), reused with the same IP and UA.
 
-## 6. Datos
+## 6. Data
 
-Volúmenes:
+Volumes:
 ```
-/config   config.yaml, db/{app,index,cache}.db, meta/meta-<proveedor>.db,
-          telegram/<cuenta>.session, keys/, packs/{incoming,outgoing}, backups/, logs/
+/config   config.yaml, db/{app,index,cache}.db, meta/meta-<provider>.db,
+          telegram/<account>.session, keys/, packs/{incoming,outgoing}, backups/, logs/
 /data     downloads/{torrent,usenet,telegram,http}, media/{movies,tv,music,books}, .tmp/unpack, .recycle
 ```
-`/data` es un solo mount (hardlinks). Los clientes de descarga ven la misma ruta `/data`.
+`/data` is a single mount (hardlinks). Download clients see the same `/data` path.
 
-| DB | Contenido | Backup |
+| DB | Contents | Backup |
 | --- | --- | --- |
-| app.db | config, usuarios, sesiones, biblioteca, perfiles, jobs, historial, blocklist, peticiones | crítica, `VACUUM INTO` diario |
-| index.db | items de todas las fuentes + FTS5 | regenerable |
-| cache.db | respuestas de API, sesiones de fetch | desechable |
-| meta-<proveedor>.db | metadata importada de packs, solo lectura | regenerable |
+| app.db | config, users, sessions, library, profiles, jobs, history, blocklist, requests | critical, daily `VACUUM INTO` |
+| index.db | items from every source + FTS5 | regenerable |
+| cache.db | API responses, fetch sessions | disposable |
+| meta-<provider>.db | metadata imported from packs, read-only | regenerable |
 
-Reglas SQLite: WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`; conexión de escritura `MaxOpenConns=1`; pool de lectura aparte; inserts en lotes (~1000/tx); migraciones embebidas en `internal/store/migrations/<db>/NNNN_*.sql`.
+SQLite rules: WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`; write connection `MaxOpenConns=1`; separate read pool; batched inserts (~1000/tx); migrations embedded in `internal/store/migrations/<db>/NNNN_*.sql`.
 
-### Packs de índice
-- `tar.zst` con `manifest.json` + `items.ndjson`; firma ed25519 del manifest (`internal/pack`). Nunca se comparte el `.db`.
-- Completo + deltas por rango de msg_id. Al importar, el cursor de la fuente salta a `to`.
-- Verificación: firma (TOFU por publicador en `publishers`) + muestreo de N mensajes por MTProto (nombre y tamaño) antes de fusionar. Staging antes de `index.db`.
-- Distribución: subidos al propio canal con `#arrgo-index` (el poller los detecta), URL o subida manual.
+### Index packs
+- `tar.zst` with `manifest.json` + `items.ndjson`; ed25519 signature of the manifest (`internal/pack`). The `.db` is never shared.
+- Full + deltas by msg_id range. On import, the source cursor jumps to `to`.
+- Verification: signature (TOFU per publisher in `publishers`) + sampling of N messages over MTProto (name and size) before merging. Staging before `index.db`.
+- Distribution: uploaded to the channel itself with `#arrgo-index` (the poller detects them), URL or manual upload.
 
-### Packs de metadata (grupo de amigos)
-- Mismo binario en `mode: metanode`; cada amigo mantiene un proveedor y publica packs lite firmados + deltas diarios.
-- TMDB (IDs diarios + API + `/changes`), MusicBrainz (dump + replicación), Open Library (dump mensual), IMDb TSV + Wikidata (cruce de IDs).
-- Resolución: `meta-*.db` → `cache.db` → API en vivo.
+### Metadata packs (group of friends)
+- Same binary in `mode: metanode`; each friend maintains one provider and publishes signed lite packs + daily deltas.
+- TMDB (daily IDs + API + `/changes`), MusicBrainz (dump + replication), Open Library (monthly dump), IMDb TSV + Wikidata (ID cross-reference).
+- Resolution: `meta-*.db` → `cache.db` → live API.
 
-## 7. Calidades
+## 7. Qualities
 
-Perfil = lista ordenada (menor → mayor) + `min`, `max`, `cutoff` (por defecto `max`), `upgrades`. Implementado en `internal/quality` con tests.
-- Sin fichero: vale cualquier calidad en `[min, max]`.
-- Upgrade solo si la candidata es estrictamente mayor y ≤ max, y la actual no llegó al cutoff. Misma calidad: solo PROPER/REPACK.
-- Escalas: vídeo (fuente + resolución), música `MP3-192 < MP3-320 < FLAC < FLAC-24bit`, libros `pdf < mobi < azw3 < epub`.
-- Extras: límites de tamaño (MB/min) por calidad, delay antes de bajar la mínima, verificación real con ffprobe (si miente → calidad real + blocklist), puntuación de desempate (idioma, códec, grupo).
+Profile = ordered list (lowest → highest) + `min`, `max`, `cutoff` (defaults to `max`), `upgrades`. Implemented in `internal/quality` with tests.
+- No file: any quality in `[min, max]` is accepted.
+- Upgrade only if the candidate is strictly higher and ≤ max, and the current one has not reached the cutoff. Same quality: only PROPER/REPACK.
+- Scales: video (source + resolution), music `MP3-192 < MP3-320 < FLAC < FLAC-24bit`, books `pdf < mobi < azw3 < epub`.
+- Extras: size limits (MB/min) per quality, delay before grabbing the minimum quality, real verification with ffprobe (if it lies → real quality + blocklist), tie-break score (language, codec, group).
 
-## 8. Biblioteca y escaneo
+## 8. Library and scanning
 
-1. Walk de carpetas raíz (solo `stat`), saltando carpetas ocultas.
-2. Diff contra `library_files` (nuevo, cambiado, borrado, igual).
-3. Parse + match de lo nuevo; exacto si la carpeta lleva ID (`Dune (2021) {tmdb-438631}`).
-4. ffprobe en segundo plano.
-5. Estado: tengo, falta (`wanted_missing`), mejorable (bajo cutoff), sin mapear.
+1. Walk the root folders (`stat` only), skipping hidden folders.
+2. Diff against `library_files` (new, changed, deleted, unchanged).
+3. Parse + match what is new; exact if the folder carries an ID (`Dune (2021) {tmdb-438631}`).
+4. ffprobe in the background.
+5. Status: have, missing (`wanted_missing`), upgradable (below cutoff), unmapped.
 
-Cuándo: al arrancar, cada N horas, tras cada import (solo esa carpeta), fsnotify si `scan.watch` (no en NFS/SMB). El escaneo nunca toca ficheros; mover/renombrar solo con "organizar" y vista previa. Hash parcial (primer + último MB) para detectar movidos. Plantillas de nombre con ID de proveedor.
+When: on start-up, every N hours, after each import (only that folder), fsnotify if `scan.watch` (not on NFS/SMB). Scanning never touches files; moving/renaming only through "organize" with a preview. Partial hash (first + last MB) to detect moved files. Naming templates with the provider ID.
 
-## 9. Aplicación web
+## 9. Web application
 
-- Echo v5: Recover, RequestLogger, Secure, Gzip, CSRF (`form:_csrf,header:X-CSRF-Token`; HTMX lo envía con `hx-headers`).
-- `/setup` (solo sin usuarios, crea admin), `/login`, `/logout` (cookie HttpOnly, SameSite=Lax, Secure si `secure_cookie`), token de sesión renovado al entrar.
-- `/` y fragmentos `/ui/*` con sesión; `/settings` solo admin; `/events` SSE.
-- `/api/v1/*` con `X-Api-Key` (token por usuario, se guarda su sha256).
-- Pantallas: biblioteca por tipo con filtros; buscar y añadir; búsqueda interactiva; pendientes; cola en vivo; historial; blocklist; peticiones; ajustes (perfiles, carpetas raíz, fuentes, clientes, media servers, usuarios, tokens, packs, health).
-- Limitador de intentos de login por IP. Más adelante: login por cabecera de proxy (Authelia/Authentik).
-- **Sin diseño**: HTML semántico sin CSS ni clases de estilo. El diseño se hará aparte.
+- Echo v5: Recover, RequestLogger, Secure, Gzip, CSRF (`form:_csrf,header:X-CSRF-Token`; HTMX sends it with `hx-headers`).
+- `/setup` (only when there are no users, creates the admin), `/login`, `/logout` (HttpOnly cookie, SameSite=Lax, Secure if `secure_cookie`), session token renewed on login.
+- `/` and `/ui/*` fragments with a session; `/settings` admin only; `/events` SSE.
+- `/api/v1/*` with `X-Api-Key` (per-user token, its sha256 is stored).
+- Screens: library per kind with filters; search and add; interactive search; wanted; live queue; history; blocklist; requests; settings (profiles, root folders, sources, clients, media servers, users, tokens, packs, health).
+- Per-IP login attempt limiter. Later: login through a proxy header (Authelia/Authentik).
+- **No design**: semantic HTML without CSS or style classes. Design will be done separately.
 
-## 10. Extras de Sonarr/Radarr y media servers
+## 10. Sonarr/Radarr extras and media servers
 
-Media servers (paso `notify`, escaneo parcial por ruta, mapeo de rutas por servidor, agrupar avisos de una carpeta en ventana de ~30 s):
-- Plex: `GET /library/sections` para mapear ruta→sección y `GET /library/sections/{id}/refresh?path=<ruta>` con `X-Plex-Token`.
-- Jellyfin/Emby: `POST /Library/Media/Updated` con `{"Updates":[{"Path":"<ruta>","UpdateType":"scan"}]}` y `X-MediaBrowser-Token`.
-- Kodi: JSON-RPC `VideoLibrary.Scan` con directorio.
+Media servers (`notify` step, partial scan by path, path mapping per server, group notifications for one folder in a ~30 s window):
+- Plex: `GET /library/sections` to map path→section and `GET /library/sections/{id}/refresh?path=<path>` with `X-Plex-Token`.
+- Jellyfin/Emby: `POST /Library/Media/Updated` with `{"Updates":[{"Path":"<path>","UpdateType":"scan"}]}` and `X-MediaBrowser-Token`.
+- Kodi: JSON-RPC `VideoLibrary.Scan` with a directory.
 
-Funciones: monitorización por opciones (series: todo/futuros/faltantes/primera/última temporada; pelis: disponibilidad mínima), tipos de serie (estándar, diaria, anime), tags, mapeo de rutas remotas, papelera (`/data/.recycle`), notificaciones (Telegram, Discord, ntfy, Gotify, email, webhook, script) por evento, health checks, backups, import manual, siembra, listas de importación y exclusión, calendario + iCal, `.nfo` Kodi (off por defecto), Newznab propio, peticiones de usuarios con aprobación.
+Features: monitoring options (TV: all/future/missing/first/last season; movies: minimum availability), series types (standard, daily, anime), tags, remote path mapping, recycle bin (`/data/.recycle`), notifications (Telegram, Discord, ntfy, Gotify, email, webhook, script) per event, health checks, backups, manual import, seeding, import and exclusion lists, calendar + iCal, Kodi `.nfo` (off by default), own Newznab feed, user requests with approval.
 
-## 11. Iteraciones
+## 11. Iterations
 
-Cada una termina usable de punta a punta, con tests y criterio de "listo".
+Each one ends usable end to end, with tests and a "done when" criterion.
 
-| # | Iteración | Listo cuando |
+| # | Iteration | Done when |
 | --- | --- | --- |
-| 0 | Esqueleto (hecho, sin compilar la parte con dependencias) | `make test` pasa |
-| 1 | Web base: usuarios, tokens, ajustes de perfiles y carpetas, SSE, limitador de login | Dos usuarios con roles distintos ven solo lo suyo |
-| 2 | Pelis: TMDB en vivo + caché, Torznab + poller, parser de pelis, decisor, qBittorrent, import, notify Jellyfin/Plex, pantallas buscar/añadir/cola | Añadir una peli en la web y que aparezca en Jellyfin sin tocar nada |
-| 3 | Biblioteca: escaneo incremental, vistas tengo/falta/mejorable/sin mapear, import manual | Una biblioteca existente se importa y se ve qué falta |
-| 4 | Robustez: xtractr, tls-client + trawl, blocklist y reintento, health, notificaciones, backups | Una release en RAR se importa; un indexer con Cloudflare responde |
-| 5 | Telegram: login de cuenta desde la web, indexer MTProto, downloader nativo | Un canal privado se indexa y una peli se descarga desde él |
-| 6 | Series: modelo, parser SxxEyy y packs, monitorización, diaria y anime | Una temporada completa se descarga e importa por episodio |
-| 7 | Peticiones de usuarios | Un `user` pide, el admin aprueba y se descarga |
-| 8 | Packs de índice | Export en una instancia, import verificado en otra |
-| 9 | Metanode + packs de metadata | Una instancia resuelve pelis sin llamar a TMDB |
-| 10 | Música (MusicBrainz) y libros (Open Library) | Un álbum y un libro de punta a punta |
-| 11 | Extras de la sección 10 | Cada extra con su test |
+| 0 | Skeleton (done, without compiling the part with dependencies) | `make test` passes |
+| 1 | Web base: users, tokens, profile and folder settings, SSE, login limiter | Two users with different roles only see what they are allowed to |
+| 2 | Movies: live TMDB + cache, Torznab + poller, movie parser, decider, qBittorrent, import, notify Jellyfin/Plex, search/add/queue screens | Add a movie on the web and it shows up in Jellyfin without touching anything |
+| 3 | Library: incremental scan, have/missing/upgradable/unmapped views, manual import | An existing library is imported and what is missing is visible |
+| 4 | Robustness: xtractr, tls-client + trawl, blocklist and retry, health, notifications, backups | A release in RAR is imported; an indexer behind Cloudflare responds |
+| 5 | Telegram: account login from the web, MTProto indexer, native downloader | A private channel is indexed and a movie is downloaded from it |
+| 6 | TV: model, SxxEyy parser and season packs, monitoring, daily and anime | A full season is downloaded and imported per episode |
+| 7 | User requests | A `user` requests, the admin approves and it is downloaded |
+| 8 | Index packs | Export on one instance, verified import on another |
+| 9 | Metanode + metadata packs | An instance resolves movies without calling TMDB |
+| 10 | Music (MusicBrainz) and books (Open Library) | An album and a book end to end |
+| 11 | Extras from section 10 | Each extra with its test |

@@ -1,5 +1,5 @@
-// Package library escanea las carpetas raíz y calcula qué hay, qué falta y qué cambió.
-// El escaneo nunca modifica ficheros.
+// Package library scans the root folders and works out what is there, what is missing and what changed.
+// Scanning never modifies files.
 package library
 
 import (
@@ -10,7 +10,7 @@ import (
 	"syscall"
 )
 
-// FileStat es lo que guarda library_files para el diff incremental.
+// FileStat is what library_files stores for the incremental diff.
 type FileStat struct {
 	RelPath string
 	Size    int64
@@ -24,15 +24,15 @@ var mediaExt = map[string]bool{
 	".epub": true, ".mobi": true, ".azw3": true, ".pdf": true, ".m4b": true,
 }
 
-// IsMedia dice si el fichero cuenta para la biblioteca.
+// IsMedia reports whether the file counts for the library.
 func IsMedia(name string) bool { return mediaExt[strings.ToLower(filepath.Ext(name))] }
 
-// Walk recorre root y devuelve los ficheros de medios (solo stat).
+// Walk goes through root and returns the media files (stat only).
 func Walk(ctx context.Context, root string) ([]FileStat, error) {
 	var out []FileStat
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil // carpeta ilegible: se ignora y se sigue
+			return nil // unreadable folder: ignore it and carry on
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -61,13 +61,13 @@ func Walk(ctx context.Context, root string) ([]FileStat, error) {
 	return out, err
 }
 
-// Diff compara lo que hay en disco con lo guardado.
+// Diff compares what is on disk with what is stored.
 type Diff struct {
 	Added, Changed, Removed []FileStat
 	Unchanged               int
 }
 
-// Compare calcula el diff por ruta relativa (tamaño o mtime distinto = cambiado).
+// Compare computes the diff by relative path (different size or mtime = changed).
 func Compare(disk, stored []FileStat) Diff {
 	old := make(map[string]FileStat, len(stored))
 	for _, f := range stored {

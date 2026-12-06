@@ -8,7 +8,7 @@ func TestSafeJoin(t *testing.T) {
 	}
 	for _, bad := range []string{"../etc/passwd", "a/../../b", "/etc/passwd"} {
 		if _, err := SafeJoin("/data/.tmp/x", bad); err == nil {
-			t.Errorf("%q debería rechazarse", bad)
+			t.Errorf("%q should be rejected", bad)
 		}
 	}
 }
@@ -24,6 +24,6 @@ func TestVolumes(t *testing.T) {
 		}
 	}
 	if !Suspicious("Movie.1080p.exe") || Suspicious("Movie.mkv") {
-		t.Fatal("Suspicious mal")
+		t.Fatal("Suspicious is wrong")
 	}
 }

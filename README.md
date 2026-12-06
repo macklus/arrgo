@@ -1,20 +1,42 @@
 # arrgo
 
-A single Go binary web app that replaces Sonarr, Radarr, Lidarr, Readarr, Prowlarr and Unpackerr, with Telegram as a native source.
+A single Go binary web app that replaces Sonarr, Radarr, Lidarr, Readarr, Prowlarr and Unpackerr,
+with Telegram as a native source.
 
-> Work in progress on `feature/base`. Design: `docs/dev/DESIGN.md`. User documentation: `docs/`.
+> Work in progress on `feature/base`. Design: [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md).
+> User documentation: [`docs/`](docs/README.md).
 
 ## Features
 
 Only features that work today are listed here.
 
-- Web app skeleton: first-run `/setup`, login/logout with server-side sessions, CSRF protection, roles (`admin`, `user`, `viewer`), per-user API tokens.
-- Quality profiles with min, max and cutoff, and the upgrade rule.
-- SQLite storage (app, index, cache) with embedded migrations and daily backup.
+### Web and users
+- First-run `/setup` that creates the administrator.
+- Login/logout with server-side sessions stored in SQLite, CSRF protection on every form.
+- Roles `admin`, `user` and `viewer`.
+- Per-user API tokens (`X-Api-Key`), stored hashed.
+
+### Quality
+- Quality profiles with min, max, cutoff and the upgrade rule, size limits per quality.
+
+### Storage
+- SQLite only (app, index, cache) with embedded migrations, WAL and a single writer.
+- Daily hot backup of `app.db` with retention.
+
+### Configuration
+- `config.yaml` with `ARRGO_*` environment overrides for every scalar key.
 
 ## Roadmap
 
-Movies, TV, music and books; Torznab/RSS and Telegram sources; qBittorrent, SABnzbd/NZBGet, Telegram and HTTP downloads; unpacking; library scan; Plex/Jellyfin/Emby notifications; index and metadata packs. Order and scope in `docs/dev/DESIGN.md` section 11.
+- Library: movies, TV, music and books; incremental scan; manual import.
+- Sources: Torznab/Newznab and RSS pollers; Telegram channels over MTProto; Cloudflare through trawl.
+- Downloads: qBittorrent, SABnzbd/NZBGet, native Telegram, direct HTTP.
+- Post-processing: unpacking, renaming, hardlink import, ffprobe verification.
+- Integrations: Plex, Jellyfin, Emby and Kodi notifications; Telegram, Discord, ntfy, Gotify, email, webhook and script notifications.
+- Sharing: signed index and metadata packs, metanode mode.
+- User requests with approval, calendar and iCal, import lists.
+
+Order and scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) section 11.
 
 ## Quick start (local testing)
 
@@ -23,8 +45,6 @@ Requirements: Docker with Compose v2 and make.
 ```sh
 make up      # starts arrgo, trawl, qBittorrent, Jackett and Jellyfin and opens a shell in arrgo
 # inside the shell:
-go mod tidy && go get -tool github.com/a-h/templ/cmd/templ@latest && make assets
-make check   # gofmt + vet + tests
 make run     # http://localhost:7878 → /setup creates the admin
 exit         # leaving the shell stops everything
 make clean   # removes volumes, local images and build artifacts
@@ -32,9 +52,13 @@ make clean   # removes volumes, local images and build artifacts
 
 Ports (localhost only): arrgo 7878, qBittorrent 8080, Jackett 9117, Jellyfin 8096, trawl 8191.
 
+Installation for real use: [`docs/getting-started.md`](docs/getting-started.md).
+
 ## Developing with Claude Code
 
-Full brief in `docs/dev/BRIEF.md`; rules in `CLAUDE.md`; permissions in `.claude/settings.json`.
-Start Claude Code at the repo root on `feature/base` and paste:
+Full brief in [`docs/dev/BRIEF.md`](docs/dev/BRIEF.md); rules in [`CLAUDE.md`](CLAUDE.md);
+permissions in `.claude/settings.json`. Developer guide: [`docs/development.md`](docs/development.md).
 
-> Read `docs/dev/BRIEF.md` and carry it out completely, start to finish, without asking me for confirmation except in the cases listed in section 3.
+## License
+
+GPL-3.0, see [LICENSE](LICENSE).

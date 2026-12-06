@@ -1,0 +1,56 @@
+# Configuration
+
+arrgo reads one YAML file, `/config/config.yaml` by default (`-config <path>` or `ARRGO_CONFIG`
+change it). A missing file is fine: defaults and environment variables are used.
+
+## Environment overrides
+
+Every scalar key can be overridden with an environment variable named `ARRGO_` plus the YAML
+path in upper case joined by `_`:
+
+| YAML | Variable |
+| --- | --- |
+| `listen` | `ARRGO_LISTEN` |
+| `solver.url` | `ARRGO_SOLVER_URL` |
+| `scan.interval_min` | `ARRGO_SCAN_INTERVAL_MIN` |
+
+Lists (`profiles`, `root_folders`, `media_servers`) cannot be overridden from the environment.
+Booleans accept `true/false/1/0`.
+
+`ARRGO_CONFIG` is the path of the configuration file itself (default `/config/config.yaml`).
+
+## Keys
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `mode` | `serve` | `serve` runs the full application; `metanode` (planned) only maintains a metadata provider. |
+| `listen` | `:7878` | HTTP listen address. |
+| `secure_cookie` | `false` | Mark the session and CSRF cookies `Secure`. Set to `true` behind an HTTPS reverse proxy. |
+| `base_url` | empty | Public URL of the instance, used in links sent outside (feeds, iCal, notifications). |
+| `log_level` | `info` | `debug`, `info`, `warn` or `error`. |
+| `config_dir` | `/config` | State folder: databases, Telegram sessions, keys, packs, backups, logs. |
+| `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |
+| `solver.url` | empty | FlareSolverr-compatible API used for Cloudflare challenges (trawl: `http://trawl:8191/v1`). |
+| `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token (planned, iteration 2). |
+| `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
+| `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials (planned, iteration 5). |
+| `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
+| `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |
+| `media_servers` | none | Media servers seeded on first start. See [media servers](media-servers.md). |
+| `scan.interval_min` | `360` | Library rescan interval (planned, iteration 3). |
+| `scan.watch` | `false` | Watch root folders with fsnotify. Do not enable on NFS/SMB. |
+| `images.mode` | `ref` | Only `ref`: images are stored as provider references, never as bytes. |
+| `engine.tick_seconds` | `15` | Download tracking interval (planned). |
+| `engine.backlog_interval_min` | `360` | Active search for wanted items (planned). |
+| `engine.notify_window_seconds` | `30` | Media server notifications for one folder are grouped in this window. |
+| `engine.stalled_minutes` | `360` | A download without progress for this long fails. |
+| `index.retention_days` | `180` | Indexed items that match nothing are dropped after this many days. |
+| `backup.keep` | `7` | Daily `app.db` backups kept in `/config/backups`. |
+| `login.max_attempts` | `10` | Failed logins allowed per IP in the window. |
+| `login.window_minutes` | `15` | Window of the login limiter. |
+| `metanode.provider` | `tmdb` | Provider maintained in metanode mode (planned). |
+| `metanode.interval_min` | `1440` | Delta pack interval in metanode mode (planned). |
+
+## Example
+
+See [`config.example.yaml`](../config.example.yaml).

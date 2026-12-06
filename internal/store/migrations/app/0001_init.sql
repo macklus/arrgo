@@ -1,10 +1,10 @@
--- app.db: estado crítico. Backup diario.
+-- app.db: critical state. Daily backup.
 
 CREATE TABLE quality_profiles (
   id        INTEGER PRIMARY KEY,
   name      TEXT NOT NULL UNIQUE,
   kind      TEXT NOT NULL,            -- movie | tv | music | book
-  def_json  TEXT NOT NULL             -- quality.Profile serializado
+  def_json  TEXT NOT NULL             -- serialised quality.Profile
 );
 
 CREATE TABLE root_folders (
@@ -26,13 +26,13 @@ CREATE TABLE sources (
 CREATE TABLE entities (
   id           INTEGER PRIMARY KEY,
   kind         TEXT NOT NULL,
-  parent_id    INTEGER REFERENCES entities(id),  -- episodio → serie, pista → álbum
+  parent_id    INTEGER REFERENCES entities(id),  -- episode → series, track → album
   title        TEXT NOT NULL,
   year         INTEGER,
   season       INTEGER,
   episode      INTEGER,
   ids_json     TEXT NOT NULL DEFAULT '{}',       -- tmdb, imdb, tvdb, mbid, isbn
-  images_json  TEXT NOT NULL DEFAULT '{}',       -- solo referencias
+  images_json  TEXT NOT NULL DEFAULT '{}',       -- references only
   monitored    INTEGER NOT NULL DEFAULT 1,
   profile_id   INTEGER REFERENCES quality_profiles(id),
   root_id      INTEGER REFERENCES root_folders(id),
@@ -48,7 +48,7 @@ CREATE TABLE library_files (
   size         INTEGER NOT NULL,
   mtime        INTEGER NOT NULL,
   inode        INTEGER,
-  phash        TEXT,                 -- hash parcial: primer y último MB
+  phash        TEXT,                 -- partial hash: first and last MB
   entity_id    INTEGER REFERENCES entities(id),
   quality      TEXT,
   probe_json   TEXT,
@@ -92,13 +92,13 @@ CREATE TABLE blocklist (
 CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 CREATE TABLE entity_tags (entity_id INTEGER REFERENCES entities(id), tag_id INTEGER REFERENCES tags(id), PRIMARY KEY(entity_id, tag_id));
 
-CREATE TABLE publishers (           -- packs de índice y de metadata
+CREATE TABLE publishers (           -- index and metadata packs
   pubkey      TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
   trust       TEXT NOT NULL DEFAULT 'ask'   -- ask | auto | blocked
 );
 
--- Vista: lo que falta (monitorizado y sin fichero emparejado).
+-- View: what is missing (monitored and without a matched file).
 CREATE VIEW wanted_missing AS
 SELECT e.* FROM entities e
 WHERE e.monitored = 1

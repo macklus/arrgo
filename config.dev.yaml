@@ -9,15 +9,15 @@ solver:
   url: http://trawl:8191/v1
 
 profiles:
-  - name: pelis-hd
+  - name: HD
     qualities: [WEBDL-720p, WEBDL-1080p, Bluray-1080p]
     min: WEBDL-720p
     max: Bluray-1080p
     upgrades: true
 
 root_folders:
-  - { kind: movie, path: /data/media/movies, profile: pelis-hd }
-  - { kind: tv,    path: /data/media/tv,     profile: pelis-hd }
+  - { kind: movie, path: /data/media/movies, profile: HD }
+  - { kind: tv,    path: /data/media/tv,     profile: HD }
 
 media_servers:
   - type: jellyfin

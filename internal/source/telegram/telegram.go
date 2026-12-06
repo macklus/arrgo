@@ -1,18 +1,18 @@
-// Package telegram será la fuente MTProto (gotd/td) con cuenta de usuario.
-// Iteración 5: login, historial completo + updates push, FloodWait, detección de packs #arrgo-index.
+// Package telegram will be the MTProto source (gotd/td) with a user account.
+// Iteration 5: login, full history + push updates, FloodWait, #arrgo-index pack detection.
 package telegram
 
 import (
 	"context"
 	"errors"
 
-	"github.com/jpandres/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/core"
 )
 
-var errTODO = errors.New("telegram: no implementado (iteración 5)")
+var errTODO = errors.New("telegram: not implemented (iteration 5)")
 
 type Source struct {
-	Account   string // nombre de la sesión en /config/telegram/<cuenta>.session
+	Account   string // session name in /config/telegram/<account>.session
 	ChannelID int64
 }
 
@@ -20,7 +20,7 @@ var _ core.Source = (*Source)(nil)
 
 func (s *Source) Name() string { return "telegram" }
 
-// Poll: el cursor es el último msg_id indexado.
+// Poll: the cursor is the last indexed msg_id.
 func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, error) {
 	return nil, cursor, errTODO
 }

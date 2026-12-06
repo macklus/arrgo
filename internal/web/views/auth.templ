@@ -1,0 +1,37 @@
+package views
+
+templ authForm(p Page, action, errMsg, button, pwAutocomplete string) {
+	@layout(p) {
+		if errMsg != "" {
+			<p role="alert">{ errMsg }</p>
+		}
+		<form method="post" action={ templ.SafeURL(action) }>
+			@csrfField(p)
+			<p><label>Username <input name="username" autocomplete="username" required/></label></p>
+			<p><label>Password <input name="password" type="password" autocomplete={ pwAutocomplete } required/></label></p>
+			<p><button type="submit">{ button }</button></p>
+		</form>
+	}
+}
+
+templ Login(p Page, errMsg string) {
+	@authForm(p, "/login", errMsg, "Log in", "current-password")
+}
+
+templ Setup(p Page, errMsg string) {
+	@authForm(p, "/setup", errMsg, "Create", "new-password")
+}
+
+templ Home(p Page) {
+	@layout(p) {
+		<section id="dashboard" hx-get="/ui/dashboard" hx-trigger="load">
+			<p>Welcome to arrgo.</p>
+		</section>
+	}
+}
+
+templ Settings(p Page) {
+	@layout(p) {
+		<p>Settings will grow with each iteration.</p>
+	}
+}

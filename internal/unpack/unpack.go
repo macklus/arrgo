@@ -1,6 +1,6 @@
-// Package unpack descomprime descargas antes del import.
-// Motor previsto: golift.io/xtractr (rar, 7z, zip, iso, contraseñas; Go puro).
-// Aquí viven las reglas de seguridad, independientes del motor.
+// Package unpack extracts downloads before the import.
+// Engine: golift.io/xtractr (rar, 7z, zip, iso, passwords; pure Go).
+// The safety rules live here, independent of the engine.
 package unpack
 
 import (
@@ -11,24 +11,24 @@ import (
 )
 
 var (
-	ErrPathEscape = errors.New("ruta fuera del destino (zip-slip)")
-	ErrSuspicious = errors.New("contenido sospechoso en la release")
-	ErrTooBig     = errors.New("tamaño extraído por encima del límite")
+	ErrPathEscape = errors.New("path outside the destination (zip-slip)")
+	ErrSuspicious = errors.New("suspicious content in the release")
+	ErrTooBig     = errors.New("extracted size above the limit")
 )
 
-// Limits protege contra bombas.
+// Limits protect against archive bombs.
 type Limits struct {
-	MaxTotalBytes int64   // p. ej. 200 GB
-	MaxRatio      float64 // extraído / comprimido, p. ej. 50
+	MaxTotalBytes int64   // e.g. 200 GB
+	MaxRatio      float64 // extracted / compressed, e.g. 50
 }
 
-// Extractor es el motor (xtractr en la implementación real).
+// Extractor is the engine (xtractr in the real implementation).
 type Extractor interface {
-	// Extract descomprime archive en dst y devuelve los ficheros creados.
+	// Extract unpacks archive into dst and returns the files created.
 	Extract(ctx context.Context, archive, dst, password string) ([]string, error)
 }
 
-// SafeJoin une dst y name y rechaza rutas que se salgan de dst.
+// SafeJoin joins dst and name and rejects paths that escape dst.
 func SafeJoin(dst, name string) (string, error) {
 	p := filepath.Join(dst, name)
 	rel, err := filepath.Rel(dst, p)
@@ -40,12 +40,12 @@ func SafeJoin(dst, name string) (string, error) {
 
 var badExt = map[string]bool{".exe": true, ".scr": true, ".bat": true, ".cmd": true, ".lnk": true, ".msi": true, ".vbs": true, ".ps1": true, ".js": true}
 
-// Suspicious dice si un fichero de una release de medios es sospechoso.
+// Suspicious reports whether a file inside a media release is suspicious.
 func Suspicious(name string) bool {
 	return badExt[strings.ToLower(filepath.Ext(name))]
 }
 
-// archiveExt reconoce comprimidos, incluidos los partidos (.part1.rar, .7z.001, .r00).
+// IsArchive recognises archives, split ones included (.part1.rar, .7z.001, .r00).
 func IsArchive(name string) bool {
 	n := strings.ToLower(name)
 	for _, s := range []string{".rar", ".zip", ".7z", ".iso", ".tar", ".tgz", ".gz", ".bz2", ".7z.001", ".zip.001"} {
@@ -56,7 +56,7 @@ func IsArchive(name string) bool {
 	return false
 }
 
-// FirstVolume dice si el fichero es el que hay que abrir en un comprimido multiparte.
+// FirstVolume reports whether the file is the one to open in a multi-volume archive.
 func FirstVolume(name string) bool {
 	n := strings.ToLower(name)
 	switch {

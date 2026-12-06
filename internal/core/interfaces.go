@@ -3,9 +3,10 @@ package core
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
-// Query es una búsqueda activa (backlog, upgrade o manual).
+// Query is an active search (backlog, upgrade or manual).
 type Query struct {
 	Kind    MediaKind
 	Text    string
@@ -15,16 +16,16 @@ type Query struct {
 	IDs     map[string]string // tmdb, imdb, tvdb, mbid, isbn
 }
 
-// Source es una fuente de items: Torznab, RSS, Telegram...
+// Source is a source of items: Torznab, RSS, Telegram...
 type Source interface {
 	Name() string
-	// Poll devuelve lo nuevo desde el cursor guardado.
+	// Poll returns what is new since the stored cursor.
 	Poll(ctx context.Context, cursor string) (items []Item, next string, err error)
-	// Search hace búsqueda activa (puede no estar soportada).
+	// Search runs an active search (may be unsupported: return ErrUnsupported).
 	Search(ctx context.Context, q Query) ([]Item, error)
 }
 
-// IndexRepo es el acceso a index.db.
+// IndexRepo is the access to index.db.
 type IndexRepo interface {
 	Upsert(ctx context.Context, items []Item) error
 	Find(ctx context.Context, q Query) ([]Item, error)
@@ -32,80 +33,103 @@ type IndexRepo interface {
 	SetCursor(ctx context.Context, sourceID int64, cursor string) error
 }
 
-// Parser convierte títulos de release en Parsed. Uno por tipo de medio.
+// Parser turns release titles into Parsed. One per media kind.
 type Parser interface {
 	Parse(title string) (Parsed, bool)
 }
 
-// Decider elige la mejor release para un Wanted.
+// Decider picks the best release for a Wanted.
 type Decider interface {
 	Pick(w Wanted, candidates []Release) (*Release, []Rejection)
 }
 
-// Progress es el estado de una descarga en el cliente.
+// Progress is the state of a download inside the client.
 type Progress struct {
 	Done    bool
 	Failed  bool
 	Percent float64
-	Path    string
+	Path    string // where the finished download lives (file or folder)
 	Message string
+	// Seeding goals reached (torrents): the client may be told to remove it.
+	SeedDone bool
 }
 
-// Downloader envía y sigue descargas. Elegido por el esquema del SourceRef.
+// Downloader sends and tracks downloads. Chosen by the SourceRef scheme.
 type Downloader interface {
+	Name() string
 	Handles(ref SourceRef) bool
 	Add(ctx context.Context, r Release) (clientRef string, err error)
 	Status(ctx context.Context, clientRef string) (Progress, error)
 	Remove(ctx context.Context, clientRef string, deleteData bool) error
 }
 
-// Step es un paso del post-proceso (verify, unpack, probe, import, notify, cleanup).
+// Step is one post-processing step (verify, unpack, import, notify, cleanup).
 type Step interface {
 	Name() string
 	Run(ctx context.Context, j *Job) error
 }
 
-// MetadataProvider resuelve entidades (TMDB, MusicBrainz, Open Library...).
-// Orden de resolución: meta-*.db local → cache.db → API en vivo.
+// MetadataProvider resolves entities (TMDB, MusicBrainz, Open Library...).
+// Resolution order: local meta-*.db → cache.db → live API.
 type MetadataProvider interface {
 	Name() string
 	Kinds() []MediaKind
 	Lookup(ctx context.Context, q Query) ([]Entity, error)
-	Get(ctx context.Context, providerID string) (*Entity, error)
+	Get(ctx context.Context, kind MediaKind, providerID string) (*Entity, error)
 }
 
-// Entity es una película, serie, álbum o libro de la biblioteca.
+// Entity is a movie, series, episode, album or book in the library.
 type Entity struct {
 	ID        int64
 	Kind      MediaKind
+	ParentID  int64 // episode → series
 	Title     string
 	Year      int
-	IDs       map[string]string
-	ImageRefs map[string]string // poster, fanart: solo referencias
+	Season    int
+	Episode   int
+	Overview  string
+	IDs       map[string]string // tmdb, imdb, tvdb, mbid, isbn
+	ImageRefs map[string]string // poster, fanart: references only
+	Extra     map[string]string // kind specific: artist, author, air_date, series_type, monitor...
 	Monitored bool
 	ProfileID int64
+	RootID    int64
+	Path      string // folder inside the root folder, relative
+	AddedAt   time.Time
+	Children  []Entity // seasons/episodes returned by metadata providers
 }
 
-// MediaServer avisa a Plex, Jellyfin, Emby o Kodi de rutas nuevas o cambiadas.
+// MediaServer tells Plex, Jellyfin, Emby or Kodi about new or changed paths.
 type MediaServer interface {
 	Name() string
 	Notify(ctx context.Context, paths []string) error
 }
 
-// Event es lo que se notifica (grab, import, upgrade, fallo, health).
+// Event types sent to notifiers.
+const (
+	EventGrab    = "grab"
+	EventImport  = "import"
+	EventUpgrade = "upgrade"
+	EventFailure = "failure"
+	EventHealth  = "health"
+	EventRequest = "request"
+	EventTest    = "test"
+)
+
+// Event is what gets notified (grab, import, upgrade, failure, health).
 type Event struct {
 	Type    string
 	Title   string
 	Message string
 }
 
-// Notifier envía eventos a Telegram, Discord, ntfy, webhook...
+// Notifier sends events to Telegram, Discord, ntfy, webhook...
 type Notifier interface {
 	Name() string
 	Send(ctx context.Context, e Event) error
 }
 
-// Fetcher hace peticiones HTTP con niveles: plano → huella de navegador → trawl.
+// Fetcher does HTTP requests in tiers: plain → browser fingerprint → trawl.
 type Fetcher interface {
 	Do(ctx context.Context, req *http.Request) (*http.Response, error)
 }

@@ -18,10 +18,10 @@ func TestSignVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.Verify(append(items, 'x')) == nil {
-		t.Fatal("items alterados deberían fallar")
+		t.Fatal("tampered items should fail")
 	}
 	m.Count = 2
 	if m.Verify(items) == nil {
-		t.Fatal("manifest alterado debería fallar")
+		t.Fatal("tampered manifest should fail")
 	}
 }

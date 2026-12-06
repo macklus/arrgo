@@ -1,0 +1,23 @@
+# arrgo documentation
+
+User documentation: how to install, configure, run and troubleshoot arrgo.
+Internal working files (design, brief, progress, decisions) live in [`dev/`](dev/).
+
+| Document | What it covers |
+| --- | --- |
+| [Getting started](getting-started.md) | Install with Docker, first run, `/setup`, first movie end to end |
+| [Configuration](configuration.md) | Every `config.yaml` key and `ARRGO_*` variable |
+| [Volumes and paths](volumes-and-paths.md) | `/config` and `/data` layout, hardlinks, path mappings |
+| [Quality profiles](quality-profiles.md) | Min, max, cutoff, upgrades, size limits, delay |
+| [Sources](sources.md) | Torznab/Newznab, RSS, Cloudflare and trawl |
+| [Telegram](telegram.md) | Account login, public and private channels, FloodWait, index packs |
+| [Download clients](download-clients.md) | qBittorrent, SABnzbd/NZBGet, Telegram, direct HTTP |
+| [Media servers](media-servers.md) | Plex, Jellyfin, Emby, Kodi |
+| [Users and API](users-and-api.md) | Roles, sessions, API tokens, REST API reference |
+| [Packs](packs.md) | Index and metadata packs, metanode mode, trust |
+| [Backups](backups.md) | What to back up and how to restore |
+| [Troubleshooting](troubleshooting.md) | Health checks and common problems |
+| [Development](development.md) | `make` targets, test layout, extending arrgo |
+
+Sections marked **(planned)** describe features that are designed but not implemented yet;
+the [README](../README.md) lists what works today.

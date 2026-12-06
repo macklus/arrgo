@@ -1,103 +1,263 @@
-// Package config carga /config/config.yaml. Rutas por defecto pensadas para Docker.
+// Package config loads /config/config.yaml and applies ARRGO_* environment overrides.
+// Default paths are meant for Docker.
 package config
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jpandres/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/quality"
 )
 
+// PathMap translates an arrgo path prefix into the path another service sees.
+type PathMap struct {
+	From string `yaml:"from" json:"from"`
+	To   string `yaml:"to" json:"to"`
+}
+
+// RootFolder seeds a root folder on first start.
+type RootFolder struct {
+	Kind    string `yaml:"kind"`
+	Path    string `yaml:"path"`
+	Profile string `yaml:"profile"`
+}
+
+// MediaServer seeds a media server on first start.
+type MediaServer struct {
+	Type    string    `yaml:"type"` // plex | jellyfin | emby | kodi
+	Name    string    `yaml:"name"`
+	URL     string    `yaml:"url"`
+	Token   string    `yaml:"token"`
+	User    string    `yaml:"user"` // kodi
+	Pass    string    `yaml:"password"`
+	PathMap []PathMap `yaml:"path_map"`
+}
+
+// Config is the bootstrap configuration. Everything that can be edited from the web
+// (profiles, root folders, sources, clients, media servers) is only seeded from here
+// on first start; after that the database is the source of truth.
 type Config struct {
 	Mode         string `yaml:"mode"` // serve | metanode
 	Listen       string `yaml:"listen"`
-	SecureCookie bool   `yaml:"secure_cookie"` // true si se sirve por HTTPS (proxy inverso)
+	SecureCookie bool   `yaml:"secure_cookie"` // true when served over HTTPS (reverse proxy)
+	BaseURL      string `yaml:"base_url"`      // public URL, used in feeds and notifications
+	LogLevel     string `yaml:"log_level"`     // debug | info | warn | error
 
 	ConfigDir string `yaml:"config_dir"` // /config
 	DataDir   string `yaml:"data_dir"`   // /data
 
 	Solver struct {
-		URL string `yaml:"url"` // http://trawl:8191/v1 (API compatible FlareSolverr)
+		URL string `yaml:"url"` // http://trawl:8191/v1 (FlareSolverr-compatible API)
 	} `yaml:"solver"`
 
-	Profiles    []quality.Profile `yaml:"profiles"`
-	RootFolders []struct {
-		Kind    string `yaml:"kind"`
-		Path    string `yaml:"path"`
-		Profile string `yaml:"profile"`
-	} `yaml:"root_folders"`
+	TMDB struct {
+		APIKey string `yaml:"api_key"` // v3 API key or v4 read access token
+		URL    string `yaml:"url"`     // API base, for tests and proxies
+	} `yaml:"tmdb"`
 
-	MediaServers []struct {
-		Type    string `yaml:"type"` // plex | jellyfin | emby
-		URL     string `yaml:"url"`
-		Token   string `yaml:"token"`
-		PathMap []struct {
-			From string `yaml:"from"`
-			To   string `yaml:"to"`
-		} `yaml:"path_map"`
-	} `yaml:"media_servers"`
+	Telegram struct {
+		APIID   int    `yaml:"api_id"`   // from https://my.telegram.org
+		APIHash string `yaml:"api_hash"` // from https://my.telegram.org
+	} `yaml:"telegram"`
+
+	Profiles     []quality.Profile `yaml:"profiles"`
+	RootFolders  []RootFolder      `yaml:"root_folders"`
+	MediaServers []MediaServer     `yaml:"media_servers"`
 
 	Scan struct {
 		IntervalMin int  `yaml:"interval_min"`
-		Watch       bool `yaml:"watch"` // fsnotify; desactivar en NFS/SMB
+		Watch       bool `yaml:"watch"` // fsnotify; disable on NFS/SMB
 	} `yaml:"scan"`
 
 	Images struct {
-		Mode string `yaml:"mode"` // ref (solo referencias) | proxy | cache
+		Mode string `yaml:"mode"` // ref (references only)
 	} `yaml:"images"`
+
+	Engine struct {
+		TickSeconds        int `yaml:"tick_seconds"`         // download tracking interval
+		BacklogIntervalMin int `yaml:"backlog_interval_min"` // active search for wanted items
+		NotifyWindowSec    int `yaml:"notify_window_seconds"`
+		StalledMin         int `yaml:"stalled_minutes"` // no progress for this long → failed
+	} `yaml:"engine"`
+
+	Index struct {
+		RetentionDays int `yaml:"retention_days"` // drop unmatched items older than this
+	} `yaml:"index"`
+
+	Backup struct {
+		Keep int `yaml:"keep"` // daily backups kept
+	} `yaml:"backup"`
+
+	Login struct {
+		MaxAttempts int `yaml:"max_attempts"` // per IP and window
+		WindowMin   int `yaml:"window_minutes"`
+	} `yaml:"login"`
+
+	Metanode struct {
+		Provider    string `yaml:"provider"`     // tmdb
+		IntervalMin int    `yaml:"interval_min"` // delta publication interval
+	} `yaml:"metanode"`
 }
 
+// Defaults returns the configuration used when a key is missing.
 func Defaults() Config {
 	var c Config
 	c.Mode = "serve"
 	c.Listen = ":7878"
+	c.LogLevel = "info"
 	c.ConfigDir = "/config"
 	c.DataDir = "/data"
 	c.Scan.IntervalMin = 360
 	c.Images.Mode = "ref"
+	c.Engine.TickSeconds = 15
+	c.Engine.BacklogIntervalMin = 360
+	c.Engine.NotifyWindowSec = 30
+	c.Engine.StalledMin = 360
+	c.Index.RetentionDays = 180
+	c.Backup.Keep = 7
+	c.Login.MaxAttempts = 10
+	c.Login.WindowMin = 15
+	c.Metanode.Provider = "tmdb"
+	c.Metanode.IntervalMin = 1440
 	return c
 }
 
-// Load lee el YAML sobre los valores por defecto y valida los perfiles.
+// Load reads the YAML over the defaults, applies ARRGO_* overrides and validates.
+// A missing file is not an error: defaults and environment are used.
 func Load(path string) (Config, error) {
 	c := Defaults()
 	b, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return c, nil
+	switch {
+	case err == nil:
+		if err := yaml.Unmarshal(b, &c); err != nil {
+			return c, fmt.Errorf("parse %s: %w", path, err)
 		}
+	case os.IsNotExist(err):
+	default:
+		return c, fmt.Errorf("read %s: %w", path, err)
+	}
+	if err := ApplyEnv(&c, os.Environ()); err != nil {
 		return c, err
 	}
-	if err := yaml.Unmarshal(b, &c); err != nil {
-		return c, fmt.Errorf("%s: %w", path, err)
+	return c, c.Validate()
+}
+
+// Validate checks values that would break start-up.
+func (c Config) Validate() error {
+	if c.Mode != "serve" && c.Mode != "metanode" {
+		return fmt.Errorf("mode %q: must be serve or metanode", c.Mode)
 	}
 	for _, p := range c.Profiles {
 		if err := p.Validate(); err != nil {
-			return c, fmt.Errorf("perfil %s: %w", p.Name, err)
+			return fmt.Errorf("profile %s: %w", p.Name, err)
 		}
 	}
-	return c, nil
+	return nil
 }
 
+// ApplyEnv overrides scalar keys from ARRGO_<PATH> variables, where PATH is the YAML
+// path in upper case joined by underscores: ARRGO_LISTEN, ARRGO_SOLVER_URL,
+// ARRGO_TMDB_API_KEY, ARRGO_SCAN_INTERVAL_MIN... Lists cannot be overridden.
+func ApplyEnv(c *Config, environ []string) error {
+	env := map[string]string{}
+	for _, kv := range environ {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok && strings.HasPrefix(k, "ARRGO_") {
+			env[k] = v
+		}
+	}
+	return applyEnv(reflect.ValueOf(c).Elem(), "ARRGO", env)
+}
+
+func applyEnv(v reflect.Value, prefix string, env map[string]string) error {
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		tag := strings.Split(f.Tag.Get("yaml"), ",")[0]
+		if tag == "" || tag == "-" {
+			continue
+		}
+		name := prefix + "_" + strings.ToUpper(tag)
+		fv := v.Field(i)
+		if fv.Kind() == reflect.Struct {
+			if err := applyEnv(fv, name, env); err != nil {
+				return err
+			}
+			continue
+		}
+		raw, ok := env[name]
+		if !ok {
+			continue
+		}
+		switch fv.Kind() {
+		case reflect.String:
+			fv.SetString(raw)
+		case reflect.Bool:
+			b, err := strconv.ParseBool(raw)
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			fv.SetBool(b)
+		case reflect.Int, reflect.Int64:
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			fv.SetInt(n)
+		}
+	}
+	return nil
+}
+
+// EnvKeys lists every ARRGO_* variable understood by ApplyEnv (for documentation and tests).
+func EnvKeys() []string {
+	var out []string
+	var walk func(t reflect.Type, prefix string)
+	walk = func(t reflect.Type, prefix string) {
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			tag := strings.Split(f.Tag.Get("yaml"), ",")[0]
+			if tag == "" || tag == "-" {
+				continue
+			}
+			name := prefix + "_" + strings.ToUpper(tag)
+			switch f.Type.Kind() {
+			case reflect.Struct:
+				walk(f.Type, name)
+			case reflect.String, reflect.Bool, reflect.Int, reflect.Int64:
+				out = append(out, name)
+			}
+		}
+	}
+	walk(reflect.TypeOf(Config{}), "ARRGO")
+	return out
+}
+
+// DBPath is the path of one of the SQLite databases.
 func (c Config) DBPath(name string) string { return filepath.Join(c.ConfigDir, "db", name+".db") }
+
+// MetaPath is the path of a metadata pack database.
 func (c Config) MetaPath(name string) string {
 	return filepath.Join(c.ConfigDir, "meta", "meta-"+name+".db")
 }
 
-// EnsureDirs crea la estructura de /config y /data.
+// EnsureDirs creates the /config and /data layout.
 func (c Config) EnsureDirs() error {
-	dirs := []string{"db", "meta", "telegram", "keys", "packs/incoming", "packs/outgoing", "backups", "logs"}
-	for _, d := range dirs {
+	for _, d := range []string{"db", "meta", "telegram", "keys", "packs/incoming", "packs/outgoing", "backups", "logs"} {
 		if err := os.MkdirAll(filepath.Join(c.ConfigDir, d), 0o750); err != nil {
-			return err
+			return fmt.Errorf("create %s: %w", d, err)
 		}
 	}
-	for _, d := range []string{"downloads/torrent", "downloads/usenet", "downloads/telegram", "downloads/http", ".tmp/unpack"} {
+	for _, d := range []string{"downloads/torrent", "downloads/usenet", "downloads/telegram", "downloads/http",
+		"media/movies", "media/tv", "media/music", "media/books", ".tmp/unpack", ".recycle"} {
 		if err := os.MkdirAll(filepath.Join(c.DataDir, d), 0o755); err != nil {
-			return err
+			return fmt.Errorf("create %s: %w", d, err)
 		}
 	}
 	return nil

@@ -1,15 +1,15 @@
-// Package torznab será la fuente Torznab/Newznab (RSS 2.0 + extensiones).
-// Iteración 2: Poll sobre ?t=search vacío, Search con t=movie / t=tvsearch, uso de fetch.Client.
+// Package torznab will be the Torznab/Newznab source (RSS 2.0 + extensions).
+// Iteration 2: Poll over an empty ?t=search, Search with t=movie / t=tvsearch, through fetch.Client.
 package torznab
 
 import (
 	"context"
 	"errors"
 
-	"github.com/jpandres/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/core"
 )
 
-var errTODO = errors.New("torznab: no implementado (iteración 2)")
+var errTODO = errors.New("torznab: not implemented (iteration 2)")
 
 type Source struct {
 	URL    string

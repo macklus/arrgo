@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jpandres/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/core"
 )
 
 type step struct {
@@ -32,17 +32,17 @@ func TestRunOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	if j.State != core.StateImported || len(seen) != 4 {
-		t.Fatalf("estado %s, guardados %v", j.State, seen)
+		t.Fatalf("state %s, saved %v", j.State, seen)
 	}
 }
 
 func TestRunFail(t *testing.T) {
-	p := &Pipeline{Steps: steps(errors.New("contraseña desconocida"))}
+	p := &Pipeline{Steps: steps(errors.New("unknown password"))}
 	j := &core.Job{State: core.StateDownloaded}
 	if err := p.Run(context.Background(), j); err == nil {
-		t.Fatal("debería fallar")
+		t.Fatal("should fail")
 	}
 	if j.State != core.StateFailed || j.Error == "" {
-		t.Fatalf("estado %s, error %q", j.State, j.Error)
+		t.Fatalf("state %s, error %q", j.State, j.Error)
 	}
 }

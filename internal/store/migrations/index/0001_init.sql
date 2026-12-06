@@ -1,4 +1,4 @@
--- index.db: items de todas las fuentes. Regenerable.
+-- index.db: items from every source. Regenerable.
 
 CREATE TABLE items (
   id           INTEGER PRIMARY KEY,

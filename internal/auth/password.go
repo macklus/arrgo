@@ -1,4 +1,4 @@
-// Package auth: contraseñas (argon2id), roles y tokens de API.
+// Package auth handles passwords (argon2id), roles and API tokens.
 package auth
 
 import (
@@ -14,7 +14,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Parámetros argon2id (OWASP: m=19 MiB, t=2, p=1 como mínimo).
+// argon2id parameters (OWASP minimum: m=19 MiB, t=2, p=1).
 const (
 	argonTime    = 2
 	argonMemory  = 64 * 1024
@@ -22,22 +22,26 @@ const (
 	argonKeyLen  = 32
 )
 
-// Role de usuario.
+// Role of a user.
 type Role string
 
 const (
-	RoleAdmin  Role = "admin"  // todo, incluida la configuración
-	RoleUser   Role = "user"   // buscar, pedir, ver cola
-	RoleViewer Role = "viewer" // solo lectura
+	RoleAdmin  Role = "admin"  // everything, settings included
+	RoleUser   Role = "user"   // search, request, see the queue
+	RoleViewer Role = "viewer" // read only
 )
 
-// Can dice si el rol cumple el mínimo requerido.
+// Can reports whether the role meets the required minimum.
 func (r Role) Can(min Role) bool {
-	rank := map[Role]int{RoleViewer: 1, RoleUser: 2, RoleAdmin: 3}
-	return rank[r] >= rank[min]
+	return roleRank[r] >= roleRank[min] && roleRank[r] > 0
 }
 
-// HashPassword devuelve el hash en formato PHC: $argon2id$v=19$m=..,t=..,p=..$salt$hash
+var roleRank = map[Role]int{RoleViewer: 1, RoleUser: 2, RoleAdmin: 3}
+
+// Valid reports whether r is a known role.
+func (r Role) Valid() bool { return roleRank[r] > 0 }
+
+// HashPassword returns the hash in PHC format: $argon2id$v=19$m=..,t=..,p=..$salt$hash
 func HashPassword(pw string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
@@ -49,11 +53,11 @@ func HashPassword(pw string) (string, error) {
 		argon2.Version, argonMemory, argonTime, argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
 
-// CheckPassword compara en tiempo constante.
+// CheckPassword compares in constant time.
 func CheckPassword(pw, phc string) (bool, error) {
 	parts := strings.Split(phc, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
-		return false, errors.New("hash no soportado")
+		return false, errors.New("unsupported hash")
 	}
 	var m uint32
 	var t uint32
@@ -74,7 +78,7 @@ func CheckPassword(pw, phc string) (bool, error) {
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
-// NewAPIToken genera un token para mostrar una vez y su hash para guardar.
+// NewAPIToken generates a token to show once and the hash to store.
 func NewAPIToken() (token, hash string, err error) {
 	b := make([]byte, 32)
 	if _, err = rand.Read(b); err != nil {
@@ -84,7 +88,7 @@ func NewAPIToken() (token, hash string, err error) {
 	return token, HashToken(token), nil
 }
 
-// HashToken es el sha256 que se guarda en api_tokens.token_hash.
+// HashToken is the sha256 stored in api_tokens.token_hash.
 func HashToken(token string) string {
 	h := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(h[:])

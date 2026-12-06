@@ -1,0 +1,6 @@
+.git
+bin
+tmp
+config
+data
+*_templ.go

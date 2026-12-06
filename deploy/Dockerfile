@@ -1,13 +1,20 @@
-FROM golang:1.24-alpine AS build
+# Production image: static binary + ffprobe.
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go tool templ generate && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /arrgo ./cmd/arrgo
+ARG VERSION=dev
+RUN test -s internal/web/views/static/htmx.min.js \
+ || wget -qO internal/web/views/static/htmx.min.js https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js
+RUN go tool templ generate \
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /arrgo ./cmd/arrgo
 
-FROM alpine:3.20
-RUN apk add --no-cache ffmpeg ca-certificates tzdata   # ffprobe para verificar calidades
+FROM alpine:3.22
+RUN apk add --no-cache ffmpeg ca-certificates tzdata   # ffprobe verifies real qualities
 COPY --from=build /arrgo /usr/local/bin/arrgo
+ENV ARRGO_CONFIG=/config/config.yaml
 VOLUME ["/config", "/data"]
 EXPOSE 7878
+HEALTHCHECK --interval=60s --timeout=5s CMD wget -qO- http://127.0.0.1:7878/api/v1/health >/dev/null || exit 1
 ENTRYPOINT ["arrgo"]

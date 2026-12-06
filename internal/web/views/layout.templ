@@ -1,0 +1,84 @@
+package views
+
+// templ views. Generate with: go tool templ generate (or `make generate`).
+// HTMX sends the CSRF token on every request through hx-headers on <body>.
+// No CSS and no style classes: semantic HTML only.
+
+// Page is the data every full page needs.
+type Page struct {
+	Title   string
+	CSRF    string
+	User    string
+	Role    string
+	Version string
+	Flash   string
+}
+
+// Can reports whether the current user has at least the given role.
+func (p Page) Can(role string) bool {
+	rank := map[string]int{"viewer": 1, "user": 2, "admin": 3}
+	return rank[p.Role] >= rank[role] && rank[p.Role] > 0
+}
+
+templ layout(p Page) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ p.Title } · arrgo</title>
+			<script src="/static/htmx.min.js" defer></script>
+		</head>
+		<body hx-headers={ `{"X-CSRF-Token": "` + p.CSRF + `"}` }>
+			if p.User != "" {
+				@nav(p)
+			}
+			<main id="content">
+				<h1>{ p.Title }</h1>
+				if p.Flash != "" {
+					<p role="status">{ p.Flash }</p>
+				}
+				{ children... }
+			</main>
+			<footer><small>arrgo { p.Version }</small></footer>
+		</body>
+	</html>
+}
+
+templ csrfField(p Page) {
+	<input type="hidden" name="_csrf" value={ p.CSRF }/>
+}
+
+templ nav(p Page) {
+	<header>
+		<nav aria-label="Main">
+			<ul>
+				<li><a href="/">Home</a></li>
+				<li><a href="/movies">Movies</a></li>
+				<li><a href="/tv">TV</a></li>
+				<li><a href="/music">Music</a></li>
+				<li><a href="/books">Books</a></li>
+				<li><a href="/wanted">Wanted</a></li>
+				<li><a href="/queue">Queue</a></li>
+				<li><a href="/history">History</a></li>
+				<li><a href="/requests">Requests</a></li>
+				<li><a href="/calendar">Calendar</a></li>
+				<li><a href="/account">Account</a></li>
+				if p.Can("admin") {
+					<li><a href="/settings">Settings</a></li>
+				}
+			</ul>
+		</nav>
+		<form method="post" action="/logout">
+			@csrfField(p)
+			<p>Signed in as <strong>{ p.User }</strong> ({ p.Role }) <button type="submit">Log out</button></p>
+		</form>
+	</header>
+}
+
+templ ErrorPage(p Page, code int, msg string) {
+	@layout(p) {
+		<p>{ msg }</p>
+		<p><a href="/">Back to home</a></p>
+	}
+}

@@ -5,13 +5,20 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/alexedwards/scs/v2"
 )
 
-// SQLiteStore implementa scs.Store y scs.CtxStore sobre la tabla sessions de app.db.
-// El sqlite3store oficial de scs usa mattn (cgo); este usa database/sql con modernc.
+// SQLiteStore implements scs.Store and scs.CtxStore over the sessions table of app.db.
+// The official scs sqlite3store uses mattn (cgo); this one uses database/sql with modernc.
+var (
+	_ scs.Store    = (*SQLiteStore)(nil)
+	_ scs.CtxStore = (*SQLiteStore)(nil)
+)
+
 type SQLiteStore struct {
-	W *sql.DB // escritura (1 conexión)
-	R *sql.DB // lectura
+	W *sql.DB // write (1 connection)
+	R *sql.DB // read
 }
 
 func (s *SQLiteStore) Find(token string) ([]byte, bool, error) {
@@ -49,7 +56,7 @@ func (s *SQLiteStore) DeleteCtx(ctx context.Context, token string) error {
 	return err
 }
 
-// Cleanup borra sesiones caducadas cada intervalo hasta que se cancele ctx.
+// Cleanup deletes expired sessions every interval until ctx is cancelled.
 func (s *SQLiteStore) Cleanup(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -58,7 +65,7 @@ func (s *SQLiteStore) Cleanup(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.W.ExecContext(ctx, `DELETE FROM sessions WHERE expiry < julianday('now')`)
+			_, _ = s.W.ExecContext(ctx, `DELETE FROM sessions WHERE expiry < julianday('now')`)
 		}
 	}
 }

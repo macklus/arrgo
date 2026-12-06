@@ -1,5 +1,5 @@
-// Package fetch hace HTTP con niveles: plano (y huella de navegador, TODO tls-client)
-// → trawl/Byparr/FlareSolverr por su API común POST /v1 cuando aparece un reto.
+// Package fetch does HTTP in tiers: plain (and browser fingerprint)
+// → trawl/Byparr/FlareSolverr through their common POST /v1 API when a challenge shows up.
 package fetch
 
 import (
@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Solver es un cliente de la API compatible FlareSolverr (trawl, Byparr).
+// Solver is a client of the FlareSolverr-compatible API (trawl, Byparr).
 type Solver struct {
 	URL  string // http://trawl:8191/v1
 	HTTP *http.Client
@@ -41,7 +41,7 @@ type solverResp struct {
 	} `json:"solution"`
 }
 
-// Get resuelve el reto y devuelve el cuerpo final.
+// Get solves the challenge and returns the final body.
 func (s *Solver) Get(ctx context.Context, url string) (*http.Response, error) {
 	b, _ := json.Marshal(solverReq{Cmd: "request.get", URL: url, MaxTimeout: 60000})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(b))
@@ -65,7 +65,6 @@ func (s *Solver) Get(ctx context.Context, url string) (*http.Response, error) {
 	if sr.Status != "ok" {
 		return nil, fmt.Errorf("solver: %s", sr.Message)
 	}
-	// TODO: guardar cookies + UA por dominio en cache.db (fetch_sessions) para reutilizarlas en el nivel 1.
 	return &http.Response{
 		StatusCode: sr.Solution.Status,
 		Body:       io.NopCloser(strings.NewReader(sr.Solution.Response)),
@@ -74,13 +73,13 @@ func (s *Solver) Get(ctx context.Context, url string) (*http.Response, error) {
 	}, nil
 }
 
-// Client prueba primero sin solver y recurre a él si detecta un reto.
+// Client tries without the solver first and falls back to it when a challenge is detected.
 type Client struct {
-	Plain  *http.Client // TODO: sustituir por bogdanfinn/tls-client con perfil de Chrome
-	Solver *Solver      // nil = sin solver
+	Plain  *http.Client // tier 1 client
+	Solver *Solver      // nil = no solver
 }
 
-// Challenged detecta páginas de reto de Cloudflare / DDoS-Guard.
+// Challenged detects Cloudflare / DDoS-Guard challenge pages.
 func Challenged(resp *http.Response, body []byte) bool {
 	if resp.StatusCode != 403 && resp.StatusCode != 503 && resp.StatusCode != 429 {
 		return false

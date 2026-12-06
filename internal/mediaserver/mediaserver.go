@@ -1,4 +1,4 @@
-// Package mediaserver avisa a Plex y Jellyfin (y Emby) con escaneo parcial por ruta.
+// Package mediaserver tells Plex, Jellyfin, Emby and Kodi to rescan, partially by path.
 package mediaserver
 
 import (
@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// PathMap traduce rutas de arrgo (/data/media/...) a rutas del media server.
+// PathMap translates arrgo paths (/data/media/...) into media server paths.
 type PathMap struct{ From, To string }
 
 func mapPath(p string, maps []PathMap) string {
@@ -24,7 +24,7 @@ func mapPath(p string, maps []PathMap) string {
 	return p
 }
 
-// Jellyfin usa POST /Library/Media/Updated (vale también para Emby).
+// Jellyfin uses POST /Library/Media/Updated (Emby too).
 type Jellyfin struct {
 	BaseURL string
 	APIKey  string
@@ -55,7 +55,7 @@ func (j *Jellyfin) Notify(ctx context.Context, paths []string) error {
 	return do(client(j.HTTP), req)
 }
 
-// Plex usa GET /library/sections/{id}/refresh?path=... ; la sección se deduce por ruta.
+// Plex uses GET /library/sections/{id}/refresh?path=...; the section is found by path.
 type Plex struct {
 	BaseURL string
 	Token   string

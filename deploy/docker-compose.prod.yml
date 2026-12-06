@@ -1,3 +1,4 @@
+# Example production deployment. Copy next to a config/ folder and adjust the /data mount.
 services:
   arrgo:
     build: { context: .., dockerfile: deploy/Dockerfile }
@@ -7,12 +8,12 @@ services:
     environment:
       ARRGO_CONFIG: /config/config.yaml
     volumes:
-      - ./config:/config            # estado: DBs, sesiones de Telegram, claves, backups
-      - /mnt/nas/data:/data         # downloads + media en el MISMO mount (hardlinks)
+      - ./config:/config            # state: databases, Telegram sessions, keys, backups
+      - /mnt/nas/data:/data         # downloads + media on the SAME mount (hardlinks)
     depends_on: [trawl]
 
-  trawl:                            # Cloudflare / captchas, API compatible FlareSolverr
-    image: ghcr.io/germondai/trawl:latest
+  trawl:                            # Cloudflare / captchas, FlareSolverr-compatible API
+    image: ghcr.io/germondai/trawl:1.9.2
     container_name: trawl
     restart: unless-stopped
     shm_size: 1gb
@@ -23,4 +24,4 @@ services:
     restart: unless-stopped
     volumes:
       - ./qbit:/config
-      - /mnt/nas/data:/data         # misma ruta /data que arrgo
+      - /mnt/nas/data:/data         # same /data path as arrgo

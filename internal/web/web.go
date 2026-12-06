@@ -1,17 +1,17 @@
-// Package web es la aplicación web: Echo v5 + sesiones scs en SQLite + CSRF + vistas templ/HTMX.
+// Package web is the web application: Echo v5 + scs sessions in SQLite + CSRF + templ/HTMX views.
 //
-// Rutas:
-//   - /setup          asistente de primer arranque (crea el admin; solo si no hay usuarios)
-//   - /login, /logout sesión por cookie (HttpOnly, SameSite=Lax, Secure si hay TLS)
-//   - /               UI (requiere sesión); fragmentos HTMX bajo /ui/*
-//   - /events         SSE para progreso de cola y avisos en vivo
-//   - /api/v1/*       API REST con X-Api-Key (token por usuario) — sin cookie ni CSRF
+// Routes:
+//   - /setup          first-run wizard (creates the admin; only while there are no users)
+//   - /login, /logout cookie session (HttpOnly, SameSite=Lax, Secure behind TLS)
+//   - /               UI (requires a session); HTMX fragments under /ui/*
+//   - /events         SSE for queue progress and live notices
+//   - /api/v1/*       REST API with X-Api-Key (per-user token), no cookie and no CSRF
 package web
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -21,30 +21,42 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
-	"github.com/jpandres/arrgo/internal/auth"
-	"github.com/jpandres/arrgo/internal/web/views"
+	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/web/views"
 )
 
-const sessUserID = "uid"
-const sessRole = "role"
+const (
+	sessUserID = "uid"
+	ctxUser    = "user"
+	csrfKey    = "csrf"
+)
 
+// Server holds the HTTP handler and its dependencies.
 type Server struct {
 	E        *echo.Echo
 	Sessions *scs.SessionManager
-	App      *sql.DB // app.db escritura
-	AppR     *sql.DB // app.db lectura
+	App      store.App
+	Log      *slog.Logger
 	Version  string
 }
 
+// Options are the dependencies of the web server.
 type Options struct {
-	App, AppR    *sql.DB
-	SecureCookie bool // true detrás de HTTPS
+	App          store.App
+	SecureCookie bool // true behind HTTPS
 	Version      string
+	Log          *slog.Logger
 }
 
+// New builds the server and its routes.
 func New(o Options) *Server {
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
 	sm := scs.New()
-	sm.Store = &SQLiteStore{W: o.App, R: o.AppR}
+	sm.Store = &SQLiteStore{W: o.App.W, R: o.App.R}
 	sm.Lifetime = 30 * 24 * time.Hour
 	sm.IdleTimeout = 7 * 24 * time.Hour
 	sm.Cookie.Name = "arrgo_session"
@@ -52,25 +64,42 @@ func New(o Options) *Server {
 	sm.Cookie.SameSite = http.SameSiteLaxMode
 	sm.Cookie.Secure = o.SecureCookie
 
-	s := &Server{E: echo.New(), Sessions: sm, App: o.App, AppR: o.AppR, Version: o.Version}
+	s := &Server{E: echo.New(), Sessions: sm, App: o.App, Log: o.Log, Version: o.Version}
 	e := s.E
+	e.HTTPErrorHandler = s.errorHandler
 	e.Use(middleware.Recover())
-	e.Use(middleware.RequestLogger())
+	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
+		LogStatus: true, LogURI: true, LogMethod: true, LogLatency: true,
+		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
+			s.Log.Debug("http", "method", v.Method, "uri", v.URI, "status", v.Status, "latency", v.Latency)
+			return nil
+		},
+	}))
 	e.Use(middleware.Secure())
-	e.Use(middleware.Gzip())
+	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
+		Skipper: func(c *echo.Context) bool { return c.Request().URL.Path == "/events" },
+	}))
 
-	// API: token por usuario, sin sesión ni CSRF.
-	api := e.Group("/api/v1", s.requireAPIToken)
-	api.GET("/health", func(c *echo.Context) error { return c.JSON(http.StatusOK, map[string]string{"status": "ok"}) })
-	// TODO: /movies, /series, /wanted, /queue, /history, /search, /sources, /requests
+	// API: per-user token, no session and no CSRF.
+	api := e.Group("/api/v1")
+	api.GET("/health", func(c *echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
+	})
+	apiAuth := api.Group("", s.requireAPIToken)
+	apiAuth.GET("/me", s.apiMe)
 
-	// UI: sesión + CSRF (token en campo _csrf o cabecera X-CSRF-Token, que HTMX envía con hx-headers).
+	// UI: session + CSRF (token in the _csrf field or the X-CSRF-Token header, which HTMX sends through hx-headers).
 	ui := e.Group("", echo.WrapMiddleware(sm.LoadAndSave), middleware.CSRFWithConfig(middleware.CSRFConfig{
 		TokenLookup:    "form:_csrf,header:X-CSRF-Token",
+		ContextKey:     csrfKey,
 		CookieName:     "arrgo_csrf",
+		CookiePath:     "/",
 		CookieHTTPOnly: true,
 		CookieSameSite: http.SameSiteLaxMode,
 		CookieSecure:   o.SecureCookie,
+		ErrorHandler: func(c *echo.Context, err error) error {
+			return echo.NewHTTPError(http.StatusForbidden, "invalid or missing CSRF token")
+		},
 	}))
 	ui.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(views.Static))))
 	ui.GET("/setup", s.setupForm)
@@ -81,13 +110,15 @@ func New(o Options) *Server {
 
 	app := ui.Group("", s.requireUser(auth.RoleViewer))
 	app.GET("/", s.home)
-	// TODO: /movies, /series, /music, /books, /wanted, /queue, /history, /requests, /events (SSE)
+
 	admin := ui.Group("/settings", s.requireUser(auth.RoleAdmin))
 	admin.GET("", s.settings)
-	// TODO: perfiles, carpetas raíz, fuentes, clientes, media servers, usuarios, tokens de API
 
 	return s
 }
+
+// ServeHTTP makes Server an http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.E.ServeHTTP(w, r) }
 
 func render(c *echo.Context, status int, comp templ.Component) error {
 	c.Response().Header().Set(echo.HeaderContentType, echo.MIMETextHTMLCharsetUTF8)
@@ -95,9 +126,23 @@ func render(c *echo.Context, status int, comp templ.Component) error {
 	return comp.Render(c.Request().Context(), c.Response())
 }
 
-func csrf(c *echo.Context) string {
-	v, _ := c.Get(middleware.DefaultCSRFConfig.ContextKey).(string)
+func csrfToken(c *echo.Context) string {
+	v, _ := c.Get(csrfKey).(string)
 	return v
+}
+
+// page builds the common data every full page needs.
+func (s *Server) page(c *echo.Context, title string) views.Page {
+	p := views.Page{Title: title, CSRF: csrfToken(c), Version: s.Version}
+	if u, ok := c.Get(ctxUser).(store.User); ok {
+		p.User, p.Role = u.Username, u.Role
+	}
+	return p
+}
+
+func currentUser(c *echo.Context) store.User {
+	u, _ := c.Get(ctxUser).(store.User)
+	return u
 }
 
 // --- middleware ---
@@ -106,15 +151,23 @@ func (s *Server) requireUser(min auth.Role) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			ctx := c.Request().Context()
-			if s.Sessions.GetInt64(ctx, sessUserID) == 0 {
+			uid := s.Sessions.GetInt64(ctx, sessUserID)
+			if uid == 0 {
 				if s.noUsers(ctx) {
 					return c.Redirect(http.StatusSeeOther, "/setup")
 				}
 				return c.Redirect(http.StatusSeeOther, "/login")
 			}
-			if !auth.Role(s.Sessions.GetString(ctx, sessRole)).Can(min) {
+			// Reload the user on every request: role changes and disabling apply at once.
+			u, err := s.App.UserByID(ctx, uid)
+			if err != nil || u.Disabled {
+				_ = s.Sessions.Destroy(ctx)
+				return c.Redirect(http.StatusSeeOther, "/login")
+			}
+			if !auth.Role(u.Role).Can(min) {
 				return echo.ErrForbidden
 			}
+			c.Set(ctxUser, u)
 			return next(c)
 		}
 	}
@@ -122,107 +175,67 @@ func (s *Server) requireUser(min auth.Role) echo.MiddlewareFunc {
 
 func (s *Server) requireAPIToken(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		if c.Request().URL.Path == "/api/v1/health" {
-			return next(c)
-		}
 		tok := c.Request().Header.Get("X-Api-Key")
+		if tok == "" {
+			tok = c.QueryParam("apikey")
+		}
 		if tok == "" {
 			return echo.ErrUnauthorized
 		}
-		var uid int64
-		err := s.AppR.QueryRowContext(c.Request().Context(),
-			`SELECT t.user_id FROM api_tokens t JOIN users u ON u.id = t.user_id
-			 WHERE t.token_hash = ? AND u.disabled = 0`, auth.HashToken(tok)).Scan(&uid)
+		u, err := s.App.UserByTokenHash(c.Request().Context(), auth.HashToken(tok))
 		if err != nil {
 			return echo.ErrUnauthorized
 		}
-		c.Set("uid", uid)
+		c.Set(ctxUser, u)
 		return next(c)
 	}
 }
 
+// apiRole guards API routes by role.
+func apiRole(min auth.Role) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			if !auth.Role(currentUser(c).Role).Can(min) {
+				return echo.ErrForbidden
+			}
+			return next(c)
+		}
+	}
+}
+
 func (s *Server) noUsers(ctx context.Context) bool {
-	var n int
-	s.AppR.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&n)
-	return n == 0
+	n, err := s.App.CountUsers(ctx)
+	return err == nil && n == 0
 }
 
-// --- handlers ---
-
-func (s *Server) setupForm(c *echo.Context) error {
-	if !s.noUsers(c.Request().Context()) {
-		return c.Redirect(http.StatusSeeOther, "/login")
+// errorHandler renders JSON for the API and a plain HTML page for the UI.
+func (s *Server) errorHandler(c *echo.Context, err error) {
+	if r, _ := echo.UnwrapResponse(c.Response()); r != nil && r.Committed {
+		return
 	}
-	return render(c, http.StatusOK, views.Setup(csrf(c), ""))
-}
-
-func (s *Server) setupSubmit(c *echo.Context) error {
-	ctx := c.Request().Context()
-	if !s.noUsers(ctx) {
-		return echo.ErrForbidden
+	code := http.StatusInternalServerError
+	msg := http.StatusText(code)
+	var he *echo.HTTPError
+	var sc echo.HTTPStatusCoder
+	switch {
+	case errors.As(err, &he):
+		code = he.Code
+		msg = he.Message
+		if msg == "" {
+			msg = http.StatusText(code)
+		}
+	case errors.As(err, &sc) && sc.StatusCode() != 0:
+		code = sc.StatusCode()
+		msg = http.StatusText(code)
+	case errors.Is(err, core.ErrNotFound):
+		code, msg = http.StatusNotFound, "not found"
 	}
-	user, pw := strings.TrimSpace(c.FormValue("username")), c.FormValue("password")
-	if user == "" || len(pw) < 10 {
-		return render(c, http.StatusUnprocessableEntity, views.Setup(csrf(c), "Usuario obligatorio y contraseña de 10 caracteres o más"))
+	if code >= 500 {
+		s.Log.Error("request failed", "method", c.Request().Method, "path", c.Request().URL.Path, "err", err)
 	}
-	hash, err := auth.HashPassword(pw)
-	if err != nil {
-		return err
+	if strings.HasPrefix(c.Request().URL.Path, "/api/") {
+		_ = c.JSON(code, map[string]string{"error": msg})
+		return
 	}
-	res, err := s.App.ExecContext(ctx, `INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')`, user, hash)
-	if err != nil {
-		return err
-	}
-	id, _ := res.LastInsertId()
-	return s.startSession(c, id, auth.RoleAdmin)
-}
-
-func (s *Server) loginForm(c *echo.Context) error {
-	return render(c, http.StatusOK, views.Login(csrf(c), ""))
-}
-
-func (s *Server) loginSubmit(c *echo.Context) error {
-	ctx := c.Request().Context()
-	user, pw := c.FormValue("username"), c.FormValue("password")
-	var id int64
-	var hash, role string
-	err := s.AppR.QueryRowContext(ctx,
-		`SELECT id, password_hash, role FROM users WHERE username = ? AND disabled = 0`, user).Scan(&id, &hash, &role)
-	ok := false
-	if err == nil {
-		ok, _ = auth.CheckPassword(pw, hash)
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if !ok {
-		time.Sleep(500 * time.Millisecond) // frena fuerza bruta; TODO: limitador por IP
-		return render(c, http.StatusUnauthorized, views.Login(csrf(c), "Usuario o contraseña incorrectos"))
-	}
-	s.App.ExecContext(ctx, `UPDATE users SET last_login_at = unixepoch() WHERE id = ?`, id)
-	return s.startSession(c, id, auth.Role(role))
-}
-
-func (s *Server) startSession(c *echo.Context, uid int64, role auth.Role) error {
-	ctx := c.Request().Context()
-	if err := s.Sessions.RenewToken(ctx); err != nil { // evita fijación de sesión
-		return err
-	}
-	s.Sessions.Put(ctx, sessUserID, uid)
-	s.Sessions.Put(ctx, sessRole, string(role))
-	return c.Redirect(http.StatusSeeOther, "/")
-}
-
-func (s *Server) logout(c *echo.Context) error {
-	if err := s.Sessions.Destroy(c.Request().Context()); err != nil {
-		return err
-	}
-	return c.Redirect(http.StatusSeeOther, "/login")
-}
-
-func (s *Server) home(c *echo.Context) error {
-	return render(c, http.StatusOK, views.Home(csrf(c), s.Sessions.GetString(c.Request().Context(), sessRole)))
-}
-
-func (s *Server) settings(c *echo.Context) error {
-	return c.String(http.StatusOK, "TODO: ajustes")
+	_ = render(c, code, views.ErrorPage(s.page(c, http.StatusText(code)), code, msg))
 }

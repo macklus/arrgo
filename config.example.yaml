@@ -1,32 +1,42 @@
+# arrgo configuration. Every key can be overridden with an ARRGO_* environment variable
+# (YAML path in upper case joined by "_", e.g. ARRGO_TMDB_API_KEY). See docs/configuration.md.
 mode: serve            # serve | metanode
 listen: ":7878"
-secure_cookie: false   # true detrás de un proxy inverso con HTTPS
-# Usuarios y tokens de API se gestionan desde la web; el primer arranque abre /setup.
+secure_cookie: false   # true behind a reverse proxy with HTTPS
+base_url: ""           # public URL, e.g. https://arrgo.example.com (feeds, iCal, notifications)
+log_level: info        # debug | info | warn | error
+config_dir: /config
+data_dir: /data
+# Users and API tokens are managed from the web; the first start opens /setup.
 
 solver:
-  url: http://trawl:8191/v1
+  url: http://trawl:8191/v1   # FlareSolverr-compatible API (trawl, Byparr)
 
+# Profiles, root folders and media servers below are only seeded on the first start.
+# After that, manage them from Settings in the web.
 profiles:
-  - name: pelis-hd
-    qualities: [WEBDL-720p, WEBDL-1080p, Bluray-1080p]   # menor → mayor
+  - name: HD
+    kind: movie
+    qualities: [WEBDL-720p, Bluray-720p, WEBRip-1080p, WEBDL-1080p, Bluray-1080p]   # lowest → highest
     min: WEBDL-720p
     max: Bluray-1080p
     upgrades: true
-  - name: musica
+  - name: Lossless
+    kind: music
     qualities: [MP3-320, FLAC, FLAC-24bit]
     min: MP3-320
     max: FLAC
     upgrades: true
 
 root_folders:
-  - { kind: movie, path: /data/media/movies, profile: pelis-hd }
-  - { kind: tv,    path: /data/media/tv,     profile: pelis-hd }
-  - { kind: music, path: /data/media/music,  profile: musica }
+  - { kind: movie, path: /data/media/movies, profile: HD }
+  - { kind: tv,    path: /data/media/tv,     profile: HD }
+  - { kind: music, path: /data/media/music,  profile: Lossless }
 
 media_servers:
   - type: jellyfin
     url: http://jellyfin:8096
-    token: "api-key-de-jellyfin"
+    token: "jellyfin-api-key"
     path_map: [{ from: /data/media, to: /media }]
   - type: plex
     url: http://plex:32400
@@ -35,7 +45,14 @@ media_servers:
 
 scan:
   interval_min: 360
-  watch: false           # true solo si /data no es NFS/SMB
+  watch: false           # true only if /data is not NFS/SMB
 
 images:
-  mode: ref              # solo referencias
+  mode: ref              # references only
+
+backup:
+  keep: 7                # daily app.db backups kept in /config/backups
+
+login:
+  max_attempts: 10       # failed logins per IP and window
+  window_minutes: 15
