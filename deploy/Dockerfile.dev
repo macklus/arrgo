@@ -3,6 +3,6 @@ FROM golang:1.26-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg sqlite3 make git curl jq zstd ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-ENV CGO_ENABLED=0
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src
 CMD ["sleep", "infinity"]

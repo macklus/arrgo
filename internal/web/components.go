@@ -184,11 +184,15 @@ func (s *Server) componentDelete(c *echo.Context, seg, table string) error {
 }
 
 // General settings.
-const settingTMDBKey = "tmdb_api_key"
+const (
+	settingTMDBKey         = "tmdb_api_key"
+	settingUnpackPasswords = "unpack_passwords"
+)
 
 func (s *Server) generalPage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	g := views.General{TMDBKeySet: s.App.Setting(ctx, settingTMDBKey, "") != ""}
+	g := views.General{TMDBKeySet: s.App.Setting(ctx, settingTMDBKey, "") != "",
+		UnpackPasswords: s.App.Setting(ctx, settingUnpackPasswords, "")}
 	if s.B != nil && s.B.TMDBConfigured != nil {
 		g.TMDBConfigured = s.B.TMDBConfigured()
 	}
@@ -203,6 +207,9 @@ func (s *Server) generalSave(c *echo.Context) error {
 		if err := s.App.SetSetting(ctx, settingTMDBKey, k); err != nil {
 			return err
 		}
+	}
+	if err := s.App.SetSetting(ctx, settingUnpackPasswords, strings.Join(strings.Fields(c.FormValue("unpack_passwords")), "\n")); err != nil {
+		return err
 	}
 	return s.redirect(c, "/settings/general", "Saved.")
 }

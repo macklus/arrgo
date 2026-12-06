@@ -1,5 +1,8 @@
-// Package fetch does HTTP in tiers: plain (and browser fingerprint)
-// → trawl/Byparr/FlareSolverr through their common POST /v1 API when a challenge shows up.
+// Package fetch does HTTP in tiers: tier 1 is a client with a browser TLS fingerprint
+// (bogdanfinn/tls-client, Chrome profile); when a Cloudflare/DDoS-Guard challenge shows up,
+// tier 2 asks a FlareSolverr-compatible solver (trawl, Byparr) through its POST /v1 API.
+// The cookies and user agent of a solved challenge are stored per domain (cache.db) and
+// reused by tier 1, so later requests skip the solver while the clearance lasts.
 package fetch
 
 import (
@@ -25,6 +28,12 @@ type solverReq struct {
 	MaxTimeout int    `json:"maxTimeout"`
 }
 
+// Cookie is a name/value pair returned by the solver.
+type Cookie struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type solverResp struct {
 	Status   string `json:"status"`
 	Message  string `json:"message"`
@@ -34,19 +43,25 @@ type solverResp struct {
 		Response  string            `json:"response"`
 		UserAgent string            `json:"userAgent"`
 		Headers   map[string]string `json:"headers"`
-		Cookies   []struct {
-			Name  string `json:"name"`
-			Value string `json:"value"`
-		} `json:"cookies"`
+		Cookies   []Cookie          `json:"cookies"`
 	} `json:"solution"`
 }
 
-// Get solves the challenge and returns the final body.
-func (s *Solver) Get(ctx context.Context, url string) (*http.Response, error) {
+// Solution is what the solver returns.
+type Solution struct {
+	Status    int
+	Body      string
+	UserAgent string
+	Cookies   []Cookie
+}
+
+// Solve resolves the challenge of url.
+func (s *Solver) Solve(ctx context.Context, url string) (Solution, error) {
+	var out Solution
 	b, _ := json.Marshal(solverReq{Cmd: "request.get", URL: url, MaxTimeout: 60000})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(b))
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	c := s.HTTP
@@ -55,28 +70,57 @@ func (s *Solver) Get(ctx context.Context, url string) (*http.Response, error) {
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, err
+		return out, fmt.Errorf("solver: %w", err)
 	}
 	defer resp.Body.Close()
 	var sr solverResp
 	if err := json.NewDecoder(resp.Body).Decode(&sr); err != nil {
-		return nil, err
+		return out, fmt.Errorf("solver answer: %w", err)
 	}
 	if sr.Status != "ok" {
-		return nil, fmt.Errorf("solver: %s", sr.Message)
+		return out, fmt.Errorf("solver: %s", sr.Message)
 	}
-	return &http.Response{
-		StatusCode: sr.Solution.Status,
-		Body:       io.NopCloser(strings.NewReader(sr.Solution.Response)),
-		Header:     http.Header{},
-		Request:    &http.Request{Method: http.MethodGet},
-	}, nil
+	return Solution{Status: sr.Solution.Status, Body: sr.Solution.Response, UserAgent: sr.Solution.UserAgent, Cookies: sr.Solution.Cookies}, nil
 }
 
-// Client tries without the solver first and falls back to it when a challenge is detected.
+// Get solves the challenge and returns the final page as a response.
+func (s *Solver) Get(ctx context.Context, url string) (*http.Response, error) {
+	sol, err := s.Solve(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: sol.Status, Body: io.NopCloser(strings.NewReader(sol.Body)),
+		Header: http.Header{}, Request: &http.Request{Method: http.MethodGet}}, nil
+}
+
+// Doer sends one request (net/http.Client or the browser-fingerprint client).
+type Doer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
+// Session is what worked for a domain: cookies and user agent from a solved challenge.
+type Session struct {
+	Cookies   []Cookie
+	UserAgent string
+	Expires   time.Time
+}
+
+// Sessions stores sessions per domain (cache.db).
+type Sessions interface {
+	Load(ctx context.Context, domain string) (Session, bool)
+	Save(ctx context.Context, domain string, s Session) error
+}
+
+// DefaultUserAgent matches the Chrome profile of the browser tier.
+const DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+
+// Client tries tier 1 first and falls back to the solver when a challenge is detected.
 type Client struct {
-	Plain  *http.Client // tier 1 client
-	Solver *Solver      // nil = no solver
+	Plain    Doer     // tier 1 client; nil = the browser client when available, else net/http
+	Solver   *Solver  // nil = no solver
+	Sessions Sessions // nil = no reuse of solved sessions
+	// ClearanceTTL is how long solved cookies are reused (default 30 minutes).
+	ClearanceTTL time.Duration
 }
 
 // Challenged detects Cloudflare / DDoS-Guard challenge pages.
@@ -91,20 +135,75 @@ func Challenged(resp *http.Response, body []byte) bool {
 	return strings.Contains(s, "Just a moment") || strings.Contains(s, "cf-chl") || strings.Contains(s, "ddos-guard")
 }
 
-func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
-	plain := c.Plain
-	if plain == nil {
-		plain = &http.Client{Timeout: 30 * time.Second}
+func (c *Client) tier1() Doer {
+	if c.Plain != nil {
+		return c.Plain
 	}
-	resp, err := plain.Do(req.WithContext(ctx))
+	return &http.Client{Timeout: 60 * time.Second}
+}
+
+// send runs req on tier 1 with the stored session of its domain, buffering the body.
+func (c *Client) send(ctx context.Context, req *http.Request, sess *Session) (*http.Response, []byte, error) {
+	r := req.Clone(ctx)
+	if r.Header.Get("User-Agent") == "" {
+		r.Header.Set("User-Agent", DefaultUserAgent)
+	}
+	if sess != nil {
+		if sess.UserAgent != "" {
+			r.Header.Set("User-Agent", sess.UserAgent)
+		}
+		for _, ck := range sess.Cookies {
+			r.AddCookie(&http.Cookie{Name: ck.Name, Value: ck.Value})
+		}
+	}
+	resp, err := c.tier1().Do(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	resp.Body.Close()
+	if err != nil {
+		return nil, nil, err
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp, body, nil
+}
+
+// Do implements core.Fetcher.
+func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
+	domain := req.URL.Hostname()
+	var sess *Session
+	if c.Sessions != nil {
+		if s, ok := c.Sessions.Load(ctx, domain); ok && time.Now().Before(s.Expires) {
+			sess = &s
+		}
+	}
+	resp, body, err := c.send(ctx, req, sess)
 	if err != nil {
 		return nil, err
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	resp.Body.Close()
-	if Challenged(resp, body) && c.Solver != nil && req.Method == http.MethodGet {
-		return c.Solver.Get(ctx, req.URL.String())
+	if !Challenged(resp, body) || c.Solver == nil || req.Method != http.MethodGet {
+		return resp, nil
 	}
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-	return resp, nil
+	sol, err := c.Solver.Solve(ctx, req.URL.String())
+	if err != nil {
+		return nil, fmt.Errorf("%s is behind a challenge and the solver failed: %w", domain, err)
+	}
+	ttl := c.ClearanceTTL
+	if ttl == 0 {
+		ttl = 30 * time.Minute
+	}
+	solved := Session{Cookies: sol.Cookies, UserAgent: sol.UserAgent, Expires: time.Now().Add(ttl)}
+	if c.Sessions != nil && len(sol.Cookies) > 0 {
+		_ = c.Sessions.Save(ctx, domain, solved)
+	}
+	// Retry with the clearance: the solver's browser may have wrapped XML/RSS in HTML,
+	// the raw answer is better when it passes.
+	if len(sol.Cookies) > 0 {
+		if r2, b2, err := c.send(ctx, req, &solved); err == nil && !Challenged(r2, b2) {
+			return r2, nil
+		}
+	}
+	return &http.Response{StatusCode: sol.Status, Body: io.NopCloser(strings.NewReader(sol.Body)), Header: http.Header{},
+		Request: req}, nil
 }

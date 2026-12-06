@@ -28,11 +28,15 @@ import (
 	"github.com/macklus/arrgo/internal/probe"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/unpack"
 	"github.com/macklus/arrgo/internal/web"
 )
 
-// SettingTMDBKey is the settings key of the TMDB API key edited from the web.
-const SettingTMDBKey = "tmdb_api_key"
+// Settings keys edited from the web.
+const (
+	SettingTMDBKey         = "tmdb_api_key"
+	SettingUnpackPasswords = "unpack_passwords" // whitespace separated archive passwords
+)
 
 // App is a running arrgo instance.
 type App struct {
@@ -85,7 +89,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	}
 	a.Events = events.New()
 
-	a.Fetch = &fetch.Client{}
+	a.Fetch = &fetch.Client{Sessions: fetchSessions{a.Cache}}
+	if b, err := fetch.NewBrowser(60); err == nil {
+		a.Fetch.Plain = b
+	} else {
+		log.Warn("browser-fingerprint HTTP client unavailable, using the plain client", "err", err)
+	}
 	if cfg.Solver.URL != "" {
 		a.Fetch.Solver = &fetch.Solver{URL: cfg.Solver.URL}
 	}
@@ -104,6 +113,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
 		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir,
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
+	a.Engine.Unpack = &unpack.Xtractr{TmpDir: filepath.Join(cfg.DataDir, ".tmp", "unpack"),
+		Limits: unpack.Limits{MaxTotalBytes: 500 << 30, MaxRatio: 100},
+		Passwords: func() []string {
+			return strings.Fields(a.Repo.Setting(context.Background(), SettingUnpackPasswords, ""))
+		}}
 	if pr := (&probe.Prober{}); pr.Available() {
 		a.Engine.Probe = pr
 	} else {

@@ -19,6 +19,7 @@ import (
 	"github.com/macklus/arrgo/internal/parse"
 	"github.com/macklus/arrgo/internal/quality"
 	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/unpack"
 )
 
 // fakeClient "downloads" instantly by writing a file named after the release.
@@ -27,6 +28,7 @@ type fakeClient struct {
 	dir     string
 	added   []string
 	empty   map[string]bool // releases that produce an empty file (fail at verify)
+	rar     map[string]bool // releases delivered as a RAR archive
 	removed []string
 }
 
@@ -43,6 +45,11 @@ func (f *fakeClient) Add(_ context.Context, r core.Release) (string, error) {
 	data := []byte("video data")
 	if f.empty[r.Title] {
 		data = nil
+	}
+	if f.rar[r.Title] {
+		unpack.WriteStoredRAR(filepath.Join(dir, r.Title+".rar"), map[string][]byte{r.Title + ".mkv": data})
+		os.WriteFile(filepath.Join(dir, r.Title+".nfo"), []byte("info"), 0o644)
+		return r.Title, nil
 	}
 	os.WriteFile(filepath.Join(dir, r.Title+".mkv"), data, 0o644)
 	return r.Title, nil
@@ -97,7 +104,7 @@ func setup(t *testing.T) *env {
 	if _, err := app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: root, ProfileID: pid}); err != nil {
 		t.Fatal(err)
 	}
-	client := &fakeClient{dir: filepath.Join(data, "downloads"), empty: map[string]bool{}}
+	client := &fakeClient{dir: filepath.Join(data, "downloads"), empty: map[string]bool{}, rar: map[string]bool{}}
 	q := &queue{}
 	e := &Engine{App: app, Index: store.Index{DB: idxDB}, Kinds: media.Registry{core.KindMovie: movie.Handler{}},
 		Router: func() *download.Router { return &download.Router{Clients: []core.Downloader{client}} },
@@ -314,5 +321,27 @@ func TestManualImportAndOrganize(t *testing.T) {
 	}
 	if plan, _ := v.e.OrganizePlan(ctx, id); len(plan) != 0 {
 		t.Fatalf("nothing left to organise: %+v", plan)
+	}
+}
+
+// Done-when of iteration 4 (first half): a release in RAR is imported.
+func TestRARReleaseIsUnpackedAndImported(t *testing.T) {
+	v := setup(t)
+	tmp := filepath.Join(v.data, ".tmp", "unpack")
+	v.e.Unpack = &unpack.Xtractr{TmpDir: tmp}
+	ctx := context.Background()
+	v.client.rar["Gattaca.1997.1080p.BluRay-RARGRP"] = true
+	v.index(t, "Gattaca.1997.1080p.BluRay-RARGRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Gattaca", Year: 1997, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	j := v.waitJob(t, id)
+	if len(j.Imported) != 1 || filepath.Base(j.Imported[0]) != "Gattaca (1997) [Bluray-1080p].mkv" {
+		t.Fatalf("imported %v", j.Imported)
+	}
+	if b, _ := os.ReadFile(j.Imported[0]); string(b) != "video data" {
+		t.Fatalf("content %q", b)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
 	}
 }

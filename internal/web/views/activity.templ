@@ -25,8 +25,9 @@ type SourceStatus struct {
 
 // General is the data of the general settings page.
 type General struct {
-	TMDBKeySet     bool
-	TMDBConfigured bool
+	TMDBKeySet      bool
+	TMDBConfigured  bool
+	UnpackPasswords string
 }
 
 templ Queue(p Page, rows []QueueRow) {
@@ -301,6 +302,10 @@ templ GeneralSettings(p Page, g General) {
 				if g.TMDBKeySet {
 					<p><label><input type="checkbox" name="clear_tmdb"/> Remove the stored key</label></p>
 				}
+			</fieldset>
+			<fieldset>
+				<legend>Unpacking</legend>
+				<p><label>Archive passwords to try, one per line <textarea name="unpack_passwords" rows="3">{ g.UnpackPasswords }</textarea></label></p>
 			</fieldset>
 			<p><button type="submit">Save</button></p>
 		</form>
