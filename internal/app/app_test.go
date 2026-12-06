@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/macklus/arrgo/internal/config"
@@ -85,3 +86,7 @@ func TestBackupNowPrunes(t *testing.T) {
 		t.Fatalf("backups left: %v", entries)
 	}
 }
+
+func entityFilterTitle(s string) store.EntityFilter { return store.EntityFilter{Search: s, ParentID: -1} }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

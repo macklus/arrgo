@@ -19,6 +19,7 @@ import (
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/fetch"
 	"github.com/macklus/arrgo/internal/indexer"
+	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/movie"
 	"github.com/macklus/arrgo/internal/mediaserver"
@@ -55,6 +56,7 @@ type App struct {
 	Indexer  *indexer.Manager
 	Engine   *engine.Engine
 	Batcher  *mediaserver.Batcher
+	Scanner  *library.Scanner
 	Web      *web.Server
 }
 
@@ -107,6 +109,17 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	} else {
 		log.Warn("ffprobe not found: real qualities will not be verified")
 	}
+	a.Scanner = &library.Scanner{App: a.Repo, Kinds: a.Kinds, Meta: a.Meta, Log: log,
+		Changed: func(ctx context.Context, ids []int64) {
+			for _, id := range ids {
+				if err := a.Engine.EnsureJobs(ctx, id); err != nil {
+					log.Debug("ensure jobs after scan", "entity_id", id, "err", err)
+				}
+			}
+		}}
+	if a.Engine.Probe != nil {
+		a.Scanner.Probe = a.Engine.Probe
+	}
 	a.Indexer.OnNew = func(ctx context.Context, items []store.IndexedItem) {
 		go a.Engine.RSSSync(context.WithoutCancel(ctx), items)
 	}
@@ -115,7 +128,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
-			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow},
+			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow, Scanner: a.Scanner},
 	})
 	return a, nil
 }
@@ -135,6 +148,7 @@ func (a *App) Start(ctx context.Context) {
 		a.Log.Warn("some sources did not start", "err", err)
 	}
 	go a.Engine.Run(ctx, time.Duration(a.Cfg.Engine.TickSeconds)*time.Second, time.Duration(a.Cfg.Engine.BacklogIntervalMin)*time.Minute)
+	go a.Scanner.Run(ctx, time.Duration(a.Cfg.Scan.IntervalMin)*time.Minute, a.Cfg.Scan.Watch)
 	go a.dailyBackup(ctx)
 	go a.maintenance(ctx)
 	go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)

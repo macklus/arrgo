@@ -1,0 +1,121 @@
+package library
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/movie"
+	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+type fakeMeta struct{ lookups int }
+
+func (f *fakeMeta) Available(core.MediaKind) bool { return true }
+func (f *fakeMeta) Lookup(_ context.Context, q core.Query) ([]core.Entity, error) {
+	f.lookups++
+	if q.Text == "Arrival" {
+		return []core.Entity{{Title: "Arrival", Year: 2016, IDs: map[string]string{"tmdb": "329865"}}}, nil
+	}
+	return nil, nil
+}
+func (f *fakeMeta) Get(_ context.Context, _ core.MediaKind, id string) (*core.Entity, error) {
+	switch id {
+	case "329865":
+		return &core.Entity{Title: "Arrival", Year: 2016, IDs: map[string]string{"tmdb": "329865", "imdb": "tt2543164"}, Extra: map[string]string{"runtime": "116"}}, nil
+	case "438631":
+		return &core.Entity{Title: "Dune", Year: 2021, IDs: map[string]string{"tmdb": "438631"}}, nil
+	}
+	return nil, core.ErrNotFound
+}
+
+func write(t *testing.T, path string, size int) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	b := make([]byte, size)
+	for i := range b {
+		b[i] = byte(len(path) + i)
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScanImportsExistingLibrary(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenMigrated(ctx, filepath.Join(t.TempDir(), "app.db"), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := store.App{DB: db}
+	root := t.TempDir()
+	pid, _ := app.SaveProfile(ctx, store.Profile{Profile: quality.Profile{Name: "HD", Kind: "movie", Qualities: quality.VideoScale, Upgrades: true}})
+	rid, _ := app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: root, ProfileID: pid})
+	rf, _ := app.RootFolder(ctx, rid)
+
+	write(t, filepath.Join(root, "Dune (2021) {tmdb-438631}", "Dune (2021) [Bluray-1080p].mkv"), 3000)
+	write(t, filepath.Join(root, "Arrival (2016)", "arrival.720p.web-dl.mkv"), 2000)
+	write(t, filepath.Join(root, "Unknown Thing", "random.mkv"), 1000) // no year, no tags: unparseable
+	write(t, filepath.Join(root, "Heat (1995)", "Heat.nfo"), 10)       // not media: ignored
+	write(t, filepath.Join(root, "Heat (1995)", "Heat (1995).mkv"), 1500)
+
+	var changed []int64
+	meta := &fakeMeta{}
+	s := &Scanner{App: app, Kinds: media.Registry{core.KindMovie: movie.Handler{}}, Meta: meta,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Changed: func(_ context.Context, ids []int64) { changed = ids }}
+	rep, err := s.ScanRoot(ctx, rf, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Added != 4 || rep.Unmapped != 1 || rep.NewEntities != 3 || len(changed) != 3 {
+		t.Fatalf("first scan: %s (changed %v)", rep, changed)
+	}
+	dune, err := app.EntityByProviderID(ctx, core.KindMovie, "tmdb", "438631")
+	if err != nil || dune.Path != "Dune (2021) {tmdb-438631}" || app.BestQuality(ctx, dune.ID) != "Bluray-1080p" {
+		t.Fatalf("dune: %+v %v", dune, err)
+	}
+	arrival, err := app.EntityByProviderID(ctx, core.KindMovie, "imdb", "tt2543164")
+	if err != nil || arrival.Extra["runtime"] != "116" || app.BestQuality(ctx, arrival.ID) != "WEBDL-720p" {
+		t.Fatalf("arrival resolved through the provider: %+v %v", arrival, err)
+	}
+	heats, _ := app.Entities(ctx, store.EntityFilter{Search: "Heat"})
+	if len(heats) != 1 || heats[0].Year != 1995 || !app.HasFile(ctx, heats[0].ID) {
+		t.Fatalf("heat created from its folder: %+v", heats)
+	}
+	if un, _ := app.FilesByStatus(ctx, "unmapped", 10); len(un) != 1 {
+		t.Fatalf("unmapped files %v", un)
+	}
+
+	// Second scan: nothing changed.
+	rep, _ = s.ScanRoot(ctx, rf, "")
+	if rep.Unchanged != 4 || rep.Added+rep.Changed+rep.Removed != 0 {
+		t.Fatalf("second scan: %s", rep)
+	}
+
+	// Move Arrival, delete Heat.
+	os.MkdirAll(filepath.Join(root, "Arrival (2016) {tmdb-329865}"), 0o755)
+	os.Rename(filepath.Join(root, "Arrival (2016)", "arrival.720p.web-dl.mkv"), filepath.Join(root, "Arrival (2016) {tmdb-329865}", "Arrival.mkv"))
+	os.Remove(filepath.Join(root, "Heat (1995)", "Heat (1995).mkv"))
+	rep, _ = s.ScanRoot(ctx, rf, "")
+	if rep.Moved != 1 || rep.Removed != 1 {
+		t.Fatalf("third scan: %s", rep)
+	}
+	if !app.HasFile(ctx, arrival.ID) || app.HasFile(ctx, heats[0].ID) {
+		t.Fatal("arrival keeps its file after the move, heat is missing")
+	}
+	if missing, _ := app.FilesByStatus(ctx, "missing", 10); len(missing) != 1 {
+		t.Fatalf("missing files %v", missing)
+	}
+	// The file comes back.
+	write(t, filepath.Join(root, "Heat (1995)", "Heat (1995).mkv"), 1500)
+	if rep, _ = s.ScanRoot(ctx, rf, "Heat (1995)"); rep.Added != 1 || !app.HasFile(ctx, heats[0].ID) {
+		t.Fatalf("sub folder scan: %s", rep)
+	}
+}

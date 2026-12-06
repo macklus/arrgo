@@ -33,6 +33,7 @@ type Backend struct {
 	Index          store.Index
 	TMDBConfigured func() bool
 	Backup         func(ctx context.Context) (string, error)
+	Scanner        Scanner
 }
 
 // kindPaths maps media kinds to their URL segment.
@@ -96,6 +97,10 @@ func (s *Server) libraryList(c *echo.Context, k core.MediaKind) error {
 			}
 		case "unmonitored":
 			if e.Monitored {
+				continue
+			}
+		case "upgradable":
+			if !r.HasFile || !s.upgradable(ctx, e) {
 				continue
 			}
 		}

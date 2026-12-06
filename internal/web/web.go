@@ -154,6 +154,7 @@ func New(o Options) *Server {
 	adminUI := ui.Group("", s.requireUser(auth.RoleAdmin))
 	s.libraryRoutes(app, user, adminUI)
 	s.activityRoutes(app, user, adminUI)
+	s.libraryToolRoutes(app, adminUI)
 
 	admin := ui.Group("/settings", s.requireUser(auth.RoleAdmin))
 	s.settingsRoutes(admin)

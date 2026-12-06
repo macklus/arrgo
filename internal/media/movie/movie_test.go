@@ -48,3 +48,19 @@ func TestPlan(t *testing.T) {
 		t.Fatal("no files must fail")
 	}
 }
+
+func TestParsePath(t *testing.T) {
+	h := Handler{}
+	p, ok := h.ParsePath("Dune (2021) {tmdb-438631}/Dune (2021) [WEBDL-1080p].mkv")
+	if !ok || p.Title != "Dune" || p.Year != 2021 || p.Quality != "WEBDL-1080p" {
+		t.Fatalf("%+v", p)
+	}
+	p, ok = h.ParsePath("The.Matrix.1999.1080p.BluRay.x264-GRP.mkv")
+	if !ok || p.Title != "The Matrix" || p.Year != 1999 || p.Quality != "Bluray-1080p" {
+		t.Fatalf("root file: %+v", p)
+	}
+	p, ok = h.ParsePath("Heat (1995)/heat.mkv")
+	if !ok || p.Title != "Heat" || p.Quality != "" {
+		t.Fatalf("no quality: %+v", p)
+	}
+}

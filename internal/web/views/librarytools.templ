@@ -1,0 +1,213 @@
+package views
+
+import (
+	"fmt"
+
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// RootRow is a root folder with its last scan.
+type RootRow struct {
+	Root     store.RootFolder
+	LastScan string
+}
+
+// LibraryHome is the library overview.
+type LibraryHome struct {
+	Roots      []RootRow
+	Have       int
+	Wanted     int
+	Upgradable int
+	Unmapped   int
+	Missing    int
+}
+
+// Option is a select option.
+type Option struct {
+	Value string
+	Label string
+}
+
+// FileRow is an unmapped or missing library file.
+type FileRow struct {
+	File    store.LibraryFile
+	Path    string
+	Kind    string
+	Entity  string
+	Options []Option
+}
+
+// ImportRow is a loose file offered for manual import.
+type ImportRow struct {
+	Path    string
+	Kind    string
+	Size    int64
+	Quality string
+	Guess   string
+	Options []Option
+}
+
+// ManualImport is the data of the manual import page.
+type ManualImport struct {
+	Path  string
+	Error string
+	Rows  []ImportRow
+}
+
+templ LibraryOverview(p Page, h LibraryHome) {
+	@layout(p) {
+		<dl>
+			<dt>Have (cutoff met)</dt><dd>{ fmt.Sprint(h.Have) }</dd>
+			<dt>Missing</dt><dd><a href="/wanted">{ fmt.Sprint(h.Wanted) }</a></dd>
+			<dt>Upgradable (below cutoff)</dt><dd><a href="/movies?filter=upgradable">{ fmt.Sprint(h.Upgradable) }</a></dd>
+			<dt>Unmapped files</dt><dd><a href="/library/files?status=unmapped">{ fmt.Sprint(h.Unmapped) }</a></dd>
+			<dt>Files gone from disk</dt><dd><a href="/library/files?status=missing">{ fmt.Sprint(h.Missing) }</a></dd>
+		</dl>
+		<h2>Root folders</h2>
+		<table>
+			<thead><tr><th>Kind</th><th>Path</th><th>Free space</th><th>Last scan</th><th>Scan</th></tr></thead>
+			<tbody>
+				for _, r := range h.Roots {
+					<tr>
+						<td>{ string(r.Root.Kind) }</td>
+						<td>{ r.Root.Path }</td>
+						<td>{ humanBytes(r.Root.FreeBytes()) }</td>
+						<td>{ r.LastScan }</td>
+						<td>
+							if p.Can("admin") {
+								<form method="post" action="/library/scan">
+									@csrfField(p)
+									<input type="hidden" name="root_id" value={ fmt.Sprint(r.Root.ID) }/>
+									<button type="submit">Scan</button>
+								</form>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if p.Can("admin") {
+			<form method="post" action="/library/scan">
+				@csrfField(p)
+				<p><button type="submit">Scan all root folders</button></p>
+			</form>
+			<p><a href="/library/import">Manual import</a></p>
+		}
+	}
+}
+
+templ entitySelect(opts []Option, selected string) {
+	<select name="entity_id">
+		<option value="">choose…</option>
+		for _, o := range opts {
+			<option value={ o.Value } selected?={ o.Value == selected }>{ o.Label }</option>
+		}
+	</select>
+}
+
+templ LibraryFiles(p Page, status string, rows []FileRow) {
+	@layout(p) {
+		<p><a href="/library">Back to the library</a></p>
+		<p>
+			<a href="/library/files?status=unmapped">Unmapped</a> ·
+			<a href="/library/files?status=missing">Gone from disk</a>
+		</p>
+		<table>
+			<thead>
+				<tr>
+					<th>File</th><th>Kind</th><th>Size</th>
+					if status == "missing" {
+						<th>Item</th>
+					} else {
+						<th>Assign to</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range rows {
+					<tr>
+						<td>{ r.Path }</td>
+						<td>{ r.Kind }</td>
+						<td>{ humanBytes(r.File.Size) }</td>
+						<td>
+							if status == "missing" {
+								{ r.Entity }
+							} else if p.Can("admin") {
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/library/files/%d/assign", r.File.ID)) }>
+									@csrfField(p)
+									<label>Item @entitySelect(r.Options, "")</label>
+									<label>Quality <input name="quality" size="12"/></label>
+									<button type="submit">Assign</button>
+								</form>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(rows) == 0 {
+			<p>No files.</p>
+		}
+	}
+}
+
+templ ManualImportPage(p Page, mi ManualImport) {
+	@layout(p) {
+		<p><a href="/library">Back to the library</a></p>
+		<form method="get" action="/library/import">
+			<p><label>Folder <input name="path" value={ mi.Path } placeholder="/data/downloads/manual" required/></label> <button type="submit">List files</button></p>
+		</form>
+		if mi.Error != "" {
+			<p role="alert">{ mi.Error }</p>
+		}
+		if mi.Path != "" {
+			<table>
+				<thead><tr><th>File</th><th>Kind</th><th>Size</th><th>Import as</th></tr></thead>
+				<tbody>
+					for _, r := range mi.Rows {
+						<tr>
+							<td>{ r.Path }</td>
+							<td>{ r.Kind }</td>
+							<td>{ humanBytes(r.Size) }</td>
+							<td>
+								<form method="post" action="/library/import">
+									@csrfField(p)
+									<input type="hidden" name="file" value={ r.Path }/>
+									<input type="hidden" name="back" value={ mi.Path }/>
+									<label>Item @entitySelect(r.Options, r.Guess)</label>
+									<label>Quality <input name="quality" value={ r.Quality } size="12"/></label>
+									<button type="submit">Import</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			if len(mi.Rows) == 0 {
+				<p>No media files there.</p>
+			}
+		}
+	}
+}
+
+templ Organize(p Page, back string, rows [][2]string) {
+	@layout(p) {
+		<p><a href={ templ.SafeURL(back) }>Back</a></p>
+		if len(rows) == 0 {
+			<p>Every file already has the expected name.</p>
+		} else {
+			<table>
+				<thead><tr><th>Now</th><th>Will be</th></tr></thead>
+				<tbody>
+					for _, r := range rows {
+						<tr><td>{ r[0] }</td><td>{ r[1] }</td></tr>
+					}
+				</tbody>
+			</table>
+			<form method="post">
+				@csrfField(p)
+				<p><button type="submit">Rename these files</button></p>
+			</form>
+		}
+	}
+}

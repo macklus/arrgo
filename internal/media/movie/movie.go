@@ -74,3 +74,28 @@ func (h Handler) Plan(e core.Entity, _ *core.Entity, _ []core.Entity, files []st
 	ext := strings.ToLower(filepath.Ext(src))
 	return []core.Placement{{Src: src, EntityID: e.ID, Rel: filepath.Join(folder, name+ext), Quality: q}}, nil
 }
+
+// ParsePath reads "Dune (2021) {tmdb-438631}/Dune (2021) [WEBDL-1080p].mkv": title and year
+// from the folder (or the file when it sits in the root), quality from the file name.
+func (h Handler) ParsePath(rel string) (core.Parsed, bool) {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	file := parts[len(parts)-1]
+	name := strings.TrimSuffix(file, filepath.Ext(file))
+	folder := name
+	if len(parts) > 1 {
+		folder = parts[0]
+	}
+	p, ok := parse.Movie(folder)
+	if !ok {
+		// "Title (Year)" folders without tags still parse; plain titles too.
+		if p, ok = parse.Movie(name); !ok {
+			return p, false
+		}
+	}
+	q := parse.VideoQuality(parse.Clean(file))
+	if q == "" {
+		q = parse.VideoQuality(parse.Clean(folder))
+	}
+	p.Quality = q
+	return p, true
+}

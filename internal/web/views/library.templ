@@ -109,6 +109,7 @@ templ Library(p Page, kind, seg string, rows []EntityRow, q, filter string) {
 					<option value="missing" selected?={ filter == "missing" }>missing</option>
 					<option value="have" selected?={ filter == "have" }>downloaded</option>
 					<option value="unmonitored" selected?={ filter == "unmonitored" }>unmonitored</option>
+					<option value="upgradable" selected?={ filter == "upgradable" }>upgradable</option>
 				</select>
 			</label>
 			<button type="submit">Filter</button>
@@ -371,6 +372,7 @@ templ Detail(p Page, d EntityDetail) {
 					@csrfField(p)
 					<p><label><input type="checkbox" name="delete_files"/> Also delete the files</label> <button type="submit">Delete</button></p>
 				</form>
+				<p><a href={ templ.SafeURL(fmt.Sprintf("/%s/%d/organize", d.KindPath, d.Row.Entity.ID)) }>Organize (rename files to the naming scheme)</a></p>
 			</section>
 		}
 	}

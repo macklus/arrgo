@@ -1,0 +1,94 @@
+package library
+
+import (
+	"context"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+)
+
+// Run scans every root folder at start and then every interval. With watch, changes seen by
+// fsnotify trigger a scan of the changed top folder after a quiet period (not for NFS/SMB).
+func (s *Scanner) Run(ctx context.Context, interval time.Duration, watch bool) {
+	s.ScanAll(ctx)
+	if watch {
+		go s.watch(ctx, 30*time.Second)
+	}
+	if interval <= 0 {
+		return
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.ScanAll(ctx)
+		}
+	}
+}
+
+func (s *Scanner) watch(ctx context.Context, quiet time.Duration) {
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		s.Log.Warn("file watching disabled", "err", err)
+		return
+	}
+	defer w.Close()
+	roots, err := s.App.RootFolders(ctx, "")
+	if err != nil {
+		return
+	}
+	add := func(dir string) {
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			if strings.HasPrefix(d.Name(), ".") && p != dir {
+				return filepath.SkipDir
+			}
+			_ = w.Add(p)
+			return nil
+		})
+	}
+	for _, r := range roots {
+		add(r.Path)
+	}
+	var mu sync.Mutex
+	pending := map[string]*time.Timer{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case err := <-w.Errors:
+			s.Log.Warn("file watcher", "err", err)
+		case ev, ok := <-w.Events:
+			if !ok {
+				return
+			}
+			if ev.Has(fsnotify.Create) {
+				add(ev.Name) // new folders need their own watch
+			}
+			dir := filepath.Dir(ev.Name)
+			mu.Lock()
+			if t, ok := pending[dir]; ok {
+				t.Reset(quiet)
+			} else {
+				pending[dir] = time.AfterFunc(quiet, func() {
+					mu.Lock()
+					delete(pending, dir)
+					mu.Unlock()
+					if err := s.ScanPath(ctx, dir); err != nil {
+						s.Log.Debug("watch scan", "dir", dir, "err", err)
+					}
+				})
+			}
+			mu.Unlock()
+		}
+	}
+}

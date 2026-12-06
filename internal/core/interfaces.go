@@ -163,3 +163,10 @@ type MediaHandler interface {
 	// entities a pack may contain (episodes of the same series).
 	Plan(target Entity, parent *Entity, siblings []Entity, files []string, quality string) ([]Placement, error)
 }
+
+// PathParser is implemented by media handlers that recognise files already inside a root
+// folder: the top-level title and year come from the folder, the quality and the child
+// (season/episode, track) from the file.
+type PathParser interface {
+	ParsePath(rel string) (Parsed, bool)
+}

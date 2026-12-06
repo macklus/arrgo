@@ -272,3 +272,47 @@ func TestQualityMismatchBlocklists(t *testing.T) {
 		t.Fatal("a lying release is blocklisted")
 	}
 }
+
+func TestManualImportAndOrganize(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Solaris", Year: 1972, Monitored: true, IDs: map[string]string{"tmdb": "593"}}, false)
+	src := filepath.Join(v.data, "manual", "solaris.mkv")
+	os.MkdirAll(filepath.Dir(src), 0o755)
+	os.WriteFile(src, []byte("film"), 0o644)
+	dst, err := v.e.ImportFile(ctx, id, src, "DVD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dst != filepath.Join(v.root, "Solaris (1972) {tmdb-593}", "Solaris (1972) [DVD].mkv") || !v.e.App.HasFile(ctx, id) {
+		t.Fatalf("manual import to %s", dst)
+	}
+	if j, err := v.e.App.ActiveJob(ctx, id); err == nil {
+		t.Fatalf("the wanted job should be closed: %+v", j)
+	}
+	// Rename the entity: organize proposes the new names, then applies them.
+	ent, _ := v.e.App.Entity(ctx, id)
+	ent.Title = "Solyaris"
+	v.e.App.SaveEntity(ctx, ent)
+	plan, err := v.e.OrganizePlan(ctx, id)
+	if err != nil || len(plan) != 1 || plan[0].To != filepath.Join(v.root, "Solyaris (1972) {tmdb-593}", "Solyaris (1972) [DVD].mkv") {
+		t.Fatalf("plan %+v %v", plan, err)
+	}
+	if n, err := v.e.Organize(ctx, id); err != nil || n != 1 {
+		t.Fatalf("organize %d %v", n, err)
+	}
+	if _, err := os.Stat(plan[0].To); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(plan[0].From)); !os.IsNotExist(err) {
+		t.Fatal("the old empty folder should be removed")
+	}
+	files, _ := v.e.App.FilesForEntity(ctx, id)
+	ent, _ = v.e.App.Entity(ctx, id)
+	if len(files) != 1 || ent.Path != "Solyaris (1972) {tmdb-593}" {
+		t.Fatalf("files %+v path %q", files, ent.Path)
+	}
+	if plan, _ := v.e.OrganizePlan(ctx, id); len(plan) != 0 {
+		t.Fatalf("nothing left to organise: %+v", plan)
+	}
+}

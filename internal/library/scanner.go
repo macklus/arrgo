@@ -1,0 +1,436 @@
+package library
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/store"
+	"github.com/macklus/arrgo/internal/textnorm"
+)
+
+// Resolver looks entities up in the metadata providers (metadata.Chain).
+type Resolver interface {
+	Available(k core.MediaKind) bool
+	Lookup(ctx context.Context, q core.Query) ([]core.Entity, error)
+	Get(ctx context.Context, kind core.MediaKind, id string) (*core.Entity, error)
+}
+
+// Prober reads the real quality of a file (ffprobe); see engine.Prober.
+type Prober interface {
+	Probe(ctx context.Context, path, claimed string) (summary, real string, err error)
+}
+
+// Report summarises one scan.
+type Report struct {
+	Root        string
+	Added       int
+	Changed     int
+	Removed     int
+	Moved       int
+	Unchanged   int
+	Unmapped    int
+	NewEntities int
+	Duration    time.Duration
+}
+
+func (r Report) String() string {
+	return fmt.Sprintf("%s: %d added, %d changed, %d removed, %d moved, %d unchanged, %d unmapped, %d new items in %s",
+		r.Root, r.Added, r.Changed, r.Removed, r.Moved, r.Unchanged, r.Unmapped, r.NewEntities, r.Duration.Round(time.Millisecond))
+}
+
+// Scanner keeps library_files in step with the root folders. It never touches files.
+type Scanner struct {
+	App   store.App
+	Kinds media.Registry
+	Meta  Resolver // nil = no lookups: unknown folders become entities from their names
+	Probe Prober
+	Log   *slog.Logger
+	// Changed is called with the top-level entities whose files changed (to create jobs).
+	Changed func(ctx context.Context, ids []int64)
+
+	mu      sync.Mutex
+	running map[int64]bool
+	last    map[int64]Report
+}
+
+// Last returns the report of the last scan of every root folder.
+func (s *Scanner) Last() map[int64]Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[int64]Report{}
+	for k, v := range s.last {
+		out[k] = v
+	}
+	return out
+}
+
+// ScanAll scans every root folder.
+func (s *Scanner) ScanAll(ctx context.Context) []Report {
+	roots, err := s.App.RootFolders(ctx, "")
+	if err != nil {
+		s.Log.Error("scan", "err", err)
+		return nil
+	}
+	var out []Report
+	for _, r := range roots {
+		rep, err := s.ScanRoot(ctx, r, "")
+		if err != nil {
+			s.Log.Warn("scan failed", "root", r.Path, "err", err)
+			continue
+		}
+		out = append(out, rep)
+	}
+	return out
+}
+
+// ScanPath scans the root folder that contains path, limited to the path's top folder.
+func (s *Scanner) ScanPath(ctx context.Context, path string) error {
+	roots, err := s.App.RootFolders(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, r := range roots {
+		rel, err := filepath.Rel(r.Path, path)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			continue
+		}
+		sub := strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
+		if sub == "." {
+			sub = ""
+		}
+		_, err = s.ScanRoot(ctx, r, sub)
+		return err
+	}
+	return fmt.Errorf("%s is not inside a root folder", path)
+}
+
+// ScanRoot scans one root folder, or only its sub folder when sub is set.
+func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub string) (Report, error) {
+	rep := Report{Root: root.Path}
+	start := time.Now()
+	s.mu.Lock()
+	if s.running == nil {
+		s.running, s.last = map[int64]bool{}, map[int64]Report{}
+	}
+	if s.running[root.ID] {
+		s.mu.Unlock()
+		return rep, fmt.Errorf("a scan of %s is already running", root.Path)
+	}
+	s.running[root.ID] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.running, root.ID)
+		if sub == "" {
+			s.last[root.ID] = rep
+		}
+		s.mu.Unlock()
+	}()
+
+	h, err := s.Kinds.Get(root.Kind)
+	if err != nil {
+		return rep, err
+	}
+	walkRoot := root.Path
+	if sub != "" {
+		walkRoot = filepath.Join(root.Path, sub)
+	}
+	disk, err := Walk(ctx, walkRoot)
+	if err != nil {
+		return rep, err
+	}
+	if sub != "" {
+		for i := range disk {
+			disk[i].RelPath = filepath.Join(sub, disk[i].RelPath)
+		}
+	}
+	storedRows, err := s.App.FilesInRoot(ctx, root.ID)
+	if err != nil {
+		return rep, err
+	}
+	var stored []FileStat
+	byPath := map[string]store.LibraryFile{}
+	for _, f := range storedRows {
+		if sub != "" && !strings.HasPrefix(f.RelPath, sub+string(filepath.Separator)) && f.RelPath != sub {
+			continue
+		}
+		if f.Status == "missing" {
+			byPath[f.RelPath] = f
+			continue // a missing file that came back counts as added
+		}
+		stored = append(stored, FileStat{RelPath: f.RelPath, Size: f.Size, MTime: f.MTime, Inode: f.Inode})
+		byPath[f.RelPath] = f
+	}
+	d := Compare(disk, stored)
+	rep.Unchanged = d.Unchanged
+	touched := map[int64]bool{}
+
+	// Moved files: same size and partial hash as a removed one keep their entity.
+	removedBySize := map[int64][]store.LibraryFile{}
+	for _, r := range d.Removed {
+		removedBySize[r.Size] = append(removedBySize[r.Size], byPath[r.RelPath])
+	}
+	cache := map[string]int64{} // top folder → entity id
+	for _, f := range append(d.Added, d.Changed...) {
+		if ctx.Err() != nil {
+			return rep, ctx.Err()
+		}
+		abs := filepath.Join(root.Path, f.RelPath)
+		phash, _ := PartialHash(abs)
+		if cands := removedBySize[f.Size]; len(cands) > 0 {
+			moved := false
+			for i, old := range cands {
+				if old.PHash != "" && old.PHash == phash {
+					_ = s.App.DeleteFile(ctx, old.ID)
+					_, err := s.App.UpsertFile(ctx, store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime,
+						Inode: f.Inode, PHash: phash, EntityID: old.EntityID, Quality: old.Quality, Probe: old.Probe, Status: old.Status})
+					if err != nil {
+						return rep, err
+					}
+					removedBySize[f.Size] = append(cands[:i], cands[i+1:]...)
+					markRemoved(&d, old.RelPath)
+					rep.Moved++
+					moved = true
+					break
+				}
+			}
+			if moved {
+				continue
+			}
+		}
+		if _, isNew := byPath[f.RelPath]; isNew && byPath[f.RelPath].Status != "missing" {
+			rep.Changed++
+		} else {
+			rep.Added++
+		}
+		lf := store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime, Inode: f.Inode, PHash: phash}
+		entID, topID, q, err := s.identify(ctx, root, h, f.RelPath, cache, &rep)
+		if err != nil {
+			s.Log.Debug("unmapped", "path", abs, "err", err)
+			lf.Status = "unmapped"
+			rep.Unmapped++
+		} else {
+			lf.EntityID, lf.Quality, lf.Status = entID, q, "matched"
+			touched[topID] = true
+		}
+		if _, err := s.App.UpsertFile(ctx, lf); err != nil {
+			return rep, err
+		}
+	}
+	for _, r := range d.Removed {
+		old := byPath[r.RelPath]
+		if err := s.App.SetFileStatus(ctx, old.ID, "missing", old.EntityID); err != nil {
+			return rep, err
+		}
+		rep.Removed++
+		if old.EntityID > 0 {
+			if e, err := s.App.Entity(ctx, old.EntityID); err == nil {
+				if e.ParentID > 0 {
+					touched[e.ParentID] = true
+				} else {
+					touched[e.ID] = true
+				}
+			}
+		}
+	}
+	rep.Duration = time.Since(start)
+	if s.Changed != nil && len(touched) > 0 {
+		ids := make([]int64, 0, len(touched))
+		for id := range touched {
+			ids = append(ids, id)
+		}
+		s.Changed(ctx, ids)
+	}
+	if s.Probe != nil {
+		go s.probeRoot(context.WithoutCancel(ctx), root)
+	}
+	s.Log.Info("scan finished", "report", rep.String())
+	return rep, nil
+}
+
+// markRemoved drops a path from the removed list (it was a move).
+func markRemoved(d *Diff, rel string) {
+	for i, r := range d.Removed {
+		if r.RelPath == rel {
+			d.Removed = append(d.Removed[:i], d.Removed[i+1:]...)
+			return
+		}
+	}
+}
+
+// identify finds (or creates) the entity a file belongs to.
+func (s *Scanner) identify(ctx context.Context, root store.RootFolder, h core.MediaHandler, rel string,
+	cache map[string]int64, rep *Report) (entityID, topID int64, quality string, err error) {
+	pp, ok := h.(core.PathParser)
+	if !ok {
+		return 0, 0, "", fmt.Errorf("%s does not recognise library files", root.Kind)
+	}
+	if !h.MediaFile(rel, 1<<40) {
+		return 0, 0, "", fmt.Errorf("not a %s file", root.Kind)
+	}
+	p, ok := pp.ParsePath(rel)
+	if !ok {
+		return 0, 0, "", fmt.Errorf("cannot parse %s", rel)
+	}
+	folder := strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
+	top, seen := cache[folder]
+	if !seen {
+		e, created, err := s.resolveTop(ctx, root, folder, p)
+		if err != nil {
+			return 0, 0, "", err
+		}
+		top = e.ID
+		cache[folder] = top
+		if created {
+			rep.NewEntities++
+		}
+	}
+	entityID = top
+	if root.Kind == core.KindTV {
+		if entityID, err = s.episode(ctx, top, p); err != nil {
+			return 0, 0, "", err
+		}
+	}
+	return entityID, top, p.Quality, nil
+}
+
+// resolveTop finds the top-level entity of a folder: by provider id tag, by title and year,
+// through the metadata providers, or creates it from the folder name.
+func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder string, p core.Parsed) (core.Entity, bool, error) {
+	prov, id, hasTag := media.ParseIDTag(folder)
+	if hasTag {
+		if e, err := s.App.EntityByProviderID(ctx, root.Kind, prov, id); err == nil {
+			return e, false, nil
+		}
+	}
+	norm := textnorm.Title(p.Title)
+	if ents, err := s.App.Entities(ctx, store.EntityFilter{Kind: root.Kind, ParentID: -1, TitleNorm: []string{norm}}); err == nil {
+		for _, e := range ents {
+			if media.YearClose(e.Year, p.Year) {
+				return e, false, nil
+			}
+		}
+	}
+	var ent *core.Entity
+	if s.Meta != nil && s.Meta.Available(root.Kind) {
+		if hasTag && prov == "tmdb" {
+			ent, _ = s.Meta.Get(ctx, root.Kind, id)
+		}
+		if ent == nil {
+			res, err := s.Meta.Lookup(ctx, core.Query{Kind: root.Kind, Text: p.Title, Year: p.Year})
+			if err == nil {
+				for _, r := range res {
+					if media.YearClose(r.Year, p.Year) && containsNorm(media.AltTitles(r), norm) {
+						if k := r.IDs["tmdb"]; k != "" {
+							ent, _ = s.Meta.Get(ctx, root.Kind, k)
+						}
+						if ent == nil {
+							rr := r
+							ent = &rr
+						}
+						break
+					}
+				}
+			}
+		}
+		// The provider id may already be in the library under another folder.
+		if ent != nil {
+			for pk, pv := range ent.IDs {
+				if e, err := s.App.EntityByProviderID(ctx, root.Kind, pk, pv); err == nil {
+					return e, false, nil
+				}
+			}
+		}
+	}
+	if ent == nil {
+		ent = &core.Entity{Title: p.Title, Year: p.Year, IDs: map[string]string{}, Extra: map[string]string{}}
+		if hasTag {
+			ent.IDs[prov] = id
+		}
+		if p.Artist != "" {
+			ent.Extra["artist"] = p.Artist
+		}
+		if p.Author != "" {
+			ent.Extra["author"] = p.Author
+		}
+	}
+	ent.Kind, ent.RootID, ent.Path, ent.Monitored = root.Kind, root.ID, folder, true
+	eid, err := s.App.SaveEntity(ctx, *ent)
+	if err != nil {
+		return core.Entity{}, false, err
+	}
+	for _, ch := range ent.Children {
+		ch.Kind, ch.ParentID = root.Kind, eid
+		if _, err := s.App.SaveEntity(ctx, ch); err != nil {
+			return core.Entity{}, false, err
+		}
+	}
+	_ = s.App.AddHistory(ctx, eid, "added", ent.Title, map[string]string{"by": "library scan", "folder": folder})
+	ent.ID = eid
+	return *ent, true, nil
+}
+
+func containsNorm(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
+// episode returns (or creates) the child of a series for a parsed file.
+func (s *Scanner) episode(ctx context.Context, seriesID int64, p core.Parsed) (int64, error) {
+	if p.Season == 0 && p.Episode == 0 && p.Absolute == 0 && p.AirDate == "" {
+		return 0, fmt.Errorf("no episode number")
+	}
+	kids, err := s.App.Entities(ctx, store.EntityFilter{ParentID: seriesID})
+	if err != nil {
+		return 0, err
+	}
+	for _, k := range kids {
+		switch {
+		case p.AirDate != "" && k.Extra["air_date"] == p.AirDate:
+			return k.ID, nil
+		case p.Absolute > 0 && p.Season == 0 && k.Extra["absolute"] == strconv.Itoa(p.Absolute):
+			return k.ID, nil
+		case p.Episode > 0 && k.Season == p.Season && k.Episode == p.Episode:
+			return k.ID, nil
+		}
+	}
+	if p.Episode == 0 {
+		return 0, fmt.Errorf("episode not found in the series")
+	}
+	// Unknown episode (no metadata): create it.
+	return s.App.SaveEntity(ctx, core.Entity{Kind: core.KindTV, ParentID: seriesID, Season: p.Season, Episode: p.Episode,
+		Monitored: true, Extra: map[string]string{}})
+}
+
+// probeRoot runs ffprobe on matched files that have not been probed yet.
+func (s *Scanner) probeRoot(ctx context.Context, root store.RootFolder) {
+	files, err := s.App.FilesInRoot(ctx, root.ID)
+	if err != nil {
+		return
+	}
+	for _, f := range files {
+		if ctx.Err() != nil {
+			return
+		}
+		if f.Status != "matched" || f.Probe != "" {
+			continue
+		}
+		summary, real, err := s.Probe.Probe(ctx, filepath.Join(root.Path, f.RelPath), f.Quality)
+		if err != nil || summary == "" {
+			continue
+		}
+		_ = s.App.SetFileProbe(ctx, f.ID, summary, real)
+	}
+}
