@@ -1,0 +1,93 @@
+# Name parsing
+
+arrgo reads the title, year, season, episodes, quality and group from two kinds of names:
+
+- **release titles** from indexers, RSS and Telegram, to decide what to grab;
+- **file names** of downloads and of your existing library, to know which episode each file is.
+
+Both use the same rules: regular expressions stored in the database (`parse_rules` in
+`app.db`) and editable in **Settings → Parsing**.
+
+## How a name is read
+
+1. The extension is dropped (`.mkv`, `.mp4`, `.avi`, ...).
+2. **clean** rules remove noise: site tags (`[ www.site.com ] - `), tracker tags (`[eztv]`),
+   edition words (`Director's Cut`, `Extended`, `Remastered`...).
+3. Dots and underscores become spaces: `Show.Name.S01E02` → `Show Name S01E02`.
+4. **tv** rules are tried in priority order (lowest first); the first that gives a valid
+   episode, season, air date or absolute number wins. For movies, **movie** rules are tried the
+   same way, with brackets opened (`Dune (2021) [1080p]` → `Dune 2021 1080p`).
+5. Quality, codec, language, group and PROPER/REPACK are read from the whole name.
+
+The title is the text before the match unless the rule captures a `title` group. A year
+next to a series title (`Show (2019) S01E01`) is kept apart from the title.
+
+### Files inside folders
+
+A file inside a download or library folder is read with its folders: when the file name
+lacks the season or the title, the nearest folders (up to three) supply them.
+
+| Path | Result |
+| --- | --- |
+| `Show.Name.S02.1080p.WEB/E05.mkv` | Show Name, S02E05 |
+| `Show Name (2019)/Season 3/05 - The Title.mkv` | Show Name (2019), S03E05 |
+| `Serie Temporada 2/Capitulo 7.avi` | Serie, S02E07 |
+| `Mini Series/Episode 3.mkv` | Mini Series, S01E03 (no season: season 1) |
+
+## Builtin rules
+
+| Name | Kind | Reads |
+| --- | --- | --- |
+| site-prefix, site-anywhere, torrent-site-tag, edition | clean | removed before parsing |
+| anime-season | tv | `[SubsPlease] Oshi no Ko S2 - 05 (1080p)` |
+| anime-absolute | tv | `[SubsPlease] One Piece - 1093 (1080p)` |
+| sxxeyy | tv | `S01E02`, `s1e2`, `S01.E02`, `S01E01E02`, `S01E01-E03` |
+| sxx-episode-word | tv | `S01 Ep 02` |
+| season-episode-words | tv | `Season 1 Episode 2`, `Temporada 1 Capitulo 3`, `T02E05`, `Staffel 3 Folge 4`, `Saison 1 Episode 7`, `Capitulos 1 al 3` |
+| nxnn | tv | `1x02`, `1x02-1x03`, `1x02x03` |
+| cap-code | tv | Spanish trackers: `[Cap.101]` (S01E01), `[Cap.1012]` (S10E12), `[Cap.101_103]` |
+| daily-ymd, daily-dmy | tv | `2024.01.15`, `15-01-2024` |
+| part-of | tv | `2of11`, `Part 3 of 6` (season 1) |
+| season-range | tv | `S01-S03` (pack, starting season) |
+| season-words | tv | `Season 2`, `Temporada 3 Completa` (pack) |
+| season-pack | tv | `S02` (pack) |
+| episode-word | tv | `Episode 5`, `Ep 12`, `Capitulo 3` (season 1 or the folder's) |
+| anime-bare | tv | `Show Name - 05 (1080p)` |
+| code-before-tags | tv | `Show.Name.102.HDTV` (S01E02, only before a quality tag) |
+| file-number | tv | `01 - Pilot.mkv` (only as a file inside a folder) |
+| title-year | movie | `Dune.Part.Two.2024.1080p...`, `2001 A Space Odyssey 1968` (the last year wins) |
+| title-tags | movie | `Dune Parte Dos [BluRay 1080p][Castellano]` (no year: cut at the first quality tag) |
+
+Builtin rules are updated with arrgo. You can disable them but not edit or delete them;
+disabling one is remembered across upgrades.
+
+## Adding a rule
+
+**Settings → Parsing → Add a rule**: kind, name, pattern, priority and an example name the
+rule must parse. Patterns are Go regular expressions (RE2: no look-ahead or back-references),
+always case-insensitive, and run on the cleaned name, so write a space where the file has a
+dot. Named groups:
+
+| Group | Meaning |
+| --- | --- |
+| `title` | series or movie title (default: the text before the match) |
+| `year` | year |
+| `group` | release group |
+| `season`, `season_end` | season; alone it means a full-season pack |
+| `episode`, `episode_end` | episode, last episode of a range |
+| `more` | further episodes: `E02E03`, `-03`, `x03` |
+| `code`, `code_end` | season and episode in one number: `102` = S01E02, `1012` = S10E12 |
+| `absolute` | anime absolute episode number |
+| `air_year`, `air_month`, `air_day` | air date of a daily show |
+
+A tv rule needs at least one of `season`, `episode`, `code`, `absolute` or `air_year`.
+
+Example: a channel names its files `My Show Chap.2.14.mkv`.
+
+- Kind `tv`, priority `5` (before the builtin rules)
+- Pattern `\bChap (?P<season>\d+) (?P<episode>\d+)\b`
+- Example `My Show Chap.2.14.mkv`
+
+Saving checks the pattern and the example. Use the **Test a name** box to see what each
+parser makes of a name and which rule matched. After any change the release index is parsed
+again in the background, so existing results benefit at once.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
@@ -74,9 +75,11 @@ type Manager struct {
 	MinBackoff time.Duration
 	MaxBackoff time.Duration
 
-	mu      sync.Mutex
-	pollers map[int64]*poller
-	ctx     context.Context
+	mu sync.Mutex
+
+	reparsing, reparseAgain atomic.Bool
+	pollers                 map[int64]*poller
+	ctx                     context.Context
 }
 
 func (m *Manager) parse(title string, cat int, kind core.MediaKind) (core.Parsed, bool) {
@@ -269,7 +272,7 @@ func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind
 			items[i].Parsed = p
 		}
 	}
-	if err := m.Index.UpsertParsed(ctx, items, parse.Version); err != nil {
+	if err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
 		return nil, err
 	}
 	out := make([]store.IndexedItem, len(items))
@@ -333,10 +336,36 @@ func (m *Manager) Search(ctx context.Context, q core.Query) ([]store.IndexedItem
 	return all, nil
 }
 
+// Reparse parses again, in the background, the items indexed with an older parser
+// version or older parse rules.
+func (m *Manager) Reparse() {
+	m.mu.Lock()
+	ctx := m.ctx
+	m.mu.Unlock()
+	if ctx != nil {
+		go m.reparse(ctx)
+	}
+}
+
 // reparse updates items parsed by an older parser version.
 func (m *Manager) reparse(ctx context.Context) {
+	if !m.reparsing.CompareAndSwap(false, true) {
+		m.reparseAgain.Store(true) // the running pass starts over when it ends
+		return
+	}
+	defer m.reparsing.Store(false)
+	for {
+		m.reparseAgain.Store(false)
+		m.reparsePass(ctx)
+		if !m.reparseAgain.Load() || ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+func (m *Manager) reparsePass(ctx context.Context) {
 	for ctx.Err() == nil {
-		stale, err := m.Index.Stale(ctx, parse.Version, 1000)
+		stale, err := m.Index.Stale(ctx, parse.CurrentVersion(), 1000)
 		if err != nil || len(stale) == 0 {
 			return
 		}
@@ -349,7 +378,7 @@ func (m *Manager) reparse(ctx context.Context) {
 				items[i].Parsed = core.Parsed{Title: it.Title}
 			}
 		}
-		if err := m.Index.UpsertParsed(ctx, items, parse.Version); err != nil {
+		if err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
 			m.Log.Warn("reparse failed", "err", err)
 			return
 		}

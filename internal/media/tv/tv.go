@@ -154,7 +154,7 @@ func (h Handler) Plan(target core.Entity, parent *core.Entity, siblings []core.E
 	var out []core.Placement
 	used := map[int64]bool{}
 	for _, f := range files {
-		p, ok := parse.TV(filepath.Base(f))
+		p, ok := parse.TVPath(f) // "Show.S02/E05.mkv": the folder names the season
 		if !ok {
 			// A single file named after nothing: it is the grabbed episode.
 			if len(files) == 1 {
@@ -207,7 +207,7 @@ func (h Handler) ParsePath(rel string) (core.Parsed, bool) {
 		return parse.TV(parts[0])
 	}
 	file := parts[len(parts)-1]
-	p, ok := parse.TV(file)
+	p, ok := parse.TVPath(rel) // "Show/Season 2/05 - Title.mkv"
 	if !ok {
 		return p, false
 	}

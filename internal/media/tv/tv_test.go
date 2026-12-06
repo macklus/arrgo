@@ -100,3 +100,14 @@ func TestParsePath(t *testing.T) {
 		t.Fatalf("folder %q", got)
 	}
 }
+
+// Packs whose files only carry the episode number take the season from their folder.
+func TestPlanSeasonFromFolder(t *testing.T) {
+	s := series("standard")
+	sib := []core.Entity{ep(21, 2, 1, nil), ep(22, 2, 2, nil)}
+	files := []string{"/data/downloads/torrent/The.Expanse.S02.1080p/E01.mkv", "/data/downloads/torrent/The.Expanse.S02.1080p/Capitulo 2.mkv"}
+	pl, err := Handler{}.Plan(sib[1], &s, sib, files, "WEBDL-1080p")
+	if err != nil || len(pl) != 2 || pl[0].EntityID != 21 || pl[1].EntityID != 22 {
+		t.Fatalf("%+v %v", pl, err)
+	}
+}

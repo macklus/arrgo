@@ -4,6 +4,7 @@
 package parse
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 
 // Version is stored with every indexed item; bump it when parsing changes so the
 // index is re-parsed on start-up.
-const Version = 3
+const Version = 4
 
 var (
 	reSep      = regexp.MustCompile(`[._]+`)
@@ -26,12 +27,6 @@ var (
 	reBrackets = regexp.MustCompile(`\[[^\]]*\]|\{[^}]*\}`)
 	reExt      = regexp.MustCompile(`(?i)\.(mkv|mp4|avi|m4v|ts|wmv|torrent|nzb|flac|mp3|m4a|epub|mobi|azw3|pdf)$`)
 
-	// TV
-	reSxxEyy    = regexp.MustCompile(`(?i)\bS(\d{1,2})[\s.]?E(\d{1,4})((?:[\s.-]?E?\d{1,4})*)\b`)
-	reNxNN      = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
-	reSeason    = regexp.MustCompile(`(?i)\b(?:S(\d{1,2})|Season[\s.]?(\d{1,2}))\b`)
-	reDaily     = regexp.MustCompile(`\b((?:19|20)\d{2})[\s.-](\d{2})[\s.-](\d{2})\b`)
-	reAnime     = regexp.MustCompile(`^\[([^\]]+)\]\s*(.+?)\s+-\s+(\d{1,4})(?:v\d)?\s*(?:[\[(].*)?$`)
 	reMultiEp   = regexp.MustCompile(`(?i)E?(\d{1,4})`)
 	reMusicBits = regexp.MustCompile(`(?i)\b(24[\s-]?bit|hi[\s-]?res|flac|mp3|320|256|192|v0|v2|aac|alac|lossless|web|cd|vinyl)\b`)
 )
@@ -199,127 +194,220 @@ func Common(raw string, p *core.Parsed) {
 
 // titleBefore cuts the cleaned title at index i and tidies it.
 func titleBefore(c string, i int) string {
-	t := strings.TrimSpace(c[:i])
-	t = strings.Trim(t, " -([")
-	t = reBrackets.ReplaceAllString(t, "")
-	return strings.TrimSpace(reSpaces.ReplaceAllString(t, " "))
+	t := reBrackets.ReplaceAllString(c[:i], " ")
+	t = reAKA.ReplaceAllString(t, "")
+	return strings.TrimSpace(strings.Trim(reSpaces.ReplaceAllString(t, " "), " -(["))
 }
 
 // Movie parses a movie release: "Dune.Part.Two.2024.1080p.WEB-DL.H.264-FLUX".
 func Movie(raw string) (core.Parsed, bool) {
-	p := core.Parsed{Kind: core.KindMovie}
-	c := Clean(raw)
-	// Open brackets so years and tags inside them count: "Dune (2021) [1080p]".
-	c = reBrackets.ReplaceAllStringFunc(c, func(s string) string { return " " + strings.Trim(s, "[]{}") + " " })
-	c = strings.TrimSpace(reSpaces.ReplaceAllString(c, " "))
-	locs := reYear.FindAllStringSubmatchIndex(c, -1)
-	if len(locs) == 0 {
-		// No year: cut at the first quality word.
-		i := firstTagIndex(c)
-		if i <= 0 {
-			return p, false
-		}
-		p.Title = titleBefore(c, i)
-	} else {
-		// The last year that is not the first word is the release year
-		// ("2001 A Space Odyssey 1968", "Blade Runner 2049 2017").
-		loc := locs[len(locs)-1]
-		if loc[2] == 0 {
-			return p, false
-		}
-		p.Year, _ = strconv.Atoi(c[loc[2]:loc[3]])
-		p.Title = titleBefore(c, loc[2])
-	}
-	if p.Title == "" {
-		return p, false
-	}
-	p.Quality = VideoQuality(c)
-	Common(raw, &p)
-	return p, true
-}
-
-var reTag = regexp.MustCompile(`(?i)\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|web-?dl|webrip|web|bluray|blu-ray|bdrip|brrip|hdtv|dvdrip|remux|x264|x265|h264|h265|hevc|proper|repack|multi|cam|hdcam|ts)\b`)
-
-func firstTagIndex(c string) int {
-	loc := reTag.FindStringIndex(c)
-	if loc == nil {
-		return -1
-	}
-	return loc[0]
+	p, _, ok := Rules().parseMovie(raw)
+	return p, ok
 }
 
 // TV parses an episode or season release:
 // "Show.Name.S01E02.1080p.WEB", "Show S01E01E02", "Show 1x02", "Show S02 Complete",
-// "Show 2024.01.15 720p" (daily), "[Group] Show - 05 [1080p]" (anime).
+// "Show 2024.01.15 720p" (daily), "[Group] Show - 05 [1080p]" (anime), "Serie [Cap.102]".
 func TV(raw string) (core.Parsed, bool) {
-	p := core.Parsed{Kind: core.KindTV}
-	if m := reAnime.FindStringSubmatch(strings.TrimSpace(reExt.ReplaceAllString(raw, ""))); m != nil {
-		p.Title = Clean(m[2])
-		p.Absolute, _ = strconv.Atoi(m[3])
-		// Fansub releases rarely name their source: they are web rips.
-		p.Quality = VideoQuality(Clean(raw))
-		if !HasSource(Clean(raw)) {
-			p.Quality = "WEBDL-" + strconv.Itoa(max(Resolution(raw), 720)) + "p"
+	p, _, ok := Rules().parseTV(raw, false)
+	return p, ok
+}
+
+// TVPath parses a video file inside a download or library folder. It succeeds when the
+// file name has episode marks; when it lacks the season or the title, the nearest parent
+// folders supply them (the title may stay empty):
+// "Show (2019)/Season 2/05 - Title.mkv", "Show.S01.1080p/E05.mkv".
+func TVPath(path string) (core.Parsed, bool) {
+	rs := Rules()
+	var parts []string
+	for _, s := range strings.Split(filepath.ToSlash(path), "/") {
+		if s != "" {
+			parts = append(parts, s)
 		}
-		Common(raw, &p)
-		p.Group = m[1]
-		return p, true
 	}
-	c := Clean(raw)
-	switch {
-	case reSxxEyy.MatchString(c):
-		loc := reSxxEyy.FindStringSubmatchIndex(c)
-		p.Season, _ = strconv.Atoi(c[loc[2]:loc[3]])
-		p.Episode, _ = strconv.Atoi(c[loc[4]:loc[5]])
-		p.Episodes = []int{p.Episode}
-		if loc[6] >= 0 && loc[7] > loc[6] {
-			last := p.Episode
-			for _, m := range reMultiEp.FindAllStringSubmatch(c[loc[6]:loc[7]], -1) {
-				n, _ := strconv.Atoi(m[1])
-				if n <= last || n > last+50 {
-					continue
-				}
-				// "E01-E03" means a range.
-				for e := last + 1; e <= n; e++ {
-					p.Episodes = append(p.Episodes, e)
-				}
-				last = n
+	if len(parts) == 0 {
+		return core.Parsed{Kind: core.KindTV}, false
+	}
+	p, info, ok := rs.parseTV(parts[len(parts)-1], true)
+	if !ok {
+		return p, false
+	}
+	needSeason := !info.seasonKnown && p.Absolute == 0 && p.AirDate == ""
+	for i := len(parts) - 2; i >= 0 && i >= len(parts)-4 && (needSeason || p.Title == ""); i-- {
+		fp, finfo, fok := rs.parseTV(parts[i], true)
+		if fok {
+			if needSeason && finfo.seasonKnown {
+				p.Season, needSeason = fp.Season, false
+			}
+			if p.Title == "" && fp.Title != "" {
+				p.Title, p.Year = fp.Title, fp.Year
+			}
+			continue
+		}
+		if p.Title == "" { // "Show Name (2019)": a folder named after the series
+			if mp, _, ok := rs.parseMovie(parts[i]); ok {
+				p.Title, p.Year = mp.Title, mp.Year
+			} else {
+				p.Title = Clean(parts[i])
 			}
 		}
-		p.Title = titleBefore(c, loc[0])
-	case reNxNN.MatchString(c):
-		loc := reNxNN.FindStringSubmatchIndex(c)
-		p.Season, _ = strconv.Atoi(c[loc[2]:loc[3]])
-		p.Episode, _ = strconv.Atoi(c[loc[4]:loc[5]])
+	}
+	return p, true
+}
+
+// tvInfo is what parseTV knows beyond core.Parsed.
+type tvInfo struct {
+	rule        string
+	seasonKnown bool
+}
+
+func (rs *RuleSet) parseTV(raw string, path bool) (core.Parsed, tvInfo, bool) {
+	raw = rs.applyClean(stripExt(raw))
+	c := Clean(raw)
+	for _, r := range rs.tv {
+		m := r.re.FindStringSubmatchIndex(c)
+		if m == nil {
+			continue
+		}
+		p, info, ok := tvMatch(r, c, m)
+		if !ok || p.Title == "" && !path {
+			continue
+		}
+		p.Quality = VideoQuality(c)
+		_, fansub := r.index["group"]
+		if (fansub || p.Absolute > 0) && !HasSource(c) {
+			// Fansub releases rarely name their source: they are web rips.
+			p.Quality = "WEBDL-" + strconv.Itoa(max(Resolution(c), 720)) + "p"
+		}
+		Common(raw, &p)
+		if g := r.get(c, m, "group"); g != "" {
+			p.Group = strings.TrimSpace(g)
+		}
+		return p, info, true
+	}
+	return core.Parsed{Kind: core.KindTV}, tvInfo{}, false
+}
+
+// tvMatch turns the groups of one match into a parsed episode, season or pack.
+func tvMatch(r compiled, c string, m []int) (core.Parsed, tvInfo, bool) {
+	p := core.Parsed{Kind: core.KindTV}
+	info := tvInfo{rule: r.Name}
+	addRange := func(from, to int) {
+		if to > from && to <= from+50 {
+			for e := from + 1; e <= to; e++ {
+				p.Episodes = append(p.Episodes, e)
+			}
+		}
+	}
+	if v, ok := r.num(c, m, "code"); ok {
+		p.Season, p.Episode, info.seasonKnown = v/100, v%100, true
 		p.Episodes = []int{p.Episode}
-		p.Title = titleBefore(c, loc[0])
-	case reDaily.MatchString(c):
-		loc := reDaily.FindStringSubmatchIndex(c)
-		p.AirDate = c[loc[2]:loc[3]] + "-" + c[loc[4]:loc[5]] + "-" + c[loc[6]:loc[7]]
-		p.Title = titleBefore(c, loc[0])
-	case reSeason.MatchString(c):
-		loc := reSeason.FindStringSubmatchIndex(c)
-		if loc[2] >= 0 {
-			p.Season, _ = strconv.Atoi(c[loc[2]:loc[3]])
-		} else {
-			p.Season, _ = strconv.Atoi(c[loc[4]:loc[5]])
+		if e, ok := r.num(c, m, "code_end"); ok && e/100 == p.Season {
+			addRange(p.Episode, e%100)
+		}
+	}
+	if v, ok := r.num(c, m, "season"); ok {
+		p.Season, info.seasonKnown = v, true
+	}
+	if v, ok := r.num(c, m, "episode"); ok {
+		p.Episode, p.Episodes = v, []int{v}
+		if e, ok := r.num(c, m, "episode_end"); ok {
+			addRange(v, e)
+		}
+		last := v
+		for _, mm := range reMultiEp.FindAllStringSubmatch(r.get(c, m, "more"), -1) {
+			n, _ := strconv.Atoi(mm[1])
+			if n <= last || n > last+50 {
+				continue
+			}
+			// "E01-E03" means a range, "E01E02E03" a list: both end up as 1, 2, 3.
+			addRange(last, n)
+			last = n
+		}
+	}
+	if v, ok := r.num(c, m, "absolute"); ok {
+		if v >= 1900 && v <= 2099 {
+			return p, info, false // a year, not an episode
+		}
+		p.Absolute = v
+	}
+	if y, ok := r.num(c, m, "air_year"); ok {
+		mo, _ := r.num(c, m, "air_month")
+		d, _ := r.num(c, m, "air_day")
+		if mo < 1 || mo > 12 || d < 1 || d > 31 {
+			return p, info, false
+		}
+		p.AirDate = fmt.Sprintf("%04d-%02d-%02d", y, mo, d)
+	}
+	if len(p.Episodes) == 0 && p.Absolute == 0 && p.AirDate == "" {
+		if !info.seasonKnown {
+			return p, info, false
 		}
 		p.FullSeason = true
-		p.Title = titleBefore(c, loc[0])
-	default:
-		return p, false
+	}
+	if !info.seasonKnown && len(p.Episodes) > 0 {
+		p.Season = 1 // "Part 2 of 6", "Episode 5": mini-series and single-season shows
+	}
+	if t := r.get(c, m, "title"); t != "" {
+		p.Title = tidyTitle(t)
+	} else {
+		p.Title = titleBefore(c, m[0])
+	}
+	if y, ok := r.num(c, m, "year"); ok {
+		p.Year = y
 	}
 	// "Show (2019) S01E01": keep the year apart from the title.
 	if m := reYear.FindStringSubmatchIndex(" " + p.Title + " "); m != nil && m[2]-1 > 0 {
 		p.Year, _ = strconv.Atoi(p.Title[m[2]-1 : m[3]-1])
 		p.Title = strings.TrimSpace(strings.Trim(p.Title[:m[2]-1], " ("))
 	}
-	if p.Title == "" {
-		return p, false
+	return p, info, true
+}
+
+func (rs *RuleSet) parseMovie(raw string) (core.Parsed, string, bool) {
+	raw = rs.applyClean(stripExt(raw))
+	c := Clean(raw)
+	// Open brackets so years and tags inside them count: "Dune (2021) [1080p]".
+	c = reBrackets.ReplaceAllStringFunc(c, func(s string) string { return " " + strings.Trim(s, "[]{}") + " " })
+	c = strings.TrimSpace(reSpaces.ReplaceAllString(strings.NewReplacer("(", " ", ")", " ").Replace(c), " "))
+	for _, r := range rs.movie {
+		m := r.re.FindStringSubmatchIndex(c)
+		if m == nil {
+			continue
+		}
+		p := core.Parsed{Kind: core.KindMovie}
+		if t := r.get(c, m, "title"); t != "" {
+			p.Title = tidyTitle(t)
+		} else {
+			p.Title = titleBefore(c, m[0])
+		}
+		p.Year, _ = r.num(c, m, "year")
+		// "Dune 4K 2021": quality words before the year are not part of the title.
+		if loc := reTag.FindStringIndex(p.Title); loc != nil && loc[0] > 0 {
+			p.Title = strings.TrimSpace(p.Title[:loc[0]])
+		}
+		if p.Title == "" {
+			continue
+		}
+		p.Quality = VideoQuality(c)
+		Common(raw, &p)
+		if g := r.get(c, m, "group"); g != "" {
+			p.Group = strings.TrimSpace(g)
+		}
+		return p, r.Name, true
 	}
-	p.Quality = VideoQuality(c)
-	Common(raw, &p)
-	return p, true
+	return core.Parsed{Kind: core.KindMovie}, "", false
+}
+
+var reTag = regexp.MustCompile(`(?i)\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|web-?dl|webrip|bluray|blu-ray|bdrip|brrip|hdtv|dvdrip|remux|x264|x265|h264|h265|hevc|hdcam)\b`)
+
+var reAKA = regexp.MustCompile(`(?i)\s+(?:aka|a k a)\s+.*$`)
+
+// tidyTitle cleans a captured title: separators, brackets, "AKA other title".
+func tidyTitle(t string) string {
+	t = reBrackets.ReplaceAllString(Clean(t), "")
+	t = reAKA.ReplaceAllString(t, "")
+	return strings.TrimSpace(strings.Trim(reSpaces.ReplaceAllString(t, " "), " -(["))
 }
 
 // MusicQuality maps a title to a quality of quality.MusicScale ("" if unknown).

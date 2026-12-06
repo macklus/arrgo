@@ -15,6 +15,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/parse"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/textnorm"
 	"github.com/macklus/arrgo/internal/web/views"
@@ -276,8 +277,11 @@ func (s *Server) guessFile(path string) (core.MediaKind, core.Parsed) {
 		p, _ := try(core.KindBook)
 		return core.KindBook, p
 	}
-	if p, ok := try(core.KindTV); ok && (p.Episode > 0 || p.AirDate != "" || p.Absolute > 0) {
-		return core.KindTV, p
+	if _, ok := s.B.Kinds[core.KindTV]; ok {
+		// "Show.S01.1080p/E02.mkv": the folders supply what the file name lacks.
+		if p, ok := parse.TVPath(path); ok && p.Title != "" && (p.Episode > 0 || p.AirDate != "" || p.Absolute > 0) {
+			return core.KindTV, p
+		}
 	}
 	p, _ := try(core.KindMovie)
 	return core.KindMovie, p

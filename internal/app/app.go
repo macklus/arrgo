@@ -117,6 +117,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Close()
 		return nil, err
 	}
+	if err := a.LoadParseRules(ctx); err != nil {
+		a.Close()
+		return nil, err
+	}
 	a.Events = events.New()
 
 	a.Fetch = &fetch.Client{Sessions: fetchSessions{a.Cache}}
@@ -257,7 +261,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			Telegram: func() telegram.API { return a.TG },
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
 			Packs:    a.Packs, MetaPacks: a.metaPackInfo, SyncFeeds: func(ctx context.Context) (int, error) { return a.Feeds.Sync(ctx) },
-			SyncLists: func(ctx context.Context) (int, error) { return a.Lists.SyncAll(ctx, true) }},
+			SyncLists:         func(ctx context.Context) (int, error) { return a.Lists.SyncAll(ctx, true) },
+			ParseRulesChanged: a.parseRulesChanged},
 	})
 	if a.Node != nil {
 		// Friends download the published metadata packs from here, without logging in.

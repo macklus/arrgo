@@ -45,6 +45,8 @@ type Backend struct {
 	MetaPacks      func(ctx context.Context) *views.MetaPackInfo
 	SyncFeeds      func(ctx context.Context) (int, error)
 	SyncLists      func(ctx context.Context) (int, error)
+	// ParseRulesChanged reloads the name parser rules after an edit.
+	ParseRulesChanged func(ctx context.Context) error
 }
 
 // HealthChecker is what the web needs from the health checks.

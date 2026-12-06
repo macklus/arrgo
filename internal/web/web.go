@@ -96,6 +96,7 @@ func New(o Options) *Server {
 		{Href: "/settings/mediaservers", Title: "Media servers"},
 		{Href: "/settings/lists", Title: "Import lists"},
 		{Href: "/settings/exclusions", Title: "Exclusion list"},
+		{Href: "/settings/parsing", Title: "Parsing (name rules)"},
 		{Href: "/settings/telegram", Title: "Telegram account"},
 		{Href: "/settings/packs", Title: "Packs"},
 		{Href: "/settings/notifiers", Title: "Notifications"},
@@ -175,6 +176,11 @@ func New(o Options) *Server {
 	apiAuth.GET("/newznab/api", s.newznab)
 	admin.GET("/exclusions", s.exclusionsPage)
 	admin.POST("/exclusions/:id/delete", s.exclusionDelete)
+	admin.GET("/parsing", s.parsingPage)
+	admin.POST("/parsing", s.parsingSave)
+	admin.POST("/parsing/:id", s.parsingSave)
+	admin.POST("/parsing/:id/toggle", s.parsingToggle)
+	admin.POST("/parsing/:id/delete", s.parsingDelete)
 	admin.POST("/lists/sync", s.listsSync)
 
 	return s

@@ -10,6 +10,7 @@ Internal working files (design, brief, progress, decisions) live in [`dev/`](dev
 | [Volumes and paths](volumes-and-paths.md) | `/config` and `/data` layout, hardlinks, path mappings |
 | [Library and scanning](library.md) | Scans, existing libraries, missing/upgradable/unmapped, manual import, organize |
 | [Quality profiles](quality-profiles.md) | Min, max, cutoff, upgrades, size limits, delay |
+| [Name parsing](parsing.md) | How release and file names are read, builtin rules, adding your own regular expressions |
 | [Sources](sources.md) | Torznab/Newznab, RSS, Cloudflare and trawl |
 | [Telegram](telegram.md) | Account login, public and private channels, FloodWait, index packs |
 | [Download clients](download-clients.md) | qBittorrent, SABnzbd/NZBGet, Telegram, direct HTTP |

@@ -1,0 +1,186 @@
+package views
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// ParsingData feeds the Settings → Parsing page.
+type ParsingData struct {
+	Rules   []store.ParseRule
+	Edit    store.ParseRule // the form: a new rule (ID 0) or the one being edited
+	Error   string
+	Test    string
+	Explain *parse.Explanation
+}
+
+func urlQuery(s string) string { return url.QueryEscape(s) }
+
+func ruleAction(id int64) string {
+	if id == 0 {
+		return "/settings/parsing"
+	}
+	return fmt.Sprintf("/settings/parsing/%d", id)
+}
+
+// numText prints a number, or nothing for zero.
+func numText(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprint(n)
+}
+
+func episodesText(p core.Parsed) string {
+	var parts []string
+	for _, e := range p.Episodes {
+		parts = append(parts, fmt.Sprint(e))
+	}
+	return strings.Join(parts, ", ")
+}
+
+templ Parsing(p Page, d ParsingData) {
+	@layout(p) {
+		@backToSettings()
+		<p>
+			arrgo reads titles, years, seasons and episodes from release and file names with these
+			regular expressions. Rules of each kind run in priority order (lowest first); the first one that
+			yields a valid result wins. Patterns are case-insensitive and see the name without its extension,
+			with dots and underscores turned into spaces. <em>clean</em> rules run first and remove what they match.
+		</p>
+		<section>
+			<h2>Test a name</h2>
+			<form method="get" action="/settings/parsing">
+				<p><label>Release or file name (a path is read as a file inside folders) <input name="test" value={ d.Test } size="80"/></label></p>
+				<button type="submit">Parse</button>
+			</form>
+			if d.Explain != nil {
+				<p>Cleaned: <code>{ d.Explain.Cleaned }</code></p>
+				<table>
+					<thead><tr><th>As</th><th>Rule</th><th>Title</th><th>Year</th><th>Season</th><th>Episodes</th><th>Absolute</th><th>Air date</th><th>Full season</th><th>Quality</th><th>Group</th></tr></thead>
+					<tbody>
+						@explainRow("Episode / season", d.Explain.TVOK, d.Explain.TVRule, d.Explain.TV)
+						@explainRow("File path", d.Explain.PathOK, "", d.Explain.Path)
+						@explainRow("Movie", d.Explain.MovieOK, d.Explain.MovieRule, d.Explain.Movie)
+					</tbody>
+				</table>
+			}
+		</section>
+		<section>
+			<h2>Rules</h2>
+			<table>
+				<thead><tr><th>Kind</th><th>Priority</th><th>Name</th><th>Pattern</th><th>Example</th><th>State</th><th>Actions</th></tr></thead>
+				<tbody>
+					for _, r := range d.Rules {
+						<tr>
+							<td>{ r.Kind }</td>
+							<td>{ fmt.Sprint(r.Priority) }</td>
+							<td>
+								{ r.Name }
+								if r.Builtin {
+									<small>(builtin)</small>
+								}
+							</td>
+							<td><code>{ r.Pattern }</code></td>
+							<td>
+								if r.Example != "" {
+									<a href={ templ.SafeURL("/settings/parsing?test=" + urlQuery(r.Example)) }>{ r.Example }</a>
+								}
+							</td>
+							<td>
+								if r.Enabled {
+									enabled
+								} else {
+									disabled
+								}
+							</td>
+							<td>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/toggle", r.ID)) }>
+									@csrfField(p)
+									<button type="submit">
+										if r.Enabled {
+											Disable
+										} else {
+											Enable
+										}
+									</button>
+								</form>
+								if !r.Builtin {
+									<a href={ templ.SafeURL(fmt.Sprintf("/settings/parsing?edit=%d", r.ID)) }>Edit</a>
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/delete", r.ID)) }>
+										@csrfField(p)
+										<button type="submit">Delete</button>
+									</form>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</section>
+		<section>
+			if d.Edit.ID == 0 {
+				<h2>Add a rule</h2>
+			} else {
+				<h2>Edit { d.Edit.Name }</h2>
+			}
+			if d.Error != "" {
+				<p role="alert"><strong>{ d.Error }</strong></p>
+			}
+			<form method="post" action={ templ.SafeURL(ruleAction(d.Edit.ID)) }>
+				@csrfField(p)
+				<p>
+					<label>
+						Kind
+						<select name="kind">
+							for _, k := range []string{parse.RuleTV, parse.RuleMovie, parse.RuleClean} {
+								<option value={ k } selected?={ d.Edit.Kind == k }>{ k }</option>
+							}
+						</select>
+					</label>
+				</p>
+				<p><label>Name <input name="name" value={ d.Edit.Name } required/></label></p>
+				<p><label>Pattern <input name="pattern" value={ d.Edit.Pattern } size="80" required/></label></p>
+				<p><label>Priority (lower runs first; builtin rules use 10 to 150) <input name="priority" type="number" value={ fmt.Sprint(d.Edit.Priority) }/></label></p>
+				<p><label>Example name the rule must parse <input name="example" value={ d.Edit.Example } size="80"/></label></p>
+				<p><label><input type="checkbox" name="enabled" checked?={ d.Edit.Enabled || d.Edit.ID == 0 }/> Enabled</label></p>
+				<button type="submit">Save</button>
+			</form>
+			<details>
+				<summary>Named groups</summary>
+				<dl>
+					for _, g := range parse.GroupHelp {
+						<dt><code>{ "(?P<" + g.Name + ">...)" }</code></dt>
+						<dd>{ g.Help }</dd>
+					}
+				</dl>
+				<p>Example: <code>{ `\bChap (?P<season>\d+) (?P<episode>\d+)\b` }</code> reads "My Show Chap.2.14" as S02E14; the title is the text before the match.</p>
+			</details>
+		</section>
+	}
+}
+
+templ explainRow(as string, ok bool, rule string, r core.Parsed) {
+	<tr>
+		<th scope="row">{ as }</th>
+		if ok {
+			<td>{ rule }</td>
+			<td>{ r.Title }</td>
+			<td>{ numText(r.Year) }</td>
+			<td>{ fmt.Sprint(r.Season) }</td>
+			<td>{ episodesText(r) }</td>
+			<td>{ numText(r.Absolute) }</td>
+			<td>{ r.AirDate }</td>
+			<td>{ fmt.Sprint(r.FullSeason) }</td>
+			<td>{ r.Quality }</td>
+			<td>{ r.Group }</td>
+		} else {
+			<td colspan="10">not recognised</td>
+		}
+	</tr>
+}

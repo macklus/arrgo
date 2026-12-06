@@ -49,7 +49,8 @@ Only features that work today are listed here.
 
 ### Post-processing
 - Verify → unpack (rar, multi-volume rar, 7z, zip, iso, tar with xtractr; zip-slip, bomb and executable protection; archive passwords) → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
-- Release parser for movies and TV (title, year, `SxxEyy`, multi-episode, season packs, air dates, anime absolute numbers, quality, codec, language, group, PROPER/REPACK).
+- Release and file name parser for movies and TV (title, year, `SxxEyy`, `1x02`, `Cap.102`, "Season 1 Episode 2" in several languages, multi-episode, season packs, air dates, "Part 2 of 6", anime absolute numbers, quality, codec, language, group, PROPER/REPACK). Files inside downloaded packs take the season and title from their folders ("Show.S02/E05.mkv").
+- Parser rules are regular expressions stored in the database: **Settings → Parsing** tests a name, disables builtin rules and adds your own (checked against an example); the index is parsed again after each change.
 - ffprobe verification of the real resolution: lying releases are recorded with their real quality and blocklisted.
 
 ### Quality

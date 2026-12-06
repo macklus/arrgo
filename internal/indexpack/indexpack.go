@@ -335,7 +335,7 @@ func (s *Service) merge(ctx context.Context, row store.PackRow, m pack.Manifest,
 		}
 		items = append(items, item)
 	}
-	if err := s.Index.UpsertParsed(ctx, items, parse.Version); err != nil {
+	if err := s.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
 		return fail(err)
 	}
 	// The source cursor jumps to the end of the pack.

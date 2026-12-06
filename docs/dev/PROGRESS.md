@@ -308,9 +308,25 @@ Done when: each extra with its test.
 6. Own feed: `curl "http://localhost:7878/api/v1/newznab/api?t=search&q=<title>&apikey=<token>"` returns Torznab RSS.
 7. Usenet: with a SABnzbd or NZBGet and a Newznab indexer, add them in Settings and grab an NZB release.
 
+## After iteration 11 — Dev container and name parsing rules
+
+- [x] Dev container runs arrgo by itself on :7878 (`deploy/dev/arrgo-dev.sh`); `go build` works on the mounted source (git `safe.directory`); `make restart` and `make logs`
+- [x] Regex-driven name parser: clean, tv and movie rules with named groups; about 20 builtin schemes (scene, P2P, fansub, Spanish trackers, word forms in several languages, daily, mini-series, packs) (`internal/parse` rules tests)
+- [x] Files inside downloads/library take season and title from their folders (`TestTVPath`, `TestPlanSeasonFromFolder`)
+- [x] Rules stored in `parse_rules`, builtin ones synced on start; Settings → Parsing tests names, toggles builtin rules, adds/edits/deletes own rules; index re-parsed after changes (`TestParseRulesInDatabase`)
+- [x] Docs: `docs/parsing.md`, README, DECISIONS
+
+### How to test (name parsing)
+
+1. `make up`: arrgo is already on `http://localhost:7878` (no `make run` needed); `make logs` on the host follows it.
+2. **Settings → Parsing → Test a name**: try `Serie [HDTV 720p][Cap.101_103][AC3 5.1 Castellano]` (S01E01-E03, rule cap-code), `Show Name (2019)/Season 3/05 - The Title.mkv` (file path row: S03E05) and `[ www.site.com ] - Dune.2021.1080p.mkv` (movie Dune 2021).
+3. Add a rule: kind tv, name `chap`, priority 5, pattern `\bChap (?P<season>\d+) (?P<episode>\d+)\b`, example `My Show Chap.2.14.mkv` → saved; testing `My.Show.Chap.3.07.mkv` shows S03E07 with rule chap. A wrong example is refused with the reason.
+4. Disable a builtin rule (e.g. cap-code) and restart (`make restart` in the container): it stays disabled.
+5. Downloaded pack with bare names: in the container `mkdir -p "/data/downloads/manual/Show.S01.1080p" && ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=1280x720:rate=5 "/data/downloads/manual/Show.S01.1080p/E02.mkv"`, then **Library → Manual import** of that folder for a series with S01E02 wanted: the file is matched to S01E02.
+
 ## Status
 
-All 12 iterations are done. Open points for the user:
+All 12 iterations are done, plus the fixes above. Open points for the user:
 
 - The metanode maintains TMDB only (see DECISIONS "Metanode scope"); MusicBrainz/Open Library/IMDb mirrors are in the README roadmap.
 - Manual tests need real credentials: TMDB key, Jellyfin API key, Telegram api_id/api_hash and account, Plex token (optional).
