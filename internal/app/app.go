@@ -15,6 +15,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/config"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/download/direct"
 	"github.com/macklus/arrgo/internal/engine"
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/fetch"
@@ -103,6 +104,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Fetch.Solver = &fetch.Solver{URL: cfg.Solver.URL}
 	}
 	a.Registry = &registry.Registry{App: a.Repo, Fetch: a.Fetch, Log: log}
+	httpClient := &direct.Client{Dir: filepath.Join(cfg.DataDir, "downloads", "http"), Fetch: a.Fetch, Log: log}
+	a.Registry.Always = func() []core.Downloader { return []core.Downloader{httpClient} }
 	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
 		if k := a.Repo.Setting(context.Background(), SettingTMDBKey, ""); k != "" {
 			return k
