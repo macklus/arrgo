@@ -26,12 +26,13 @@ import (
 
 // fakeClient "downloads" instantly by writing a file named after the release.
 type fakeClient struct {
-	mu      sync.Mutex
-	dir     string
-	added   []string
-	empty   map[string]bool // releases that produce an empty file (fail at verify)
-	rar     map[string]bool // releases delivered as a RAR archive
-	removed []string
+	mu       sync.Mutex
+	dir      string
+	added    []string
+	empty    map[string]bool // releases that produce an empty file (fail at verify)
+	rar      map[string]bool // releases delivered as a RAR archive
+	seedDone bool
+	removed  []string
 }
 
 func (f *fakeClient) Name() string { return "fake" }
@@ -63,7 +64,14 @@ func (f *fakeClient) Add(_ context.Context, r core.Release) (string, error) {
 	return r.Title, nil
 }
 func (f *fakeClient) Status(_ context.Context, ref string) (core.Progress, error) {
-	return core.Progress{Done: true, Percent: 100, Path: filepath.Join(f.dir, ref)}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.removed {
+		if r == ref {
+			return core.Progress{}, core.ErrNotFound
+		}
+	}
+	return core.Progress{Done: true, Percent: 100, Path: filepath.Join(f.dir, ref), SeedDone: f.seedDone}, nil
 }
 func (f *fakeClient) Remove(_ context.Context, ref string, _ bool) error {
 	f.mu.Lock()
@@ -426,5 +434,48 @@ func TestSeasonPackImportedPerEpisode(t *testing.T) {
 	}
 	if len(v.client.added) != 1 {
 		t.Fatalf("no extra grabs expected: %v", v.client.added)
+	}
+}
+
+func TestNFOAndSeedingRemoval(t *testing.T) {
+	v := setup(t)
+	v.e.WriteNFO = func() bool { return true }
+	v.e.RemoveAfterSeeding = func() bool { return true }
+	ctx := context.Background()
+	v.index(t, "Tron.1982.1080p.BluRay-GRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Tron", Year: 1982, Monitored: true, IDs: map[string]string{"tmdb": "97", "imdb": "tt0084827"}}, false)
+	v.e.SearchEntity(ctx, id, false)
+	j := v.waitJob(t, id)
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(j.Imported[0]), "movie.nfo"))
+	if err != nil || !strings.Contains(string(b), `<uniqueid type="tmdb" default="true">97</uniqueid>`) || !strings.Contains(string(b), "<title>Tron</title>") {
+		t.Fatalf("nfo %s %v", b, err)
+	}
+	// Still seeding: kept. Goals met: removed from the client.
+	v.e.Tick(ctx)
+	if len(v.client.removed) != 0 {
+		t.Fatal("removed while seeding")
+	}
+	v.client.mu.Lock()
+	v.client.seedDone = true
+	v.client.mu.Unlock()
+	v.e.Tick(ctx)
+	if len(v.client.removed) != 1 || v.client.removed[0] != "Tron.1982.1080p.BluRay-GRP" {
+		t.Fatalf("removed %v", v.client.removed)
+	}
+	if _, err := os.Stat(j.Imported[0]); err != nil {
+		t.Fatal("the library file stays after the torrent is removed")
+	}
+}
+
+func TestCleanRecycle(t *testing.T) {
+	v := setup(t)
+	v.e.Now = func() time.Time { return time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC) }
+	for _, d := range []string{"2026-11-01", "2026-12-05", "2026-12-09"} {
+		os.MkdirAll(filepath.Join(v.data, ".recycle", d), 0o755)
+	}
+	n, err := v.e.CleanRecycle(7)
+	left, _ := os.ReadDir(filepath.Join(v.data, ".recycle"))
+	if err != nil || n != 1 || len(left) != 2 {
+		t.Fatalf("cleaned %d, left %v, %v", n, left, err)
 	}
 }

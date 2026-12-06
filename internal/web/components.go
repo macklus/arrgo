@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ var componentSections = []struct {
 	{"clients", store.TableClients, "Download clients"},
 	{"mediaservers", store.TableMediaServers, "Media servers"},
 	{"notifiers", store.TableNotifiers, "Notifications"},
+	{"lists", store.TableImportLists, "Import lists"},
 }
 
 func (s *Server) componentRoutes(g *echo.Group) {
@@ -183,15 +185,42 @@ func (s *Server) componentDelete(c *echo.Context, seg, table string) error {
 	return s.redirect(c, "/settings/"+seg, "Deleted.")
 }
 
+func (s *Server) exclusionsPage(c *echo.Context) error {
+	ex, err := s.App.Exclusions(c.Request().Context())
+	if err != nil {
+		return err
+	}
+	return render(c, http.StatusOK, views.Exclusions(s.settingsPage(c, "Exclusion list"), ex))
+}
+
+func (s *Server) exclusionDelete(c *echo.Context) error {
+	if err := s.App.DeleteExclusion(c.Request().Context(), paramInt(c, "id")); err != nil {
+		return err
+	}
+	return s.redirect(c, "/settings/exclusions", "Removed from the exclusion list.")
+}
+
+func (s *Server) listsSync(c *echo.Context) error {
+	if s.B.SyncLists == nil {
+		return s.redirect(c, "/settings/lists", "Import lists are not available.")
+	}
+	n, err := s.B.SyncLists(c.Request().Context())
+	if err != nil {
+		return s.redirect(c, "/settings/lists", fmt.Sprintf("Added %d items, with errors: %v", n, err))
+	}
+	return s.redirect(c, "/settings/lists", fmt.Sprintf("Added %d items.", n))
+}
+
 // General settings.
 const (
+	settingWriteNFO        = "write_nfo"
 	settingTMDBKey         = "tmdb_api_key"
 	settingUnpackPasswords = "unpack_passwords"
 )
 
 func (s *Server) generalPage(c *echo.Context) error {
 	ctx := c.Request().Context()
-	g := views.General{TMDBKeySet: s.App.Setting(ctx, settingTMDBKey, "") != "",
+	g := views.General{TMDBKeySet: s.App.Setting(ctx, settingTMDBKey, "") != "", WriteNFO: s.App.Setting(ctx, settingWriteNFO, "") == "true",
 		UnpackPasswords: s.App.Setting(ctx, settingUnpackPasswords, "")}
 	if s.B != nil && s.B.TMDBConfigured != nil {
 		g.TMDBConfigured = s.B.TMDBConfigured()
@@ -207,6 +236,13 @@ func (s *Server) generalSave(c *echo.Context) error {
 		if err := s.App.SetSetting(ctx, settingTMDBKey, k); err != nil {
 			return err
 		}
+	}
+	nfo := ""
+	if formBool(c, "write_nfo") {
+		nfo = "true"
+	}
+	if err := s.App.SetSetting(ctx, settingWriteNFO, nfo); err != nil {
+		return err
 	}
 	if err := s.App.SetSetting(ctx, settingUnpackPasswords, strings.Join(strings.Fields(c.FormValue("unpack_passwords")), "\n")); err != nil {
 		return err

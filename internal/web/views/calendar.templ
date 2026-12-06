@@ -1,0 +1,67 @@
+package views
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// CalendarEntry is one dated event.
+type CalendarEntry struct {
+	Date      time.Time
+	Title     string
+	What      string
+	URL       string
+	HasFile   bool
+	Monitored bool
+	UID       string
+}
+
+templ Calendar(p Page, es []CalendarEntry) {
+	@layout(p) {
+		<p>The last 7 and next 30 days. Subscribe from any calendar app: <code>/api/v1/calendar.ics?apikey=&lt;your API token&gt;</code> (create one in <a href="/account">Account</a>).</p>
+		<table>
+			<thead><tr><th>Date</th><th>What</th><th>Title</th><th>Downloaded</th></tr></thead>
+			<tbody>
+				for _, e := range es {
+					<tr>
+						<td><time datetime={ e.Date.Format("2006-01-02") }>{ e.Date.Format("Mon 2 Jan 2006") }</time></td>
+						<td>{ e.What }</td>
+						<td><a href={ templ.SafeURL(e.URL) }>{ e.Title }</a></td>
+						<td>{ yesNo(e.HasFile) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(es) == 0 {
+			<p>Nothing in these dates.</p>
+		}
+	}
+}
+
+templ Exclusions(p Page, ex []store.Exclusion) {
+	@layout(p) {
+		@backToSettings()
+		<p>Import lists never add these items. Add one by ticking "exclude from import lists" when deleting an item.</p>
+		<table>
+			<thead><tr><th>Kind</th><th>Item</th><th>Id</th><th>Since</th><th>Remove</th></tr></thead>
+			<tbody>
+				for _, e := range ex {
+					<tr>
+						<td>{ string(e.Kind) }</td>
+						<td>{ e.Title }</td>
+						<td>{ e.Key }</td>
+						<td>{ when(e.CreatedAt) }</td>
+						<td>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/exclusions/%d/delete", e.ID)) }>
+								@csrfField(p)
+								<button type="submit">Remove</button>
+							</form>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}

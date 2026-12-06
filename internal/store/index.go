@@ -149,22 +149,8 @@ func (x Index) Search(ctx context.Context, text string, limit int) ([]IndexedIte
 	if fts == "" {
 		return nil, nil
 	}
-	return x.query(ctx, `SELECT `+prefixCols("i.", itemCols)+` FROM items_fts f JOIN items i ON i.id = f.rowid
-		WHERE items_fts MATCH ? ORDER BY i.published_at DESC LIMIT ?`, fts, max(limit, 1))
-}
-
-func prefixCols(p, cols string) string {
-	parts := strings.Split(cols, ",")
-	for i, c := range parts {
-		c = strings.TrimSpace(c)
-		if strings.HasPrefix(c, "coalesce(") {
-			c = "coalesce(" + p + strings.TrimPrefix(c, "coalesce(")
-		} else {
-			c = p + c
-		}
-		parts[i] = c
-	}
-	return strings.Join(parts, ", ")
+	return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)
+		ORDER BY published_at DESC LIMIT ?`, fts, max(limit, 1))
 }
 
 // Item returns one item by row id.

@@ -98,6 +98,10 @@ type Config struct {
 		RetentionDays int `yaml:"retention_days"` // drop unmatched items older than this
 	} `yaml:"index"`
 
+	Recycle struct {
+		Days int `yaml:"days"` // recycle bin folders older than this are deleted (0 = keep)
+	} `yaml:"recycle"`
+
 	Backup struct {
 		Keep int `yaml:"keep"` // daily backups kept
 	} `yaml:"backup"`
@@ -137,6 +141,7 @@ func Defaults() Config {
 	c.Engine.StalledMin = 360
 	c.Index.RetentionDays = 180
 	c.Backup.Keep = 7
+	c.Recycle.Days = 7
 	c.Login.MaxAttempts = 10
 	c.Login.WindowMin = 15
 	c.Metanode.Provider = "tmdb"

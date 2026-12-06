@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -45,6 +44,7 @@ type Backend struct {
 	Packs          *indexpack.Service
 	MetaPacks      func(ctx context.Context) *views.MetaPackInfo
 	SyncFeeds      func(ctx context.Context) (int, error)
+	SyncLists      func(ctx context.Context) (int, error)
 }
 
 // HealthChecker is what the web needs from the health checks.
@@ -117,12 +117,25 @@ func (s *Server) libraryList(c *echo.Context, k core.MediaKind) error {
 			if e.Monitored {
 				continue
 			}
+		case "tag":
+			if !hasTag(e.Extra["tags"], c.QueryParam("tag")) {
+				continue
+			}
 		case "upgradable":
 			if !r.HasFile || !s.upgradable(ctx, e) {
 				continue
 			}
 		}
 		rows = append(rows, r)
+	}
+	if t := strings.TrimSpace(c.QueryParam("tag")); t != "" && filter != "tag" {
+		kept := rows[:0]
+		for _, r := range rows {
+			if hasTag(r.Entity.Extra["tags"], t) {
+				kept = append(kept, r)
+			}
+		}
+		rows = kept
 	}
 	return render(c, http.StatusOK, views.Library(p, string(k), kindPaths[k], rows, c.QueryParam("q"), filter))
 }
@@ -332,6 +345,15 @@ func (s *Server) entityFromForm(ctx context.Context, c *echo.Context, k core.Med
 	return ent, nil
 }
 
+func hasTag(tags, want string) bool {
+	for _, t := range strings.Split(tags, ",") {
+		if strings.EqualFold(strings.TrimSpace(t), strings.TrimSpace(want)) && want != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // applyMonitorOption marks which episodes of a new series are monitored:
 // all, future, missing, first_season, last_season, none.
 func applyMonitorOption(e *core.Entity, opt string) {
@@ -437,9 +459,14 @@ func (s *Server) deleteEntity(c *echo.Context, k core.MediaKind) error {
 		files, _ := s.App.FilesForEntity(ctx, e.ID)
 		for _, f := range files {
 			if root, err := s.App.RootFolder(ctx, f.RootID); err == nil {
-				_ = os.Remove(filepath.Join(root.Path, f.RelPath))
+				_ = s.B.Engine.Recycle(filepath.Join(root.Path, f.RelPath))
 			}
 			_ = s.App.DeleteFile(ctx, f.ID)
+		}
+	}
+	if formBool(c, "exclude") {
+		if key := lookupKey(e); key != "" {
+			_ = s.App.Exclude(ctx, e.Kind, key, views.EntityTitle(e))
 		}
 	}
 	jobs, _ := s.App.JobsForEntity(ctx, e.ID)

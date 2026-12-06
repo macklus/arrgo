@@ -28,6 +28,7 @@ type General struct {
 	TMDBKeySet      bool
 	TMDBConfigured  bool
 	UnpackPasswords string
+	WriteNFO        bool
 }
 
 templ Queue(p Page, rows []QueueRow) {
@@ -178,6 +179,12 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 				}
 			</tbody>
 		</table>
+		if seg == "lists" {
+			<form method="post" action="/settings/lists/sync">
+				@csrfField(p)
+				<p><button type="submit">Sync every list now</button></p>
+			</form>
+		}
 		<h2>Add</h2>
 		<ul>
 			for _, s := range specs {
@@ -200,6 +207,9 @@ templ ComponentForm(p Page, seg, table string, c store.Component, spec registry.
 			<input type="hidden" name="type" value={ c.Type }/>
 			<p><label>Name <input name="name" value={ c.Name } required/></label></p>
 			<p><label><input type="checkbox" name="enabled" checked?={ c.Enabled }/> Enabled</label></p>
+			if table == "import_lists" {
+				<p><label>Check interval (seconds) <input name="interval" type="number" min="3600" value={ fmt.Sprint(c.Interval) }/></label></p>
+			}
 			if table == "sources" {
 				<p><label>Poll interval (seconds) <input name="interval" type="number" min="60" value={ fmt.Sprint(c.Interval) }/></label></p>
 			}
@@ -302,6 +312,10 @@ templ GeneralSettings(p Page, g General) {
 				if g.TMDBKeySet {
 					<p><label><input type="checkbox" name="clear_tmdb"/> Remove the stored key</label></p>
 				}
+			</fieldset>
+			<fieldset>
+				<legend>Kodi</legend>
+				<p><label><input type="checkbox" name="write_nfo" checked?={ g.WriteNFO }/> Write .nfo files (movie.nfo, tvshow.nfo and one per episode) on import</label></p>
 			</fieldset>
 			<fieldset>
 				<legend>Unpacking</legend>

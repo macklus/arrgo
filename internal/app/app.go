@@ -21,6 +21,7 @@ import (
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/fetch"
 	"github.com/macklus/arrgo/internal/health"
+	"github.com/macklus/arrgo/internal/importlist"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/indexpack"
 	"github.com/macklus/arrgo/internal/library"
@@ -89,6 +90,7 @@ type App struct {
 	MetaTMDB *metadb.DB
 	Node     *metanode.Node
 	Feeds    *metanode.Subscriber
+	Lists    *importlist.Runner
 	Web      *web.Server
 }
 
@@ -190,6 +192,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
 		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir, Meta: a.Meta,
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
+	a.Engine.WriteNFO = func() bool { return a.Repo.Setting(context.Background(), "write_nfo", "") == "true" }
+	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log}
 	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log}
 	a.Engine.Announce = a.Notify
 	a.Engine.Unpack = &unpack.Xtractr{TmpDir: filepath.Join(cfg.DataDir, ".tmp", "unpack"),
@@ -252,7 +256,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
 			Telegram: func() telegram.API { return a.TG },
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
-			Packs:    a.Packs, MetaPacks: a.metaPackInfo, SyncFeeds: func(ctx context.Context) (int, error) { return a.Feeds.Sync(ctx) }},
+			Packs:    a.Packs, MetaPacks: a.metaPackInfo, SyncFeeds: func(ctx context.Context) (int, error) { return a.Feeds.Sync(ctx) },
+			SyncLists: func(ctx context.Context) (int, error) { return a.Lists.SyncAll(ctx, true) }},
 	})
 	if a.Node != nil {
 		// Friends download the published metadata packs from here, without logging in.
@@ -310,6 +315,7 @@ func (a *App) Start(ctx context.Context) {
 		return
 	}
 	go a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
+	go a.Lists.Run(ctx, time.Hour)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)
 	}
@@ -379,6 +385,11 @@ func (a *App) maintenance(ctx context.Context) {
 				a.Log.Info("index purged", "items", n)
 			}
 			_ = a.Cache.Purge(ctx)
+			if n, err := a.Engine.CleanRecycle(a.Cfg.Recycle.Days); err != nil {
+				a.Log.Warn("recycle bin cleanup", "err", err)
+			} else if n > 0 {
+				a.Log.Info("recycle bin cleaned", "days", n)
+			}
 		}
 	}
 }

@@ -68,7 +68,9 @@ type Engine struct {
 	// RemoveAfterSeeding reports whether torrents are removed from the client once their
 	// seeding goals are met (nil = never).
 	RemoveAfterSeeding func() bool
-	Now                func() time.Time
+	// WriteNFO reports whether Kodi .nfo files are written on import (nil = never).
+	WriteNFO func() bool
+	Now      func() time.Time
 
 	mu   sync.Mutex
 	busy map[int64]bool

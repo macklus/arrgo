@@ -56,6 +56,7 @@ const (
 	TableClients      = "download_clients"
 	TableMediaServers = "media_servers"
 	TableNotifiers    = "notifiers"
+	TableImportLists  = "import_lists"
 )
 
 func componentQuery(table string) (sel, extra string, err error) {
@@ -68,6 +69,8 @@ func componentQuery(table string) (sel, extra string, err error) {
 		return `SELECT id, name, type, config_json, enabled, 0, '[]' FROM media_servers`, "", nil
 	case TableNotifiers:
 		return `SELECT id, name, type, config_json, enabled, 0, events_json FROM notifiers`, "", nil
+	case TableImportLists:
+		return `SELECT id, name, type, config_json, enabled, interval_s, '[]' FROM import_lists`, "interval_s", nil
 	}
 	return "", "", fmt.Errorf("unknown component table %q", table)
 }

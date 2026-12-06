@@ -4,6 +4,8 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	"github.com/macklus/arrgo/internal/core"
 )
 
 // openTest opens a migrated database of the given set in a temporary folder.
@@ -102,5 +104,15 @@ func TestUsersAndTokens(t *testing.T) {
 	a.UpdateUser(ctx, id, "admin", true)
 	if _, err := a.UserByTokenHash(ctx, "hash1"); err == nil {
 		t.Fatal("disabled user's token must not resolve")
+	}
+}
+
+func TestIndexSearch(t *testing.T) {
+	x := Index{openTest(t, "index")}
+	ctx := context.Background()
+	x.UpsertParsed(ctx, []core.Item{{SourceID: 1, GUID: "a", Title: "Dune.2021.1080p", Ref: "magnet:?a", Parsed: core.Parsed{Title: "Dune"}}}, 1)
+	res, err := x.Search(ctx, "dune", 10)
+	if err != nil || len(res) != 1 || res[0].Title != "Dune.2021.1080p" {
+		t.Fatalf("%+v %v", res, err)
 	}
 }

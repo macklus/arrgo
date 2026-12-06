@@ -121,6 +121,26 @@ func init() {
 	)
 }
 
+func init() {
+	common := []Field{
+		{Key: "kind", Label: "Media kind", Type: "select", Options: []string{"movie", "tv"}, Default: "movie"},
+		{Key: "monitor", Label: "Monitor (series)", Type: "select", Options: []string{"all", "future", "first_season", "last_season", "none"}, Default: "all"},
+		{Key: "search", Label: "Search new items at once", Type: "bool", Default: "true"},
+		{Key: "unmonitored", Label: "Add unmonitored", Type: "bool"},
+	}
+	Specs = append(Specs,
+		Spec{Table: store.TableImportLists, Type: "tmdb_list", Label: "TMDB list", Fields: append([]Field{
+			{Key: "list_id", Label: "List id", Type: "text", Required: true, Help: "The number in https://www.themoviedb.org/list/<id>."},
+		}, common[1:]...)},
+		Spec{Table: store.TableImportLists, Type: "tmdb_popular", Label: "TMDB popular", Fields: append([]Field{
+			{Key: "limit", Label: "Top N", Type: "number", Default: "10"},
+		}, common...)},
+		Spec{Table: store.TableImportLists, Type: "ids", Label: "List of ids (text URL)", Fields: append([]Field{
+			{Key: "url", Label: "URL", Type: "text", Required: true, Help: "Plain text, one id per line: tmdb:603, mbid:..., olid:..."},
+		}, common...)},
+	)
+}
+
 // SpecsFor returns the specs of a table.
 func SpecsFor(table string) []Spec {
 	var out []Spec

@@ -17,6 +17,7 @@ import (
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/nfo"
 	"github.com/macklus/arrgo/internal/pipeline"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/unpack"
@@ -215,6 +216,9 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 		top.Path = media.TopFolder(keep[0].Rel, core.FolderDepth(t.handler))
 		_, _ = e.App.SaveEntity(ctx, top)
 	}
+	if e.WriteNFO != nil && e.WriteNFO() {
+		e.writeNFO(ctx, t, keep)
+	}
 	if e.Media != nil {
 		e.Media.Queue(j.Imported...)
 	}
@@ -399,4 +403,57 @@ func linkOrCopy(src, dst string) error {
 		return err
 	}
 	return os.Rename(tmp, dst)
+}
+
+// writeNFO writes Kodi .nfo files for imported movies and episodes.
+func (e *Engine) writeNFO(ctx context.Context, t target, plan []core.Placement) {
+	for _, pl := range plan {
+		dst := filepath.Join(t.root.Path, pl.Rel)
+		var err error
+		switch t.ent.Kind {
+		case core.KindMovie:
+			err = nfo.Movie(filepath.Dir(dst), t.ent)
+		case core.KindTV:
+			if t.parent == nil {
+				continue
+			}
+			ep, gerr := e.App.Entity(ctx, pl.EntityID)
+			if gerr != nil {
+				continue
+			}
+			err = nfo.Episode(dst, *t.parent, ep)
+			if err == nil {
+				err = nfo.Show(filepath.Join(t.root.Path, media.TopFolder(pl.Rel, 1)), *t.parent)
+			}
+		}
+		if err != nil {
+			e.Log.Warn("write nfo", "path", dst, "err", err)
+		}
+	}
+}
+
+// Recycle moves a file to the recycle bin (deleting items with their files).
+func (e *Engine) Recycle(path string) error { return e.recycle(path) }
+
+// CleanRecycle removes the recycle bin folders older than days.
+func (e *Engine) CleanRecycle(days int) (int, error) {
+	if e.DataDir == "" || days <= 0 {
+		return 0, nil
+	}
+	dir := filepath.Join(e.DataDir, ".recycle")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, nil
+	}
+	cut := e.now().AddDate(0, 0, -days).Format("2006-01-02")
+	n := 0
+	for _, en := range entries {
+		if en.IsDir() && len(en.Name()) == 10 && en.Name() < cut {
+			if err := os.RemoveAll(filepath.Join(dir, en.Name())); err != nil {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
 }

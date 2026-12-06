@@ -109,6 +109,7 @@ templ Library(p Page, kind, seg string, rows []EntityRow, q, filter string) {
 		}
 		<form method="get" action={ templ.SafeURL("/" + seg) } role="search">
 			<label>Title <input name="q" value={ q }/></label>
+			<label>Tag <input name="tag" size="10"/></label>
 			<label>
 				Show
 				<select name="filter">
@@ -283,6 +284,9 @@ templ Detail(p Page, d EntityDetail) {
 				<dt>Folder</dt><dd>{ d.Folder }</dd>
 				<dt>Ids</dt><dd>{ ids(d.Row.Entity) }</dd>
 				<dt>Quality profile</dt><dd>{ profileName(d.Profiles, d.Row.Entity.ProfileID) }</dd>
+				if d.Row.Entity.Extra["tags"] != "" {
+					<dt>Tags</dt><dd>{ d.Row.Entity.Extra["tags"] }</dd>
+				}
 			</dl>
 		</section>
 		if p.Can("user") {
@@ -418,7 +422,11 @@ templ Detail(p Page, d EntityDetail) {
 				</form>
 				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/%s/%d/delete", d.KindPath, d.Row.Entity.ID)) }>
 					@csrfField(p)
-					<p><label><input type="checkbox" name="delete_files"/> Also delete the files</label> <button type="submit">Delete</button></p>
+					<p>
+						<label><input type="checkbox" name="delete_files"/> Also delete the files (they go to the recycle bin)</label>
+						<label><input type="checkbox" name="exclude"/> Exclude from import lists</label>
+						<button type="submit">Delete</button>
+					</p>
 				</form>
 				<p><a href={ templ.SafeURL(fmt.Sprintf("/%s/%d/organize", d.KindPath, d.Row.Entity.ID)) }>Organize (rename files to the naming scheme)</a></p>
 			</section>

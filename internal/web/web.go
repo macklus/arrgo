@@ -94,6 +94,8 @@ func New(o Options) *Server {
 		{Href: "/settings/sources", Title: "Sources (indexers)"},
 		{Href: "/settings/clients", Title: "Download clients"},
 		{Href: "/settings/mediaservers", Title: "Media servers"},
+		{Href: "/settings/lists", Title: "Import lists"},
+		{Href: "/settings/exclusions", Title: "Exclusion list"},
 		{Href: "/settings/telegram", Title: "Telegram account"},
 		{Href: "/settings/packs", Title: "Packs"},
 		{Href: "/settings/notifiers", Title: "Notifications"},
@@ -169,6 +171,11 @@ func New(o Options) *Server {
 	s.systemRoutes(admin, apiAuth)
 	s.telegramRoutes(admin)
 	s.packRoutes(admin)
+	s.calendarRoutes(app, apiAuth)
+	apiAuth.GET("/newznab/api", s.newznab)
+	admin.GET("/exclusions", s.exclusionsPage)
+	admin.POST("/exclusions/:id/delete", s.exclusionDelete)
+	admin.POST("/lists/sync", s.listsSync)
 
 	return s
 }
