@@ -1,0 +1,100 @@
+package tmdb
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// Fake answers a tiny subset of the TMDB API.
+func Fake(t testing.TB, calls *int) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls != nil {
+			*calls++
+		}
+		if r.URL.Query().Get("api_key") != "k" && r.Header.Get("Authorization") != "Bearer a.b.c" {
+			w.WriteHeader(401)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/search/movie":
+			io.WriteString(w, `{"results":[{"id":438631,"title":"Dune","original_title":"Dune","release_date":"2021-09-15","poster_path":"/p.jpg"}]}`)
+		case "/movie/438631":
+			io.WriteString(w, `{"id":438631,"title":"Dune","release_date":"2021-09-15","runtime":155,"imdb_id":"tt1160419","status":"Released",
+				"alternative_titles":{"titles":[{"title":"Duna"}]}}`)
+		case "/search/tv":
+			io.WriteString(w, `{"results":[{"id":1399,"name":"Show","first_air_date":"2011-04-17"}]}`)
+		case "/tv/1399":
+			io.WriteString(w, `{"id":1399,"name":"Show","first_air_date":"2011-04-17","external_ids":{"imdb_id":"tt0944947","tvdb_id":121361},
+				"seasons":[{"season_number":0,"episode_count":1},{"season_number":1,"episode_count":2}]}`)
+		case "/tv/1399/season/0":
+			io.WriteString(w, `{"episodes":[{"season_number":0,"episode_number":1,"name":"Special","air_date":"2011-01-01"}]}`)
+		case "/tv/1399/season/1":
+			io.WriteString(w, `{"episodes":[{"season_number":1,"episode_number":1,"name":"Pilot","air_date":"2011-04-17"},
+				{"season_number":1,"episode_number":2,"name":"Two","air_date":"2011-04-24"}]}`)
+		case "/find/tt1160419":
+			io.WriteString(w, `{"movie_results":[{"id":438631,"title":"Dune","release_date":"2021-09-15"}]}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+}
+
+func TestMovieLookupAndGetWithCache(t *testing.T) {
+	calls := 0
+	srv := Fake(t, &calls)
+	defer srv.Close()
+	db, err := store.OpenMigrated(context.Background(), filepath.Join(t.TempDir(), "cache.db"), "cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	c := &Client{BaseURL: srv.URL, Key: func() string { return "k" }, Cache: store.Cache{DB: db}}
+	ctx := context.Background()
+	res, err := c.Lookup(ctx, core.Query{Kind: core.KindMovie, Text: "dune", Year: 2021})
+	if err != nil || len(res) != 1 || res[0].Title != "Dune" || res[0].Year != 2021 || res[0].IDs["tmdb"] != "438631" {
+		t.Fatalf("lookup: %+v %v", res, err)
+	}
+	if res[0].ImageRefs["poster"] != ImageBase+"w342/p.jpg" {
+		t.Fatalf("poster ref %q", res[0].ImageRefs["poster"])
+	}
+	e, err := c.Get(ctx, core.KindMovie, "438631")
+	if err != nil || e.IDs["imdb"] != "tt1160419" || e.Extra["runtime"] != "155" || e.Extra["alt_titles"] != "Duna" {
+		t.Fatalf("get: %+v %v", e, err)
+	}
+	before := calls
+	c.Get(ctx, core.KindMovie, "438631")
+	if calls != before {
+		t.Fatal("second Get should come from cache.db")
+	}
+	if res, err := c.Lookup(ctx, core.Query{Kind: core.KindMovie, Text: "tt1160419"}); err != nil || len(res) != 1 {
+		t.Fatalf("imdb lookup: %+v %v", res, err)
+	}
+}
+
+func TestTVAndBearer(t *testing.T) {
+	srv := Fake(t, nil)
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Key: func() string { return "a.b.c" }}
+	e, err := c.Get(context.Background(), core.KindTV, "1399")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.IDs["tvdb"] != "121361" || len(e.Children) != 3 || e.Children[2].Extra["absolute"] != "2" {
+		t.Fatalf("series: %+v", e)
+	}
+}
+
+func TestNotConfigured(t *testing.T) {
+	c := &Client{Key: func() string { return "" }}
+	if _, err := c.Lookup(context.Background(), core.Query{Kind: core.KindMovie, Text: "x"}); err == nil {
+		t.Fatal("no key must fail")
+	}
+}

@@ -133,3 +133,33 @@ type Notifier interface {
 type Fetcher interface {
 	Do(ctx context.Context, req *http.Request) (*http.Response, error)
 }
+
+// Placement maps a downloaded file to its destination inside a root folder.
+type Placement struct {
+	Src      string // absolute path of the downloaded (or unpacked) file
+	EntityID int64
+	Rel      string // destination relative to the root folder
+	Quality  string
+}
+
+// MediaHandler is what the core needs from a media kind plugin (movies, TV, music, books).
+// The core only talks to kinds through this interface.
+type MediaHandler interface {
+	Kind() MediaKind
+	Parser
+	// Scale is the default quality scale of the kind, lowest first.
+	Scale() []string
+	// Titles returns the normalised titles a release may use for the entity.
+	Titles(e Entity, parent *Entity) []string
+	// Match reports whether a parsed release is for target (parent is the series of an episode).
+	Match(target Entity, parent *Entity, p Parsed) bool
+	// Query builds the active search for target.
+	Query(target Entity, parent *Entity) Query
+	// Folder is the folder of a new top-level entity inside its root folder.
+	Folder(e Entity) string
+	// MediaFile reports whether a downloaded file belongs to this kind.
+	MediaFile(name string, size int64) bool
+	// Plan places downloaded files. target is what was grabbed; siblings are the other
+	// entities a pack may contain (episodes of the same series).
+	Plan(target Entity, parent *Entity, siblings []Entity, files []string, quality string) ([]Placement, error)
+}

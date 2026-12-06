@@ -1,0 +1,261 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/textnorm"
+)
+
+// Index is the repository over index.db. It implements core.IndexRepo.
+type Index struct{ *DB }
+
+var _ core.IndexRepo = Index{}
+
+// itemExtra holds the parsed fields without their own column.
+type itemExtra struct {
+	Episodes   []int  `json:"episodes,omitempty"`
+	FullSeason bool   `json:"full_season,omitempty"`
+	AirDate    string `json:"air_date,omitempty"`
+	Absolute   int    `json:"absolute,omitempty"`
+	Artist     string `json:"artist,omitempty"`
+	Author     string `json:"author,omitempty"`
+	ParsedName string `json:"parsed_title,omitempty"`
+}
+
+const batchSize = 1000
+
+// UpsertParsed stores items with the given parser version, in batches of ~1000 per transaction.
+// Existing (source_id, guid) rows are refreshed (seeders, size) but keep their id and seen_at.
+func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer int) error {
+	for start := 0; start < len(items); start += batchSize {
+		end := min(start+batchSize, len(items))
+		err := x.Tx(ctx, func(tx *sql.Tx) error {
+			stmt, err := tx.PrepareContext(ctx, `INSERT INTO items(source_id, guid, title, title_norm, size, published_at, source_ref,
+				kind, year, season, episode, quality, codec, lang, grp, parsed_ver, seeders, info_url, proper, extra_json, seen_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+				ON CONFLICT(source_id, guid) DO UPDATE SET title = excluded.title, title_norm = excluded.title_norm,
+					size = excluded.size, source_ref = excluded.source_ref, kind = excluded.kind, year = excluded.year,
+					season = excluded.season, episode = excluded.episode, quality = excluded.quality, codec = excluded.codec,
+					lang = excluded.lang, grp = excluded.grp, parsed_ver = excluded.parsed_ver, seeders = excluded.seeders,
+					info_url = excluded.info_url, proper = excluded.proper, extra_json = excluded.extra_json`)
+			if err != nil {
+				return err
+			}
+			defer stmt.Close()
+			for _, it := range items[start:end] {
+				p := it.Parsed
+				ex, _ := json.Marshal(itemExtra{Episodes: p.Episodes, FullSeason: p.FullSeason, AirDate: p.AirDate,
+					Absolute: p.Absolute, Artist: p.Artist, Author: p.Author, ParsedName: p.Title})
+				var pub int64
+				if !it.PublishedAt.IsZero() {
+					pub = it.PublishedAt.Unix()
+				}
+				if _, err := stmt.ExecContext(ctx, it.SourceID, it.GUID, it.Title, textnorm.Title(p.Title), it.Size, pub, string(it.Ref),
+					string(p.Kind), p.Year, p.Season, p.Episode, p.Quality, p.Codec, p.Lang, p.Group, parsedVer,
+					it.Seeders, it.InfoURL, p.Proper, string(ex)); err != nil {
+					return fmt.Errorf("upsert item %s: %w", it.GUID, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Upsert implements core.IndexRepo with parser version 0 (callers that parse use UpsertParsed).
+func (x Index) Upsert(ctx context.Context, items []core.Item) error { return x.UpsertParsed(ctx, items, 0) }
+
+const itemCols = `id, source_id, guid, title, coalesce(size, 0), coalesce(published_at, 0), source_ref, coalesce(kind, ''),
+	coalesce(year, 0), coalesce(season, 0), coalesce(episode, 0), coalesce(quality, ''), coalesce(codec, ''), coalesce(lang, ''),
+	coalesce(grp, ''), seeders, info_url, proper, extra_json, seen_at`
+
+// IndexedItem is an item plus the time arrgo first saw it.
+type IndexedItem struct {
+	core.Item
+	SeenAt time.Time
+}
+
+func scanItem(sc interface{ Scan(...any) error }) (IndexedItem, error) {
+	var it IndexedItem
+	var pub, seen int64
+	var ex string
+	p := &it.Parsed
+	err := sc.Scan(&it.ID, &it.SourceID, &it.GUID, &it.Title, &it.Size, &pub, &it.Ref, &p.Kind, &p.Year, &p.Season, &p.Episode,
+		&p.Quality, &p.Codec, &p.Lang, &p.Group, &it.Seeders, &it.InfoURL, &p.Proper, &ex, &seen)
+	if err != nil {
+		return it, err
+	}
+	if pub > 0 {
+		it.PublishedAt = time.Unix(pub, 0)
+	}
+	it.SeenAt = time.Unix(seen, 0)
+	var e itemExtra
+	_ = json.Unmarshal([]byte(ex), &e)
+	p.Episodes, p.FullSeason, p.AirDate, p.Absolute, p.Artist, p.Author, p.Title = e.Episodes, e.FullSeason, e.AirDate, e.Absolute, e.Artist, e.Author, e.ParsedName
+	return it, nil
+}
+
+func (x Index) query(ctx context.Context, q string, args ...any) ([]IndexedItem, error) {
+	rows, err := x.R.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []IndexedItem
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// ByTitles returns the items of a kind whose parsed title is one of the normalised titles.
+// season > 0 restricts to that season.
+func (x Index) ByTitles(ctx context.Context, kind core.MediaKind, titles []string, season int) ([]IndexedItem, error) {
+	if len(titles) == 0 {
+		return nil, nil
+	}
+	q := `SELECT ` + itemCols + ` FROM items WHERE kind = ? AND title_norm IN (` + strings.TrimSuffix(strings.Repeat("?,", len(titles)), ",") + `)`
+	args := []any{kind}
+	for _, t := range titles {
+		args = append(args, t)
+	}
+	if season > 0 {
+		q += ` AND season = ?`
+		args = append(args, season)
+	}
+	q += ` ORDER BY published_at DESC LIMIT 2000`
+	return x.query(ctx, q, args...)
+}
+
+// Search runs a full-text search over item titles (manual search).
+func (x Index) Search(ctx context.Context, text string, limit int) ([]IndexedItem, error) {
+	fts := textnorm.FTSQuery(textnorm.Title(text))
+	if fts == "" {
+		return nil, nil
+	}
+	return x.query(ctx, `SELECT `+prefixCols("i.", itemCols)+` FROM items_fts f JOIN items i ON i.id = f.rowid
+		WHERE items_fts MATCH ? ORDER BY i.published_at DESC LIMIT ?`, fts, max(limit, 1))
+}
+
+func prefixCols(p, cols string) string {
+	parts := strings.Split(cols, ",")
+	for i, c := range parts {
+		c = strings.TrimSpace(c)
+		if strings.HasPrefix(c, "coalesce(") {
+			c = "coalesce(" + p + strings.TrimPrefix(c, "coalesce(")
+		} else {
+			c = p + c
+		}
+		parts[i] = c
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Item returns one item by row id.
+func (x Index) Item(ctx context.Context, id int64) (IndexedItem, error) {
+	it, err := scanItem(x.R.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return it, core.ErrNotFound
+	}
+	return it, err
+}
+
+// Recent lists the newest items (optionally of one source).
+func (x Index) Recent(ctx context.Context, sourceID int64, limit int) ([]IndexedItem, error) {
+	if sourceID > 0 {
+		return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE source_id = ? ORDER BY id DESC LIMIT ?`, sourceID, max(limit, 1))
+	}
+	return x.query(ctx, `SELECT `+itemCols+` FROM items ORDER BY id DESC LIMIT ?`, max(limit, 1))
+}
+
+// Find implements core.IndexRepo: items of the query kind whose title matches q.Text.
+func (x Index) Find(ctx context.Context, q core.Query) ([]core.Item, error) {
+	its, err := x.ByTitles(ctx, q.Kind, []string{textnorm.Title(q.Text)}, q.Season)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.Item, 0, len(its))
+	for _, it := range its {
+		out = append(out, it.Item)
+	}
+	return out, nil
+}
+
+// Cursor implements core.IndexRepo.
+func (x Index) Cursor(ctx context.Context, sourceID int64) (string, error) {
+	var c sql.NullString
+	err := x.R.QueryRowContext(ctx, `SELECT cursor FROM source_cursors WHERE source_id = ?`, sourceID).Scan(&c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return c.String, err
+}
+
+// SetCursor implements core.IndexRepo.
+func (x Index) SetCursor(ctx context.Context, sourceID int64, cursor string) error {
+	_, err := x.W.ExecContext(ctx, `INSERT INTO source_cursors(source_id, cursor, last_poll_at) VALUES (?, ?, unixepoch())
+		ON CONFLICT(source_id) DO UPDATE SET cursor = excluded.cursor, last_poll_at = excluded.last_poll_at`, sourceID, cursor)
+	return err
+}
+
+// Stale returns up to limit items parsed with an older parser version.
+func (x Index) Stale(ctx context.Context, parsedVer, limit int) ([]IndexedItem, error) {
+	return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE parsed_ver < ? LIMIT ?`, parsedVer, limit)
+}
+
+// CountBySource returns the number of items per source id.
+func (x Index) CountBySource(ctx context.Context) map[int64]int {
+	out := map[int64]int{}
+	rows, err := x.R.QueryContext(ctx, `SELECT source_id, count(*) FROM items GROUP BY source_id`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var n int
+		rows.Scan(&id, &n)
+		out[id] = n
+	}
+	return out
+}
+
+// Purge deletes items first seen before cutoff whose normalised title is not in keep.
+func (x Index) Purge(ctx context.Context, cutoff time.Time, keep []string) (int64, error) {
+	q := `DELETE FROM items WHERE seen_at < ?`
+	args := []any{cutoff.Unix()}
+	if len(keep) > 0 {
+		q += ` AND title_norm NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(keep)), ",") + `)`
+		for _, k := range keep {
+			args = append(args, k)
+		}
+	}
+	res, err := x.W.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// DeleteSource removes the items and cursor of a source.
+func (x Index) DeleteSource(ctx context.Context, sourceID int64) error {
+	if _, err := x.W.ExecContext(ctx, `DELETE FROM items WHERE source_id = ?`, sourceID); err != nil {
+		return err
+	}
+	_, err := x.W.ExecContext(ctx, `DELETE FROM source_cursors WHERE source_id = ?`, sourceID)
+	return err
+}

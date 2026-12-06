@@ -1,0 +1,330 @@
+// Package tmdb is the TMDB metadata provider (movies and TV) with answers cached in cache.db.
+package tmdb
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/metadata"
+)
+
+// DefaultURL is the TMDB v3 API base.
+const DefaultURL = "https://api.themoviedb.org/3"
+
+// ImageBase prefixes poster and backdrop paths (references only, never downloaded).
+const ImageBase = "https://image.tmdb.org/t/p/"
+
+// Client talks to the TMDB API.
+type Client struct {
+	BaseURL string
+	Key     func() string // v3 API key or v4 read token; read on every call (editable in settings)
+	HTTP    *http.Client
+	Cache   metadata.Cache // nil = no cache
+	// Called is incremented on every real API call (tests and metanode statistics).
+	Called func()
+}
+
+var _ core.MetadataProvider = (*Client)(nil)
+
+func (c *Client) Name() string { return "tmdb" }
+
+func (c *Client) Kinds() []core.MediaKind { return []core.MediaKind{core.KindMovie, core.KindTV} }
+
+// Configured reports whether a key is set.
+func (c *Client) Configured() bool { return c.Key != nil && c.Key() != "" }
+
+func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Duration, out any) error {
+	key := ""
+	if c.Key != nil {
+		key = c.Key()
+	}
+	if key == "" {
+		return metadata.ErrNotConfigured
+	}
+	base := c.BaseURL
+	if base == "" {
+		base = DefaultURL
+	}
+	if q == nil {
+		q = url.Values{}
+	}
+	cacheKey := "tmdb:" + path + "?" + q.Encode()
+	if c.Cache != nil {
+		if b, ok := c.Cache.Get(ctx, cacheKey); ok {
+			return json.Unmarshal(b, out)
+		}
+	}
+	bearer := strings.Count(key, ".") == 2 // v4 read access tokens are JWTs
+	if !bearer {
+		q.Set("api_key", key)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+path+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	if bearer {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 20 * time.Second}
+	}
+	if c.Called != nil {
+		c.Called()
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("tmdb %s: %w", path, err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return fmt.Errorf("tmdb %s: %w", path, err)
+	}
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("tmdb %s: %w", path, core.ErrNotFound)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return &core.RetryAfterError{After: time.Duration(max(after, 1)) * time.Second, Err: fmt.Errorf("tmdb rate limit")}
+	case resp.StatusCode >= 400:
+		return fmt.Errorf("tmdb %s: HTTP %d", path, resp.StatusCode)
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return fmt.Errorf("tmdb %s: %w", path, err)
+	}
+	if c.Cache != nil {
+		_ = c.Cache.Put(ctx, cacheKey, b, ttl)
+	}
+	return nil
+}
+
+type searchResult struct {
+	ID            int64  `json:"id"`
+	Title         string `json:"title"`
+	Name          string `json:"name"`
+	OriginalTitle string `json:"original_title"`
+	OriginalName  string `json:"original_name"`
+	ReleaseDate   string `json:"release_date"`
+	FirstAirDate  string `json:"first_air_date"`
+	Overview      string `json:"overview"`
+	PosterPath    string `json:"poster_path"`
+	BackdropPath  string `json:"backdrop_path"`
+}
+
+func year(date string) int {
+	if len(date) < 4 {
+		return 0
+	}
+	y, _ := strconv.Atoi(date[:4])
+	return y
+}
+
+func images(poster, backdrop string) map[string]string {
+	m := map[string]string{}
+	if poster != "" {
+		m["poster"] = ImageBase + "w342" + poster
+	}
+	if backdrop != "" {
+		m["fanart"] = ImageBase + "w1280" + backdrop
+	}
+	return m
+}
+
+func (r searchResult) entity(kind core.MediaKind) core.Entity {
+	e := core.Entity{Kind: kind, Overview: r.Overview, IDs: map[string]string{"tmdb": strconv.FormatInt(r.ID, 10)},
+		ImageRefs: images(r.PosterPath, r.BackdropPath), Extra: map[string]string{}}
+	if kind == core.KindTV {
+		e.Title, e.Year = r.Name, year(r.FirstAirDate)
+		if r.OriginalName != r.Name {
+			e.Extra["original_title"] = r.OriginalName
+		}
+	} else {
+		e.Title, e.Year = r.Title, year(r.ReleaseDate)
+		if r.OriginalTitle != r.Title {
+			e.Extra["original_title"] = r.OriginalTitle
+		}
+	}
+	return e
+}
+
+// Lookup searches movies or series by text (and year). "tmdb:123" or "imdb:tt123" look up by id.
+func (c *Client) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
+	text := strings.TrimSpace(q.Text)
+	if strings.HasPrefix(text, "tmdb:") {
+		e, err := c.Get(ctx, q.Kind, strings.TrimPrefix(text, "tmdb:"))
+		if err != nil {
+			return nil, err
+		}
+		return []core.Entity{*e}, nil
+	}
+	if strings.HasPrefix(text, "imdb:") || strings.HasPrefix(text, "tt") {
+		return c.findIMDb(ctx, q.Kind, strings.TrimPrefix(text, "imdb:"))
+	}
+	path, yearKey := "/search/movie", "year"
+	if q.Kind == core.KindTV {
+		path, yearKey = "/search/tv", "first_air_date_year"
+	}
+	v := url.Values{"query": {text}, "include_adult": {"false"}}
+	if q.Year > 0 {
+		v.Set(yearKey, strconv.Itoa(q.Year))
+	}
+	var res struct {
+		Results []searchResult `json:"results"`
+	}
+	if err := c.get(ctx, path, v, 24*time.Hour, &res); err != nil {
+		return nil, err
+	}
+	out := make([]core.Entity, 0, len(res.Results))
+	for _, r := range res.Results {
+		out = append(out, r.entity(q.Kind))
+	}
+	return out, nil
+}
+
+func (c *Client) findIMDb(ctx context.Context, kind core.MediaKind, imdb string) ([]core.Entity, error) {
+	var res struct {
+		Movie []searchResult `json:"movie_results"`
+		TV    []searchResult `json:"tv_results"`
+	}
+	if err := c.get(ctx, "/find/"+url.PathEscape(imdb), url.Values{"external_source": {"imdb_id"}}, 7*24*time.Hour, &res); err != nil {
+		return nil, err
+	}
+	src := res.Movie
+	if kind == core.KindTV {
+		src = res.TV
+	}
+	var out []core.Entity
+	for _, r := range src {
+		out = append(out, r.entity(kind))
+	}
+	return out, nil
+}
+
+type movieDetails struct {
+	searchResult
+	Runtime           int    `json:"runtime"`
+	Status            string `json:"status"`
+	IMDbID            string `json:"imdb_id"`
+	AlternativeTitles struct {
+		Titles []struct {
+			Title string `json:"title"`
+		} `json:"titles"`
+	} `json:"alternative_titles"`
+}
+
+type tvDetails struct {
+	searchResult
+	Status      string `json:"status"`
+	EpisodeRun  []int  `json:"episode_run_time"`
+	ExternalIDs struct {
+		IMDbID string `json:"imdb_id"`
+		TVDBID int64  `json:"tvdb_id"`
+	} `json:"external_ids"`
+	AlternativeTitles struct {
+		Results []struct {
+			Title string `json:"title"`
+		} `json:"results"`
+	} `json:"alternative_titles"`
+	Seasons []struct {
+		SeasonNumber int `json:"season_number"`
+		EpisodeCount int `json:"episode_count"`
+	} `json:"seasons"`
+	Genres []struct {
+		Name string `json:"name"`
+	} `json:"genres"`
+}
+
+type seasonDetails struct {
+	Episodes []struct {
+		EpisodeNumber int    `json:"episode_number"`
+		SeasonNumber  int    `json:"season_number"`
+		Name          string `json:"name"`
+		AirDate       string `json:"air_date"`
+		Overview      string `json:"overview"`
+	} `json:"episodes"`
+}
+
+// Get returns one movie, or one series with all its episodes as Children.
+func (c *Client) Get(ctx context.Context, kind core.MediaKind, id string) (*core.Entity, error) {
+	if kind == core.KindTV {
+		return c.getTV(ctx, id)
+	}
+	var d movieDetails
+	if err := c.get(ctx, "/movie/"+url.PathEscape(id), url.Values{"append_to_response": {"alternative_titles"}}, 7*24*time.Hour, &d); err != nil {
+		return nil, err
+	}
+	e := d.entity(core.KindMovie)
+	if d.IMDbID != "" {
+		e.IDs["imdb"] = d.IMDbID
+	}
+	if d.Runtime > 0 {
+		e.Extra["runtime"] = strconv.Itoa(d.Runtime)
+	}
+	e.Extra["status"] = d.Status
+	e.Extra["release_date"] = d.ReleaseDate
+	var alts []string
+	for _, t := range d.AlternativeTitles.Titles {
+		alts = append(alts, t.Title)
+	}
+	if len(alts) > 0 {
+		e.Extra["alt_titles"] = strings.Join(alts, "|")
+	}
+	return &e, nil
+}
+
+func (c *Client) getTV(ctx context.Context, id string) (*core.Entity, error) {
+	var d tvDetails
+	if err := c.get(ctx, "/tv/"+url.PathEscape(id), url.Values{"append_to_response": {"external_ids,alternative_titles"}}, 24*time.Hour, &d); err != nil {
+		return nil, err
+	}
+	e := d.entity(core.KindTV)
+	if d.ExternalIDs.IMDbID != "" {
+		e.IDs["imdb"] = d.ExternalIDs.IMDbID
+	}
+	if d.ExternalIDs.TVDBID > 0 {
+		e.IDs["tvdb"] = strconv.FormatInt(d.ExternalIDs.TVDBID, 10)
+	}
+	e.Extra["status"] = d.Status
+	if len(d.EpisodeRun) > 0 {
+		e.Extra["runtime"] = strconv.Itoa(d.EpisodeRun[0])
+	}
+	for _, g := range d.Genres {
+		if g.Name == "Animation" {
+			e.Extra["genre_animation"] = "true"
+		}
+	}
+	var alts []string
+	for _, t := range d.AlternativeTitles.Results {
+		alts = append(alts, t.Title)
+	}
+	if len(alts) > 0 {
+		e.Extra["alt_titles"] = strings.Join(alts, "|")
+	}
+	abs := 0
+	for _, s := range d.Seasons {
+		var sd seasonDetails
+		if err := c.get(ctx, fmt.Sprintf("/tv/%s/season/%d", url.PathEscape(id), s.SeasonNumber), nil, 24*time.Hour, &sd); err != nil {
+			return nil, err
+		}
+		for _, ep := range sd.Episodes {
+			child := core.Entity{Kind: core.KindTV, Title: ep.Name, Season: ep.SeasonNumber, Episode: ep.EpisodeNumber,
+				Overview: ep.Overview, Year: year(ep.AirDate), Extra: map[string]string{"air_date": ep.AirDate}}
+			if ep.SeasonNumber > 0 {
+				abs++
+				child.Extra["absolute"] = strconv.Itoa(abs)
+			}
+			e.Children = append(e.Children, child)
+		}
+	}
+	return &e, nil
+}
