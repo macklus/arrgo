@@ -11,6 +11,11 @@ services:
     command: sleep infinity          # inside: `make run`
     environment:
       ARRGO_CONFIG: /src/config.dev.yaml
+      # Service URLs for `go test -tags=integration` (make it).
+      ARRGO_IT_QBITTORRENT: http://qbittorrent:8080
+      ARRGO_IT_JELLYFIN: http://jellyfin:8096
+      ARRGO_IT_JACKETT: http://jackett:9117
+      ARRGO_IT_TRAWL: http://trawl:8191/v1
     ports:
       - "7878:7878"
     volumes:
@@ -41,6 +46,7 @@ services:
     volumes:
       - qbit-config:/config
       - arrgo-data:/data            # same /data path as arrgo (hardlinks)
+      - ./deploy/dev/qbittorrent-init.sh:/custom-cont-init.d/10-arrgo.sh:ro   # API without the random password
 
   jackett:                          # test Torznab indexers
     image: lscr.io/linuxserver/jackett:latest
