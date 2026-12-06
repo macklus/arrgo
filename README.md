@@ -18,6 +18,7 @@ Only features that work today are listed here.
 - User management for admins (create, role, disable, reset password, delete; the last admin is protected).
 - Per-IP login limiter with `Retry-After`.
 - Live updates over Server-Sent Events (`/events`).
+- User requests with admin approval (or auto-approve per user), availability tracking and notifications.
 - REST API for profiles, root folders, users, library items, lookup, search, queue, wanted, history and blocklist.
 
 ### Library
@@ -76,7 +77,7 @@ Only features that work today are listed here.
 - Library: music and books.
 - Downloads: SABnzbd/NZBGet.
 - Sharing: signed index and metadata packs, metanode mode.
-- User requests with approval, calendar and iCal, import lists.
+- Calendar and iCal, import lists.
 
 Order and scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) section 11.
 

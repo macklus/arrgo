@@ -5,7 +5,7 @@
 | Role | Can |
 | --- | --- |
 | `admin` | Everything: settings, adding and deleting library items, grabbing releases, removing downloads. |
-| `user` | What a viewer can, plus searching (search now, interactive search, search all wanted) and requesting (iteration 7). |
+| `user` | What a viewer can, plus searching (search now, interactive search, search all wanted) and requesting. |
 | `viewer` | Read only: library, queue, wanted, history, blocklist. |
 
 The first user is created at `/setup` and is always `admin`. Admins manage the others in
@@ -13,6 +13,20 @@ The first user is created at `/setup` and is always `admin`. Admins manage the o
 disable or delete the last enabled admin, and an admin cannot delete themselves.
 
 Every user changes their own password and manages their API tokens in **Account** (`/account`).
+
+## Requests
+
+Users (role `user`) ask for movies, series, albums and books in **Requests → New request**: they
+search the metadata provider (or type a title) and press **Request**. Requests for items already in
+the library or already requested are refused.
+
+Admins see every request in **Requests** and **Approve** (optionally choosing the root folder and
+profile) or **Decline** (with a reason). Approving adds the item to the library, monitored, and
+searches it at once. The request becomes **available** when the files are imported. Users see only
+their own requests and can withdraw them while pending.
+
+Admin requests are approved at once. **Settings → Users → Auto-approve requests** does the same for
+trusted users. New, approved, declined and available requests send `request` notifications.
 
 ## Login limiter
 
@@ -64,6 +78,10 @@ Base path `/api/v1`. JSON in and out. Errors: `{"error": "<message>"}` with the 
 | GET | `/wanted` | viewer | Items waiting for a release |
 | GET | `/history?entity_id=&limit=&offset=` | viewer | Events: added, grabbed, imported, upgraded, failed, deleted |
 | GET | `/blocklist` | viewer | Blocked releases |
+| GET | `/requests?status=` | viewer | Requests (own ones; admins see all). Status: pending, approved, declined, available |
+| POST | `/requests` | user | Request: `{"kind":"movie","key":"tmdb:329865"}` or `{"kind":"book","title":"Dune","year":1965,"extra":{"author":"Frank Herbert"}}` |
+| POST | `/requests/{id}/approve` | admin | Approve (optional `{"root_id":1,"profile_id":2}`) |
+| POST | `/requests/{id}/decline?note=` | admin | Decline |
 | GET | `/system/status` | viewer | Version and uptime |
 | GET | `/system/health` | admin | Health check results |
 | POST | `/system/backup` | admin | Write a backup of app.db now |

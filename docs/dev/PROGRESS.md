@@ -189,3 +189,24 @@ Needs a TMDB key and an indexer with TV (Jackett, category 5000).
 3. With every episode missing, arrgo prefers a season pack: **Queue** shows a single download for the season.
 4. When it finishes, the series page lists each episode with its file, under `/data/media/tv/<Show> (<Year>) {tvdb-<id>}/Season 01/<Show> - S01E01 - <Title> [<Quality>].mkv`.
 5. Toggle an episode's monitoring, unmonitor a season, use **Search season** and **Refresh episodes**.
+
+## Iteration 7 — User requests
+
+- [x] Migration app/0006: request details, decision, note; per-user auto-approve
+- [x] Requests repository (duplicates refused while open)
+- [x] Web: new request with metadata search or by title, list per user / all for admins, approve with root folder and profile, decline with reason, withdraw
+- [x] Approval adds the item and searches it; requests become available when imported
+- [x] Auto-approve per user (Settings → Users), admins auto-approved
+- [x] `request` notifications; REST API
+- [x] Tests: app test (viewer refused, user requests, admin approves, downloaded, available, auto-approve)
+- [x] Docs and README
+
+Done when: a `user` requests, the admin approves and it is downloaded.
+
+### How to test (iteration 7)
+
+1. As admin, **Settings → Users**: create `alice` with role `user`.
+2. Log in as `alice` (private window) → **Requests → New request: movie** → search a film → **Request**. The list shows it *pending*; alice has no Settings and cannot approve.
+3. As admin, **Requests → pending** → choose root folder/profile → **Approve**. The movie appears in **Movies** and is searched; **Queue** shows the download.
+4. When imported, alice's **Requests** shows it *available*.
+5. Tick **Auto-approve requests** for alice: her next request is approved without the admin.
