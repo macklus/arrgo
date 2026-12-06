@@ -8,10 +8,10 @@ arrgo uses two volumes.
 /config
 ├── config.yaml
 ├── db/{app,index,cache}.db      SQLite databases (WAL)
-├── meta/meta-<provider>.db      metadata imported from packs (planned)
-├── telegram/<account>.session   Telegram sessions (planned)
-├── keys/                        signing keys for packs (planned)
-├── packs/{incoming,outgoing}    index and metadata packs (planned)
+├── meta/meta-<provider>.db      metadata imported from packs (or maintained by a metanode)
+├── telegram/main.session        Telegram session of the account
+├── keys/ed25519                 signing key for packs (your publisher identity)
+├── packs/{incoming,outgoing}    index and metadata packs (outgoing/meta on a metanode)
 ├── backups/                     daily app.db copies
 └── logs/
 ```
@@ -21,6 +21,7 @@ arrgo uses two volumes.
 | `app.db` | users, sessions, settings, library, profiles, jobs, history, blocklist, requests | critical |
 | `index.db` | items from every source + full-text index | regenerable |
 | `cache.db` | API responses, fetch sessions | disposable |
+| `meta/meta-tmdb.db` | metadata from packs | regenerable (sync the feeds again) |
 
 ## `/data` — downloads and media
 

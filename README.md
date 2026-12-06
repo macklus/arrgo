@@ -70,6 +70,7 @@ Only features that work today are listed here.
 - Daily hot backup of `app.db` with retention, manual backup and download from Settings → Backups.
 
 ### Sharing
+- Metanode mode: one instance mirrors TMDB (daily ID exports, details, `/changes`) and publishes signed full and delta metadata packs; friends subscribe to its feed and resolve movies and series locally, without a TMDB key.
 - Signed index packs (`tar.zst`, ed25519) of Telegram channels: full or delta export, posting to the channel with `#arrgo-index`, import by upload, URL or channel detection; trust on first use per publisher, impersonation refused, MTProto sampling before merging, cursor jump.
 
 ### Configuration
@@ -79,7 +80,6 @@ Only features that work today are listed here.
 
 - Library: music and books.
 - Downloads: SABnzbd/NZBGet.
-- Sharing: metadata packs and metanode mode.
 - Calendar and iCal, import lists.
 
 Order and scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) section 11.

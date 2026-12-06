@@ -23,7 +23,7 @@ Booleans accept `true/false/1/0`.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `mode` | `serve` | `serve` runs the full application; `metanode` (planned) only maintains a metadata provider. |
+| `mode` | `serve` | `serve` runs the full application; `metanode` only maintains a metadata provider and publishes packs (see [packs](packs.md)). |
 | `listen` | `:7878` | HTTP listen address. |
 | `secure_cookie` | `false` | Mark the session and CSRF cookies `Secure`. Set to `true` behind an HTTPS reverse proxy. |
 | `base_url` | empty | Public URL of the instance, used in links sent outside (feeds, iCal, notifications). |
@@ -48,8 +48,13 @@ Booleans accept `true/false/1/0`.
 | `backup.keep` | `7` | Daily `app.db` backups kept in `/config/backups`. |
 | `login.max_attempts` | `10` | Failed logins allowed per IP in the window. |
 | `login.window_minutes` | `15` | Window of the login limiter. |
-| `metanode.provider` | `tmdb` | Provider maintained in metanode mode (planned). |
-| `metanode.interval_min` | `1440` | Delta pack interval in metanode mode (planned). |
+| `metanode.provider` | `tmdb` | Provider maintained in metanode mode (only `tmdb`). |
+| `metanode.interval_min` | `1440` | Sync and delta pack interval in metanode mode. |
+| `metanode.export_url` | `https://files.tmdb.org/p/exports` | Base of TMDB's daily ID exports. |
+| `metanode.min_popularity` | `5` | Titles below this TMDB popularity are not mirrored. |
+| `metanode.max_items` | `0` | Cap per kind on the first seed (0 = no cap). |
+| `metanode.full_every_days` | `7` | A new full metadata pack every this many days; deltas in between. |
+| `metadata.feed_sync_minutes` | `360` | How often metadata pack feeds (Settings → Packs) are checked. |
 
 ## Example
 

@@ -136,3 +136,11 @@ Decision: index packs export Telegram channels only (references `tg://<channel_i
 
 ## 2026-12-06 — Trust policy for packs
 Decision: trust on first use per publisher key. Packs an admin uploads or fetches by URL trust a new publisher at once (the admin chose the file); packs discovered in channels from unknown publishers wait for approval. A known publisher name with another key is refused. Trust can be changed to auto/ask/blocked.
+
+## 2026-12-06 — Metanode scope: TMDB, popularity-bounded mirror
+Context: DESIGN section 6 lists TMDB, MusicBrainz (dump + replication), Open Library (monthly dump) and IMDb TSV + Wikidata as metanode providers; mirroring all of TMDB means ~1M API calls, and the music/book dumps are tens of GB.
+Decision: the metanode maintains TMDB (movies and TV) seeded from the daily ID exports above `metanode.min_popularity`, refreshed through `/changes`. Packs are lite (core.Entity records). Music and books resolve through their live APIs. Recorded in PROGRESS as an open point for the user.
+Rejected: a full TMDB mirror (cost) and dump-based MusicBrainz/Open Library mirrors in this iteration.
+
+## 2026-12-06 — Metadata feeds over HTTP
+Decision: a metanode serves `index.json` and its signed packs publicly at `/packs/meta/` (read only, nothing else exposed); friends list feed URLs in Settings → Packs. Signatures, not transport, carry the trust.

@@ -230,3 +230,25 @@ Needs two arrgo instances whose Telegram accounts can read the same channel (the
 2. Instance B: add the same channel as a Telegram source (set a long poll interval so it does not read it itself), **Settings → Packs → Import** the file → *Received packs* says *imported* with A's name; the source shows the items and its cursor is at the pack's last message.
 3. Tamper test: change one byte of the file and import it again → *rejected* with a signature/integrity error.
 4. Channel distribution: on A export a *delta* with **Post it to the channel**; B's poller finds the `#arrgo-index` message; since A is already trusted (step 2) it is imported; a pack from an unknown publisher would wait for **Trust and import**.
+
+## Iteration 9 — Metanode and metadata packs
+
+- [x] `meta` migration set and `metadb`: local provider (FTS lookup, get), records, deltas, state
+- [x] TMDB daily ID exports and `/changes`
+- [x] Metanode: seed by popularity, refresh changes, publish full + delta signed packs with `index.json`, public read-only `/packs/meta/`
+- [x] `mode: metanode` runs only the provider sync (plus web, backups)
+- [x] Subscriber: feeds in Settings → Packs, full then deltas, TOFU publishers, applies into `meta-tmdb.db`
+- [x] Resolution order meta-tmdb.db → live TMDB; movies/TV can be added with packs and no key
+- [x] Tests: metanode + subscriber (offline resolution, deltas, impostor), app test with a metanode and a friend without TMDB
+- [x] Docs and README
+
+Done when: an instance resolves movies without calling TMDB.
+
+Open point for the user: the metanode maintains TMDB only; MusicBrainz, Open Library and IMDb/Wikidata mirrors from DESIGN section 6 are not implemented (see DECISIONS, "Metanode scope").
+
+### How to test (iteration 9)
+
+1. Run a metanode next to the stack: inside `make up`, `ARRGO_MODE=metanode ARRGO_CONFIG_DIR=/tmp/metanode ARRGO_LISTEN=:7879 ARRGO_TMDB_API_KEY=<key> ARRGO_METANODE_MIN_POPULARITY=200 ARRGO_BASE_URL=http://localhost:7879 go run ./cmd/arrgo &` (a high popularity keeps the first seed small).
+2. Wait for "metadata pack published" in its log; `curl localhost:7879/packs/meta/index.json` lists a full pack.
+3. On the main instance remove the TMDB key (**Settings → General → Remove the stored key**, and no `ARRGO_TMDB_API_KEY`), then **Settings → Packs → Metadata pack feeds**: `http://localhost:7879/packs/meta/` → **Save and sync now** → "meta-tmdb.db: N movie".
+4. **Movies → Add**: search a popular film → results come from the local metadata; add it. No TMDB key is set, so nothing could have called TMDB.

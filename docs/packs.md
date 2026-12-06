@@ -51,7 +51,54 @@ Before anything is merged, arrgo checks:
 Then the items are parsed with your own parser and merged into `index.db` (duplicates are ignored)
 and the source's cursor jumps to the pack's last message, so your poller only reads what came after.
 
-## Metadata packs (planned, iteration 9)
+## Metadata packs and metanode mode
 
-One friend runs an instance in `mode: metanode` that maintains a provider (TMDB...) and publishes
-signed packs; the others import them and resolve metadata without calling the provider.
+Metadata packs share provider data (titles, years, ids, overviews, runtimes, episodes...) so the
+instances of a group of friends resolve movies and series **without calling TMDB** (no key needed,
+no rate limits, works when TMDB is down).
+
+### Running a metanode
+
+One friend runs a separate arrgo instance with:
+
+```yaml
+mode: metanode
+tmdb:
+  api_key: "..."          # the metanode needs a key; the friends do not
+base_url: https://metanode.example   # shown on the Packs page as the feed URL
+metanode:
+  provider: tmdb
+  interval_min: 1440      # sync and publish once a day
+  min_popularity: 5       # mirror titles above this TMDB popularity
+  max_items: 0            # cap per kind on the first seed (0 = all above the threshold)
+  full_every_days: 7      # a new full pack every week, deltas in between
+```
+
+In this mode the instance only syncs the provider and publishes packs (no sources, downloads or
+library). It:
+
+1. On the first sync downloads TMDB's daily ID exports (`movie_ids_*.json.gz`,
+   `tv_series_ids_*.json.gz` from `files.tmdb.org`), keeps the titles above `min_popularity`
+   and fetches their details through the API into `/config/meta/meta-tmdb.db`.
+2. Afterwards asks TMDB's `/changes` for what changed since the last sync and refreshes those titles.
+3. Publishes a signed **full** pack (everything, "lite" records) the first time and every
+   `full_every_days`, and **delta** packs with what changed in between, under
+   `/config/packs/outgoing/meta/` with an `index.json`.
+4. Serves them publicly, read only, at `<base_url>/packs/meta/` (index.json and the pack files only).
+
+### Subscribing
+
+On every other instance: **Settings → Packs → Metadata pack feeds**, one URL per line
+(`https://metanode.example/packs/meta/`), **Save and sync now**. Feeds are checked every
+`metadata.feed_sync_minutes` (360). The first sync applies the newest full pack, later ones the
+deltas. The feed's publisher is trusted on first use (you typed its URL); a known name with another
+key, or a blocked publisher, is refused.
+
+### Resolution order
+
+Lookups and details go to `meta-tmdb.db` first and only fall back to the live TMDB API (with its
+`cache.db` cache) when the local metadata has no answer. With packs and no TMDB key, movies and
+series can still be searched and added; titles outside the metanode's mirror cannot.
+
+The metanode maintains TMDB (movies and TV). Music (MusicBrainz) and books (Open Library) are
+resolved through their live APIs.
