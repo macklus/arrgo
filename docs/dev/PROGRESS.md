@@ -260,7 +260,7 @@ Open point for the user: the metanode maintains TMDB only; MusicBrainz, Open Lib
 - [x] Book kind: matching by title/author/year, best format, `Author/Title (Year)/Title.ext`, `ParsePath`
 - [x] Two-level item folders (`core.FolderDepther`) in engine, scanner and organize; scanner checks artist/author
 - [x] Engine: files replaced by an upgrade are recycled once per entity (albums have many files)
-- [x] Tests: providers, plugins, app test with an album and a book from lookup to import; `make it` green for iteration 9
+- [x] Tests: providers, plugins, app test with an album and a book from lookup to import; `make it` green
 - [x] Docs and README
 
 Done when: an album and a book end to end.
@@ -292,7 +292,8 @@ Each extra and the test that covers it:
 - [x] Own Newznab/Torznab feed (`TestExtras`)
 - [x] User requests with approval (iteration 7)
 - [x] Usenet clients SABnzbd and NZBGet from DESIGN section 4 (`internal/download/usenet` tests)
-- [x] Fix: full-text search of the index (`TestIndexSearch`)
+- [x] Fix: full-text search of the index (`TestIndexSearch`); fix a race that could leave a failed job waiting
+- [x] `make check` and `make it` green on the final `feature/base`
 - [x] Docs and README
 
 Done when: each extra with its test.
