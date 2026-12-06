@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,19 +18,32 @@ import (
 	"github.com/macklus/arrgo/internal/store"
 )
 
-// testServer starts the web app over a temporary app.db.
-func testServer(t *testing.T) (*httptest.Server, store.App) {
+// testDB opens a migrated app.db in a temporary folder.
+func testDB(t *testing.T) store.App {
 	t.Helper()
 	db, err := store.OpenMigrated(context.Background(), filepath.Join(t.TempDir(), "app.db"), "app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	a := store.App{DB: db}
-	s := New(Options{App: a, Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	ts := httptest.NewServer(s)
+	return store.App{DB: db}
+}
+
+func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func newTS(t *testing.T, h http.Handler) *httptest.Server {
+	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	return ts, a
+	return ts
+}
+
+func strconvI(n int64) string { return strconv.FormatInt(n, 10) }
+
+// testServer starts the web app over a temporary app.db.
+func testServer(t *testing.T) (*httptest.Server, store.App) {
+	t.Helper()
+	a := testDB(t)
+	return newTS(t, New(Options{App: a, Version: "test", Log: quietLog()})), a
 }
 
 // browser is a cookie-keeping client that does not follow redirects.

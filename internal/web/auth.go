@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +55,13 @@ func (s *Server) loginForm(c *echo.Context) error {
 
 func (s *Server) loginSubmit(c *echo.Context) error {
 	ctx := c.Request().Context()
+	ip := c.RealIP()
+	if blocked, wait := s.Limiter.Blocked(ip); blocked {
+		s.Log.Warn("login blocked", "ip", ip)
+		c.Response().Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		return render(c, http.StatusTooManyRequests, views.Login(s.page(c, "Log in"),
+			"Too many failed attempts. Try again in "+wait.Round(time.Second).String()+"."))
+	}
 	user, pw := c.FormValue("username"), c.FormValue("password")
 	u, err := s.App.UserByName(ctx, user)
 	ok := false
@@ -64,9 +72,12 @@ func (s *Server) loginSubmit(c *echo.Context) error {
 		return err
 	}
 	if !ok {
+		s.Limiter.Fail(ip)
+		s.Log.Info("login failed", "user", user, "ip", ip)
 		time.Sleep(300 * time.Millisecond) // slows brute force down
 		return render(c, http.StatusUnauthorized, views.Login(s.page(c, "Log in"), "Wrong username or password"))
 	}
+	s.Limiter.Reset(ip)
 	_ = s.App.TouchLogin(ctx, u.ID)
 	return s.startSession(c, u.ID)
 }
@@ -89,10 +100,6 @@ func (s *Server) logout(c *echo.Context) error {
 
 func (s *Server) home(c *echo.Context) error {
 	return render(c, http.StatusOK, views.Home(s.page(c, "Home")))
-}
-
-func (s *Server) settings(c *echo.Context) error {
-	return render(c, http.StatusOK, views.Settings(s.page(c, "Settings")))
 }
 
 func (s *Server) apiMe(c *echo.Context) error {

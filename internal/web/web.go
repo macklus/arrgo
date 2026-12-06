@@ -23,6 +23,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/auth"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
@@ -38,8 +39,12 @@ type Server struct {
 	E        *echo.Echo
 	Sessions *scs.SessionManager
 	App      store.App
+	Events   *events.Hub
+	Limiter  *LoginLimiter
 	Log      *slog.Logger
 	Version  string
+
+	settingsSections []views.Link
 }
 
 // Options are the dependencies of the web server.
@@ -48,6 +53,8 @@ type Options struct {
 	SecureCookie bool // true behind HTTPS
 	Version      string
 	Log          *slog.Logger
+	Events       *events.Hub   // nil = a private hub
+	Limiter      *LoginLimiter // nil = 10 failures per 15 minutes
 }
 
 // New builds the server and its routes.
@@ -64,8 +71,21 @@ func New(o Options) *Server {
 	sm.Cookie.SameSite = http.SameSiteLaxMode
 	sm.Cookie.Secure = o.SecureCookie
 
-	s := &Server{E: echo.New(), Sessions: sm, App: o.App, Log: o.Log, Version: o.Version}
+	if o.Events == nil {
+		o.Events = events.New()
+	}
+	if o.Limiter == nil {
+		o.Limiter = NewLoginLimiter(10, 15*time.Minute)
+	}
+	s := &Server{E: echo.New(), Sessions: sm, App: o.App, Events: o.Events, Limiter: o.Limiter, Log: o.Log, Version: o.Version}
+	s.settingsSections = []views.Link{
+		{Href: "/settings/profiles", Title: "Quality profiles"},
+		{Href: "/settings/roots", Title: "Root folders"},
+		{Href: "/settings/users", Title: "Users"},
+	}
 	e := s.E
+	// Honour X-Forwarded-For only from loopback and private networks (a local reverse proxy).
+	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 	e.HTTPErrorHandler = s.errorHandler
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
@@ -87,6 +107,7 @@ func New(o Options) *Server {
 	})
 	apiAuth := api.Group("", s.requireAPIToken)
 	apiAuth.GET("/me", s.apiMe)
+	s.apiRoutes(apiAuth)
 
 	// UI: session + CSRF (token in the _csrf field or the X-CSRF-Token header, which HTMX sends through hx-headers).
 	ui := e.Group("", echo.WrapMiddleware(sm.LoadAndSave), middleware.CSRFWithConfig(middleware.CSRFConfig{
@@ -110,9 +131,15 @@ func New(o Options) *Server {
 
 	app := ui.Group("", s.requireUser(auth.RoleViewer))
 	app.GET("/", s.home)
+	app.GET("/events", s.sse)
+	app.GET("/account", s.account)
+	app.POST("/account/password", s.accountPassword)
+	app.POST("/account/tokens", s.tokenCreate)
+	app.POST("/account/tokens/:id/delete", s.tokenDelete)
+	s.uiRoutes(app)
 
 	admin := ui.Group("/settings", s.requireUser(auth.RoleAdmin))
-	admin.GET("", s.settings)
+	s.settingsRoutes(admin)
 
 	return s
 }

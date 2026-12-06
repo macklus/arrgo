@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/config"
+	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web"
 )
@@ -28,7 +29,8 @@ type App struct {
 	IndexDB *store.DB
 	CacheDB *store.DB
 
-	Web *web.Server
+	Events *events.Hub
+	Web    *web.Server
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -49,7 +51,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Close()
 		return nil, err
 	}
-	a.Web = web.New(web.Options{App: store.App{DB: a.AppDB}, SecureCookie: cfg.SecureCookie, Version: version, Log: log})
+	repo := store.App{DB: a.AppDB}
+	if err := Seed(ctx, repo, cfg); err != nil {
+		a.Close()
+		return nil, err
+	}
+	a.Events = events.New()
+	a.Web = web.New(web.Options{
+		App: repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
+		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
+	})
 	return a, nil
 }
 
