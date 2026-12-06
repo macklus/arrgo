@@ -7,7 +7,7 @@
 | `/config/config.yaml` | Your configuration. |
 | `/config/db/app.db` | **Critical**: users, library, profiles, history. |
 | `/config/telegram/` | Telegram sessions (avoid logging in again). |
-| `/config/keys/` | Pack signing keys (your publisher identity). |
+| `/config/keys/ed25519` | Pack signing key: your publisher identity. Losing it means friends see a new publisher. |
 
 `index.db`, `cache.db` and `meta-*.db` can be rebuilt and do not need backups.
 

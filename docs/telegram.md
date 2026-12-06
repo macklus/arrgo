@@ -50,7 +50,8 @@ Telegram's flood limits (see below).
   line of the caption when the file name says nothing, like `video.mp4`).
 - Files bigger than 2 GB are usually posted in parts (`.7z.001`, `.7z.002`, `.partN.rar`): the parts
   of one release posted together become one item that references all its messages.
-- Messages with the `#arrgo-index` tag and a `.tar.zst` file are index packs (see [packs](packs.md)).
+- Messages with the `#arrgo-index` tag and a `.tar.zst` file are index packs: they are not indexed
+  as releases but imported as packs (see [packs](packs.md)).
 
 ## Downloads
 

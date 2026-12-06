@@ -129,3 +129,10 @@ Decision: migration app/0005 adds `file_links(file_id, entity_id)` for the extra
 
 ## 2026-12-06 — Season packs
 Decision: no separate "season job". Episode jobs search normally; a full-season release gets a score bonus when two or more episodes of the season are missing (a penalty otherwise), and episodes covered by a pack already downloading are skipped. The pack is imported per episode and the sibling wanted jobs are closed.
+
+## 2026-12-06 — Index packs only for Telegram sources
+Context: Torznab/RSS items carry indexer links that may embed API keys and are not verifiable by others.
+Decision: index packs export Telegram channels only (references `tg://<channel_id>/<msg>` without access hashes); importing requires the channel as a local source so items can be sampled over MTProto and later downloaded.
+
+## 2026-12-06 — Trust policy for packs
+Decision: trust on first use per publisher key. Packs an admin uploads or fetches by URL trust a new publisher at once (the admin chose the file); packs discovered in channels from unknown publishers wait for approval. A known publisher name with another key is refused. Trust can be changed to auto/ask/blocked.

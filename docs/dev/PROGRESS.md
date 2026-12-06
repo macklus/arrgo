@@ -210,3 +210,23 @@ Done when: a `user` requests, the admin approves and it is downloaded.
 3. As admin, **Requests → pending** → choose root folder/profile → **Approve**. The movie appears in **Movies** and is searched; **Queue** shows the download.
 4. When imported, alice's **Requests** shows it *available*.
 5. Tick **Auto-approve requests** for alice: her next request is approved without the admin.
+
+## Iteration 8 — Index packs
+
+- [x] Pack format: `tar.zst` with signed manifest + items.ndjson; instance signing key in `/config/keys/ed25519`; fingerprints
+- [x] Export full or delta per Telegram source; download; post to the channel with `#arrgo-index`
+- [x] Import by upload, URL or channel detection; signature + hash; TOFU publishers (impersonation refused, ask/auto/blocked); local source required; MTProto sampling; staging; parse with the local parser; cursor jump
+- [x] Settings → Packs page (identity, export, import, received/exported packs, publishers)
+- [x] Tests: pack format, service (two instances, delta, forged/tampered/impersonated packs, channel packs waiting for trust), app test across two instances through the web, backup download
+- [x] Docs (`docs/packs.md`) and README
+
+Done when: export on one instance, verified import on another.
+
+### How to test (iteration 8)
+
+Needs two arrgo instances whose Telegram accounts can read the same channel (the second can be a copy run with another `config_dir`, e.g. `ARRGO_CONFIG_DIR=/tmp/b ARRGO_LISTEN=:7879 make run` inside the container, logged in with another account or the same one).
+
+1. Instance A: a Telegram source indexed (iteration 5). **Settings → Packs**: note the fingerprint, **Export** with *Full* → download the pack from *Exported packs*.
+2. Instance B: add the same channel as a Telegram source (set a long poll interval so it does not read it itself), **Settings → Packs → Import** the file → *Received packs* says *imported* with A's name; the source shows the items and its cursor is at the pack's last message.
+3. Tamper test: change one byte of the file and import it again → *rejected* with a signature/integrity error.
+4. Channel distribution: on A export a *delta* with **Post it to the channel**; B's poller finds the `#arrgo-index` message; since A is already trusted (step 2) it is imported; a pack from an unknown publisher would wait for **Trust and import**.

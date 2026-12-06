@@ -69,6 +69,9 @@ Only features that work today are listed here.
 - SQLite only (app, index, cache) with embedded migrations, WAL and a single writer.
 - Daily hot backup of `app.db` with retention, manual backup and download from Settings → Backups.
 
+### Sharing
+- Signed index packs (`tar.zst`, ed25519) of Telegram channels: full or delta export, posting to the channel with `#arrgo-index`, import by upload, URL or channel detection; trust on first use per publisher, impersonation refused, MTProto sampling before merging, cursor jump.
+
 ### Configuration
 - `config.yaml` with `ARRGO_*` environment overrides for every scalar key.
 
@@ -76,7 +79,7 @@ Only features that work today are listed here.
 
 - Library: music and books.
 - Downloads: SABnzbd/NZBGet.
-- Sharing: signed index and metadata packs, metanode mode.
+- Sharing: metadata packs and metanode mode.
 - Calendar and iCal, import lists.
 
 Order and scope in [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) section 11.
