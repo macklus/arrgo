@@ -276,6 +276,7 @@ templ Users(p Page, us []store.User, me int64) {
 								@csrfField(p)
 								<label>Role @roleSelect(u.Role)</label>
 								<label><input type="checkbox" name="disabled" checked?={ u.Disabled }/> Disabled</label>
+								<label><input type="checkbox" name="auto_approve" checked?={ u.AutoApprove }/> Auto-approve requests</label>
 								<button type="submit">Save</button>
 							</form>
 						</td>

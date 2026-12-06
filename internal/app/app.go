@@ -204,7 +204,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
 			Index: a.Index, TMDBConfigured: a.TMDB.Configured, Backup: a.BackupNow, Scanner: a.Scanner,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
-			Telegram: func() telegram.API { return a.TG }},
+			Telegram: func() telegram.API { return a.TG },
+			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) }},
 	})
 	a.Web.OnComponentsChanged = func(table string) {
 		if table == store.TableNotifiers {

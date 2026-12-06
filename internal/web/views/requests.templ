@@ -1,0 +1,188 @@
+package views
+
+import (
+	"fmt"
+
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// RequestRow is a request with links.
+type RequestRow struct {
+	Request   store.Request
+	KindPath  string
+	EntityURL string
+}
+
+// RequestForm is the data of the new request page.
+type RequestForm struct {
+	Kind          string
+	Query         string
+	Results       []LookupRow
+	MetaAvailable bool
+	Available     bool
+	Error         string
+}
+
+templ Requests(p Page, rows []RequestRow, status string, roots []store.RootFolder, profiles []store.Profile) {
+	@layout(p) {
+		if p.Can("user") {
+			<p>
+				New request:
+				<a href="/requests/new?kind=movie">movie</a>,
+				<a href="/requests/new?kind=tv">series</a>,
+				<a href="/requests/new?kind=music">album</a>,
+				<a href="/requests/new?kind=book">book</a>
+			</p>
+		}
+		<nav aria-label="Request status">
+			<a href="/requests">all</a> ·
+			<a href="/requests?status=pending">pending</a> ·
+			<a href="/requests?status=approved">approved</a> ·
+			<a href="/requests?status=available">available</a> ·
+			<a href="/requests?status=declined">declined</a>
+		</nav>
+		<table>
+			<thead><tr><th>Requested</th><th>Kind</th><th>By</th><th>When</th><th>Status</th><th>Actions</th></tr></thead>
+			<tbody>
+				for _, r := range rows {
+					<tr>
+						<td>
+							if r.EntityURL != "" {
+								<a href={ templ.SafeURL(r.EntityURL) }>{ requestTitle(r.Request) }</a>
+							} else {
+								{ requestTitle(r.Request) }
+							}
+						</td>
+						<td>{ string(r.Request.Kind) }</td>
+						<td>{ r.Request.Username }</td>
+						<td>{ when(r.Request.CreatedAt) }</td>
+						<td>
+							{ r.Request.Status }
+							if r.Request.DecidedBy != "" {
+								<br/><small>by { r.Request.DecidedBy }</small>
+							}
+							if r.Request.Note != "" {
+								<br/><small>{ r.Request.Note }</small>
+							}
+						</td>
+						<td>
+							if p.Can("admin") && (r.Request.Status == "pending" || r.Request.Status == "declined") {
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/requests/%d/approve", r.Request.ID)) }>
+									@csrfField(p)
+									<label>
+										Root folder
+										<select name="root_id">
+											<option value="0">default</option>
+											for _, rf := range roots {
+												if rf.Kind == r.Request.Kind {
+													<option value={ fmt.Sprint(rf.ID) }>{ rf.Path }</option>
+												}
+											}
+										</select>
+									</label>
+									<label>
+										Profile
+										<select name="profile_id">
+											<option value="0">default</option>
+											for _, pr := range profiles {
+												if pr.Kind == string(r.Request.Kind) {
+													<option value={ fmt.Sprint(pr.ID) }>{ pr.Name }</option>
+												}
+											}
+										</select>
+									</label>
+									<button type="submit">Approve</button>
+								</form>
+							}
+							if p.Can("admin") && r.Request.Status == "pending" {
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/requests/%d/decline", r.Request.ID)) }>
+									@csrfField(p)
+									<label>Reason <input name="note"/></label>
+									<button type="submit">Decline</button>
+								</form>
+							}
+							if p.Can("admin") || r.Request.Status == "pending" {
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/requests/%d/delete", r.Request.ID)) }>
+									@csrfField(p)
+									<button type="submit">Remove</button>
+								</form>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(rows) == 0 {
+			<p>No requests.</p>
+		}
+	}
+}
+
+func requestTitle(r store.Request) string {
+	t := r.Title
+	if a := r.Extra["artist"]; a != "" {
+		t = a + " - " + t
+	}
+	if a := r.Extra["author"]; a != "" {
+		t = a + " - " + t
+	}
+	if r.Year > 0 {
+		t += fmt.Sprintf(" (%d)", r.Year)
+	}
+	return t
+}
+
+templ RequestNew(p Page, f RequestForm) {
+	@layout(p) {
+		<p><a href="/requests">Back to requests</a></p>
+		if !f.Available {
+			<p>This kind is not available in this version yet.</p>
+		}
+		if f.Error != "" {
+			<p role="alert">{ f.Error }</p>
+		}
+		if f.MetaAvailable {
+			<form method="get" action="/requests/new" role="search">
+				<input type="hidden" name="kind" value={ f.Kind }/>
+				<p><label>Search <input name="q" value={ f.Query } required/></label> <button type="submit">Search</button></p>
+			</form>
+			for _, r := range f.Results {
+				<article>
+					<h2>{ EntityTitle(r.Entity) }</h2>
+					if r.Entity.ImageRefs["poster"] != "" {
+						<img src={ r.Entity.ImageRefs["poster"] } alt={ "Poster of " + r.Entity.Title } width="120" loading="lazy"/>
+					}
+					<p>{ r.Entity.Overview }</p>
+					if r.ExistingURL != "" {
+						<p>Already in the library: <a href={ templ.SafeURL(r.ExistingURL) }>open</a></p>
+					} else if r.Key != "" {
+						<form method="post" action="/requests">
+							@csrfField(p)
+							<input type="hidden" name="kind" value={ f.Kind }/>
+							<input type="hidden" name="key" value={ r.Key }/>
+							<input type="hidden" name="title" value={ r.Entity.Title }/>
+							<input type="hidden" name="year" value={ fmt.Sprint(r.Entity.Year) }/>
+							<button type="submit">Request</button>
+						</form>
+					}
+				</article>
+			}
+		}
+		<details open?={ !f.MetaAvailable }>
+			<summary>Request by title</summary>
+			<form method="post" action="/requests">
+				@csrfField(p)
+				<input type="hidden" name="kind" value={ f.Kind }/>
+				if f.Kind == "music" {
+					<p><label>Artist <input name="artist" required/></label></p>
+				}
+				if f.Kind == "book" {
+					<p><label>Author <input name="author" required/></label></p>
+				}
+				<p><label>Title <input name="title" required/></label></p>
+				<p><label>Year <input name="year" type="number" min="1880" max="2100"/></label></p>
+				<p><button type="submit">Request</button></p>
+			</form>
+		</details>
+	}
+}

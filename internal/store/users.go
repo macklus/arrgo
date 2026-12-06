@@ -16,6 +16,7 @@ type User struct {
 	Username    string
 	Role        string
 	Disabled    bool
+	AutoApprove bool
 	CreatedAt   time.Time
 	LastLoginAt time.Time
 	hash        string
@@ -56,12 +57,12 @@ func (a App) CreateFirstAdmin(ctx context.Context, username, hash string) (int64
 	return res.LastInsertId()
 }
 
-const userCols = `id, username, password_hash, role, disabled, created_at, coalesce(last_login_at, 0)`
+const userCols = `id, username, password_hash, role, disabled, created_at, coalesce(last_login_at, 0), auto_approve`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var created, last int64
-	err := sc.Scan(&u.ID, &u.Username, &u.hash, &u.Role, &u.Disabled, &created, &last)
+	err := sc.Scan(&u.ID, &u.Username, &u.hash, &u.Role, &u.Disabled, &created, &last, &u.AutoApprove)
 	u.CreatedAt = time.Unix(created, 0)
 	if last > 0 {
 		u.LastLoginAt = time.Unix(last, 0)
@@ -204,4 +205,4 @@ func (a App) UserByTokenHash(ctx context.Context, hash string) (User, error) {
 	return u, nil
 }
 
-const userColsU = `u.id, u.username, u.password_hash, u.role, u.disabled, u.created_at, coalesce(u.last_login_at, 0)`
+const userColsU = `u.id, u.username, u.password_hash, u.role, u.disabled, u.created_at, coalesce(u.last_login_at, 0), u.auto_approve`

@@ -40,6 +40,7 @@ type Backend struct {
 	Health         HealthChecker
 	BackupDir      string
 	Telegram       func() telegram.API
+	Announce       func(ctx context.Context, e core.Event)
 }
 
 // HealthChecker is what the web needs from the health checks.

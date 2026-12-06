@@ -199,6 +199,9 @@ func (s *Server) userUpdate(c *echo.Context) error {
 	if err := s.App.UpdateUser(c.Request().Context(), id, string(role), disabled); err != nil {
 		return err
 	}
+	if err := s.App.SetAutoApprove(c.Request().Context(), id, formBool(c, "auto_approve")); err != nil {
+		return err
+	}
 	return s.redirect(c, "/settings/users", "User updated.")
 }
 
