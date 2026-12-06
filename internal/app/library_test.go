@@ -55,7 +55,10 @@ func TestExistingLibraryImport(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	tok := w.csrf("/setup")
-	resp, _ := w.c.PostForm(srv.URL+"/setup", url.Values{"_csrf": {tok}, "username": {"admin"}, "password": {"admin password"}})
+	resp, err := w.c.PostForm(srv.URL+"/setup", url.Values{"_csrf": {tok}, "username": {"admin"}, "password": {"admin password"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp.Body.Close()
 	get := func(path string) string {
 		resp, err := w.c.Get(srv.URL + path)
