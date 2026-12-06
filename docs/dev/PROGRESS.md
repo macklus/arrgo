@@ -175,7 +175,7 @@ Needs: `api_id`/`api_hash` from https://my.telegram.org and a Telegram account; 
 - [x] Monitoring options on add (all, future, missing, first/last season, none), per episode and per season toggles
 - [x] Series refresh from TMDB (daily and on demand)
 - [x] Scanner: TV files matched to episodes, multi-episode links
-- [x] Tests: TV plugin, engine season pack imported per episode, app test adding a series from the web
+- [x] Tests: TV plugin, engine season pack imported per episode, app test adding a series from the web; `make it` green
 - [x] Docs and README
 
 Done when: a full season is downloaded and imported per episode.
