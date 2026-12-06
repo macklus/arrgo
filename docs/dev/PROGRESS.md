@@ -153,7 +153,7 @@ Done when: a release in RAR is imported; an indexer behind Cloudflare responds.
 - [x] Native downloader: multi-part, resume after restart, file references refreshed, FloodWait waits
 - [x] Health check for the account
 - [x] Tests: telegram package with the fake, app test (login with 2FA, private channel by invite, index, download, import, push update)
-- [x] Docs (`docs/telegram.md`) and README
+- [x] Docs (`docs/telegram.md`) and README; `make it` green
 
 Done when: a private channel is indexed and a movie is downloaded from it.
 
