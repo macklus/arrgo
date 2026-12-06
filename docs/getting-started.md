@@ -24,7 +24,12 @@ arrgo listens on port 7878. Every setting can also be given as an `ARRGO_*` vari
 2. Choose the administrator's username and a password of at least 10 characters.
 3. You land on the home page, logged in as `admin`. `/setup` is closed from now on.
 
-More users and API tokens are created from the web (see [users and API](users-and-api.md)).
+On the first start arrgo also creates default quality profiles and one root folder per kind under
+`/data/media` (unless `config.yaml` lists its own). Check them in **Settings → Quality profiles** and
+**Settings → Root folders**.
+
+More users are created in **Settings → Users**; API tokens in **Account** (see
+[users and API](users-and-api.md)).
 
 ## First movie end to end (planned)
 

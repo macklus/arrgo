@@ -14,10 +14,16 @@ Only features that work today are listed here.
 - First-run `/setup` that creates the administrator.
 - Login/logout with server-side sessions stored in SQLite, CSRF protection on every form.
 - Roles `admin`, `user` and `viewer`.
-- Per-user API tokens (`X-Api-Key`), stored hashed.
+- Per-user API tokens (`X-Api-Key`), stored hashed, managed from the Account page.
+- User management for admins (create, role, disable, reset password, delete; the last admin is protected).
+- Per-IP login limiter with `Retry-After`.
+- Live updates over Server-Sent Events (`/events`).
+- REST API for profiles, root folders and users.
 
 ### Quality
-- Quality profiles with min, max, cutoff and the upgrade rule, size limits per quality.
+- Quality profiles with min, max, cutoff and the upgrade rule, size limits per quality, delay and tie-break preferences, editable from Settings.
+- Root folders per media kind with free space, editable from Settings.
+- Default profiles and root folders on first start (or seeded from `config.yaml`).
 
 ### Storage
 - SQLite only (app, index, cache) with embedded migrations, WAL and a single writer.

@@ -47,5 +47,13 @@ profiles:
     prefer: { languages: [en], codecs: [x265], blocked: [CAM, TS] }
 ```
 
-Profiles in `config.yaml` are only seeded on first start; manage them from **Settings → Profiles**
-in the web (planned, iteration 1).
+## Managing profiles
+
+Manage profiles in **Settings → Quality profiles**: pick the kind (movies, TV, music, books), tick the
+allowed qualities of that kind's scale, set min/max/cutoff, size limits, delay and preferences.
+Invalid combinations (min above max, cutoff outside the range, limits on qualities that are not
+allowed) are rejected with the reason. A profile used by a root folder or a library item cannot be
+deleted.
+
+On the very first start arrgo seeds the profiles from `config.yaml`; if there are none, it creates
+`HD movies`, `HD TV`, `Lossless` (music) and `Ebooks`. After that the web is the only source.
