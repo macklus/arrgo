@@ -122,3 +122,10 @@ Decision: `telegram.API` covers login, resolve, history, messages, download and 
 
 ## 2026-12-06 — Split Telegram releases are one item
 Decision: parts of one release (`.7z.001`, `.partN.rar`, `.mkv.001`) posted in the same batch become one index item whose reference lists every message (`tg://<chan>/<m1>,<m2>`); the downloader fetches all parts into one folder and the pipeline unpacks them.
+
+## 2026-12-06 — Multi-episode files
+Context: `library_files` has one entity per file, but `S01E02E03` belongs to two episodes.
+Decision: migration app/0005 adds `file_links(file_id, entity_id)` for the extra episodes; HasFile/BestQuality/FilesForEntity consider links.
+
+## 2026-12-06 — Season packs
+Decision: no separate "season job". Episode jobs search normally; a full-season release gets a score bonus when two or more episodes of the season are missing (a penalty otherwise), and episodes covered by a pack already downloading are skipped. The pack is imported per episode and the sibling wanted jobs are closed.

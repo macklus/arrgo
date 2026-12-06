@@ -166,3 +166,26 @@ Needs: `api_id`/`api_hash` from https://my.telegram.org and a Telegram account; 
 3. **Movies → Add** by hand: *Big Buck Bunny*, 2008 (or search it with TMDB), *Search now*.
 4. **Queue** shows the `telegram` client downloading; the file lands in `/data/media/movies/Big Buck Bunny (2008)/`.
 5. Post another file to the channel: within seconds (push update) it appears in the index (the source's item count grows).
+
+## Iteration 6 — TV
+
+- [x] TV kind plugin: matching (standard SxxEyy and packs, daily air dates, anime absolute numbers), folder/file naming, placement per episode, `ParsePath`
+- [x] Multi-episode files (`file_links`, migration app/0005)
+- [x] Engine: season pack preference, no duplicate grabs while a pack downloads, packs only upgrade other episodes, sibling jobs closed on import, season search
+- [x] Monitoring options on add (all, future, missing, first/last season, none), per episode and per season toggles
+- [x] Series refresh from TMDB (daily and on demand)
+- [x] Scanner: TV files matched to episodes, multi-episode links
+- [x] Tests: TV plugin, engine season pack imported per episode, app test adding a series from the web
+- [x] Docs and README
+
+Done when: a full season is downloaded and imported per episode.
+
+### How to test (iteration 6)
+
+Needs a TMDB key and an indexer with TV (Jackett, category 5000).
+
+1. **Settings → Sources**: make sure the Torznab source polls `2000,5000`.
+2. **TV → Add**: search a short, finished series (e.g. a miniseries), monitor *all*, type *standard*, *Search now*.
+3. With every episode missing, arrgo prefers a season pack: **Queue** shows a single download for the season.
+4. When it finishes, the series page lists each episode with its file, under `/data/media/tv/<Show> (<Year>) {tvdb-<id>}/Season 01/<Show> - S01E01 - <Title> [<Quality>].mkv`.
+5. Toggle an episode's monitoring, unmonitor a season, use **Search season** and **Refresh episodes**.

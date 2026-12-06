@@ -22,6 +22,7 @@ Only features that work today are listed here.
 
 ### Library
 - Movies: add from TMDB search (or by hand without a TMDB key), monitored flag, quality profile, minimum availability.
+- TV: series with seasons and episodes from TMDB, monitoring options (all, future, missing, first or last season, none), per episode and per season monitoring, standard, daily and anime series, season packs imported per episode, multi-episode files, daily refresh of new episodes.
 - Library pages per kind with filters (missing, downloaded, unmonitored), item page with files, downloads and history.
 - Folder naming with the provider id: `Title (Year) {tmdb-ID}/Title (Year) [Quality].ext`.
 - Incremental library scan (start-up, interval, optional fsnotify watch): imports an existing library, detects moved and deleted files, never touches files.
@@ -44,7 +45,7 @@ Only features that work today are listed here.
 
 ### Post-processing
 - Verify → unpack (rar, multi-volume rar, 7z, zip, iso, tar with xtractr; zip-slip, bomb and executable protection; archive passwords) → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
-- Release parser for movies (title, year, quality, codec, language, group, PROPER/REPACK).
+- Release parser for movies and TV (title, year, `SxxEyy`, multi-episode, season packs, air dates, anime absolute numbers, quality, codec, language, group, PROPER/REPACK).
 - ffprobe verification of the real resolution: lying releases are recorded with their real quality and blocklisted.
 
 ### Quality
@@ -72,7 +73,7 @@ Only features that work today are listed here.
 
 ## Roadmap
 
-- Library: TV, music and books.
+- Library: music and books.
 - Downloads: SABnzbd/NZBGet.
 - Sharing: signed index and metadata packs, metanode mode.
 - User requests with approval, calendar and iCal, import lists.

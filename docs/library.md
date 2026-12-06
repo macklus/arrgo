@@ -21,8 +21,11 @@ deletes anything. Renaming only happens through **Organize**, with a preview.
 3. New files are matched to an item:
    - exactly, when the folder carries a provider id: `Dune (2021) {tmdb-438631}`;
    - by normalised title and year (`Dune (2021)`, `Dune.2021.1080p.BluRay.mkv` in the root);
-   - unknown titles are looked up in the metadata provider (TMDB for movies) and **added to the
+   - unknown titles are looked up in the metadata provider (TMDB for movies and TV) and **added to the
      library** as monitored items; without a provider they are created from the folder name.
+   - TV files are matched to their episodes by `SxxEyy`, air date or absolute number inside the
+     series folder (`Show (2019)/Season 01/Show - S01E02.mkv`); episodes unknown to the provider
+     are created.
 4. The quality is read from the file name (or the folder); ffprobe later checks the real resolution.
 5. Files that cannot be recognised are **unmapped**; files that disappeared are **gone from disk**
    and their item becomes missing again (and wanted, if monitored).
@@ -47,8 +50,28 @@ On an item page, **Organize** shows the files whose name differs from the curren
 (for example after the title changed) and renames them inside the root folder on confirmation.
 Empty folders left behind are removed.
 
+## TV
+
+A series is added from TMDB (**TV → Add**) with all its seasons and episodes. Options when adding:
+
+| Option | Meaning |
+| --- | --- |
+| Monitor | `all` (every regular episode), `future` (only episodes not aired yet), `missing` (same as all; existing files are kept), `first_season`, `last_season`, `none`. Specials (season 0) start unmonitored. |
+| Series type | `standard` (`S01E02`), `daily` (releases named by air date: `Show.2024.01.15`), `anime` (absolute numbers: `[Group] Show - 05`). |
+
+On the series page each episode and each season can be monitored or unmonitored, a season can be
+searched at once, and **Refresh episodes** pulls new episodes from TMDB (done daily for every
+series; new episodes follow the series' monitor option). Episodes that have not aired yet are not
+searched.
+
+Season packs: when two or more episodes of a season are missing, a full-season release is preferred
+and grabbed once for the whole season; its files are imported per episode. Other episodes of a pack
+only replace existing files the profile would upgrade. Multi-episode files (`S01E02E03`) count for
+every episode they contain.
+
 ## Naming
 
 | Kind | Folder | File |
 | --- | --- | --- |
 | Movie | `Title (Year) {tmdb-ID}` | `Title (Year) [Quality].ext` |
+| TV | `Show (Year) {tvdb-ID}/Season 01` (`Specials` for season 0) | `Show - S01E02 - Episode Title [Quality].ext`, `Show - S01E02-E03 [Quality].ext`, daily `Show - 2024-01-15 - Title`, anime `Show - S01E05 - 005 - Title` |
