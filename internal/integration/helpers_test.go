@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -131,6 +132,8 @@ func waitFor(t *testing.T, timeout time.Duration, what string, fn func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+var jellyfinScanned sync.Once
+
 // jellyfinToken completes the first-run wizard when needed, makes sure a movie library on
 // /data/media/movies exists and returns an access token.
 func jellyfinToken(t *testing.T, base string) string {
@@ -182,6 +185,11 @@ func jellyfinToken(t *testing.T, base string) string {
 		return code == 200 && auth.AccessToken != ""
 	})
 	_, b = do("GET", "/Library/VirtualFolders", auth.AccessToken, nil)
+	defer jellyfinScanned.Do(func() {
+		// Partial "media updated" notices only work on a library scanned at least once.
+		do("POST", "/Library/Refresh", auth.AccessToken, nil)
+		time.Sleep(20 * time.Second)
+	})
 	if !strings.Contains(string(b), "/data/media/movies") {
 		os.MkdirAll("/data/media/movies", 0o755)
 		code, b := do("POST", "/Library/VirtualFolders?name=Movies&collectionType=movies&paths=%2Fdata%2Fmedia%2Fmovies&refreshLibrary=false",

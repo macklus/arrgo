@@ -12,6 +12,9 @@ Manage them in **Settings → Media servers** (admin); **Test** checks URL and c
 | Plex | `GET /library/sections` to find the section that contains the folder, then `GET /library/sections/{id}/refresh?path=<folder>` | `X-Plex-Token` ([how to find it](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)) |
 | Kodi | JSON-RPC `VideoLibrary.Scan` (or `AudioLibrary.Scan`) with the folder | optional web server user and password |
 
+Jellyfin applies these notices after its library monitor delay (about a minute), and only for
+libraries it has scanned at least once.
+
 ## Path mapping
 
 The server must see the media. When it mounts it at another path, add one mapping per line in the
