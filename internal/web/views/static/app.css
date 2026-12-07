@@ -47,3 +47,7 @@ section > table { border-collapse: collapse; }
 
 /* The login/setup card is a <main>: it must not stretch like the page main. */
 main.auth-card { flex: none; padding: 28px; margin: 0; }
+
+/* Buttons straight inside a form keep their natural width (forms are flex columns). */
+form > button { align-self: flex-start; }
+.auth-card form > button { align-self: stretch; }
