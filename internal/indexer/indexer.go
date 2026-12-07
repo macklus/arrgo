@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -283,6 +284,30 @@ func (m *Manager) backfill(ctx context.Context, p *poller) {
 	}
 }
 
+// each runs fn(0..n-1) on one worker per CPU: parsing a name runs the Sonarr/Radarr
+// regexes (about a millisecond each), and polls and re-parses come in thousands.
+func each(n int, fn func(i int)) {
+	workers := min(runtime.GOMAXPROCS(0), n)
+	if workers <= 1 {
+		for i := 0; i < n; i++ {
+			fn(i)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := int(next.Add(1) - 1); i < n; i = int(next.Add(1) - 1) {
+				fn(i)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 func sleep(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -402,12 +427,12 @@ func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind
 	if len(items) == 0 {
 		return nil, nil
 	}
-	for i := range items {
+	each(len(items), func(i int) {
 		items[i].SourceID = sourceID
 		if p, ok := m.parse(items[i].Title, items[i].Category, kind); ok {
 			items[i].Parsed = p
 		}
-	}
+	})
 	if err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
 		return nil, err
 	}
@@ -506,14 +531,14 @@ func (m *Manager) reparsePass(ctx context.Context) {
 			return
 		}
 		items := make([]core.Item, len(stale))
-		for i, it := range stale {
-			items[i] = it.Item
-			if p, ok := m.parse(it.Title, 0, ""); ok {
+		each(len(stale), func(i int) {
+			items[i] = stale[i].Item
+			if p, ok := m.parse(stale[i].Title, 0, ""); ok {
 				items[i].Parsed = p
 			} else {
-				items[i].Parsed = core.Parsed{Title: it.Title}
+				items[i].Parsed = core.Parsed{Title: stale[i].Title}
 			}
-		}
+		})
 		if err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
 			m.Log.Warn("reparse failed", "err", err)
 			return

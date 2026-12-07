@@ -45,7 +45,15 @@ func (s *Server) parsingSave(c *echo.Context) error {
 	prio, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("priority")))
 	r := store.ParseRule{ID: paramInt(c, "id"), Kind: c.FormValue("kind"), Name: strings.TrimSpace(c.FormValue("name")),
 		Pattern: strings.TrimSpace(c.FormValue("pattern")), Priority: prio, Example: strings.TrimSpace(c.FormValue("example")),
-		Enabled: c.FormValue("enabled") != ""}
+		Enabled: c.FormValue("enabled") != "", Engine: c.FormValue("engine")}
+	switch r.Engine {
+	case parse.EngineSonarr:
+		r.Kind = parse.RuleTV
+	case parse.EngineRadarr:
+		r.Kind = parse.RuleMovie
+	default:
+		r.Engine = parse.EngineArrgo
+	}
 	if r.ID > 0 {
 		old, err := s.App.ParseRule(ctx, r.ID)
 		if err != nil {
@@ -55,7 +63,7 @@ func (s *Server) parsingSave(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, "builtin rules can only be enabled or disabled")
 		}
 	}
-	err := parse.CheckRule(parse.Rule{Kind: r.Kind, Name: r.Name, Pattern: r.Pattern, Priority: r.Priority, Example: r.Example, Enabled: true})
+	err := parse.CheckRule(parse.Rule{Kind: r.Kind, Name: r.Name, Pattern: r.Pattern, Priority: r.Priority, Example: r.Example, Enabled: true, Engine: r.Engine})
 	if err == nil && r.Name == "" {
 		err = errName
 	}

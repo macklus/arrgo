@@ -409,7 +409,8 @@ func TestSeasonPackImportedPerEpisode(t *testing.T) {
 		v.e.Tick(ctx)
 		done := 0
 		for _, ep := range eps {
-			if v.e.App.HasFile(ctx, ep.ID) {
+			// The file lands before the job is closed: wait for both.
+			if _, err := v.e.App.ActiveJob(ctx, ep.ID); v.e.App.HasFile(ctx, ep.ID) && err != nil {
 				done++
 			}
 		}

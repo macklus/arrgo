@@ -432,6 +432,19 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 2. Enter another key in **Settings → General**: it says "Using your own TMDB key"; tick **Remove the stored key**: back to the shared key.
 3. In GitHub, add the secret `TMDB_API_KEY` and publish a release: the image works without a key.
 
+## After iteration 11 — Sonarr and Radarr parsers
+
+- [x] `internal/parse/arr`: Go port of Sonarr's and Radarr's title, quality, language and release group parsers, regexes copied verbatim and run with regexp2 (.NET dialect); upstream test cases ported (tv 869/893, movie all in scope, quality 696, language and group 804/806; the rest need code outside each package and are covered end to end)
+- [x] Sonarr/Radarr title regexes stored as builtin parse rules (`engine` column, app migration 0010), listed and toggled in Settings → Parsing; admins can add rules in their syntax
+- [x] Full parser: Sonarr/Radarr reading first, arrgo's rules where Sonarr only finds an absolute number or a season pack but the name says the season; quality/languages/group from upstream (`TestSonarrCorpusThroughFullParser`, `TestRadarrTitlesThroughFullParser`, `TestTVNames`)
+- [x] Parsing in parallel in the indexer (one worker per CPU; about 1.4 ms per name single-threaded); leading `.*` patterns anchored like .NET does
+
+### How to test (parsers)
+
+1. **Settings → Parsing → Test a name** with `[HorribleSubs] Series Title! - 07 [720p]`, `Series.Title.S01E05E06.720p.HDTV`, `Show.2016.04.18.720p.HDTV`: the Rule column names a `sonarr …` rule. `Pelicula [Cap.102]` and `34x12 Los Simpson @La_Comunidad` use arrgo's rules.
+2. A movie such as `Movie.Title.2010.EXTENDED.1080p.BluRay.x264-GRP`: Rule `radarr …`, group GRP, quality Bluray-1080p.
+3. Open *Sonarr and Radarr rules*, disable one: the index is parsed again (log `parse rules`).
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

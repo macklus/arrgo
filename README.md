@@ -52,7 +52,8 @@ Only features that work today are listed here.
 ### Post-processing
 - Verify → unpack (rar, multi-volume rar, 7z, zip, iso, tar with xtractr; zip-slip, bomb and executable protection; archive passwords) → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
 - Release and file name parser for movies and TV (title, year, `SxxEyy`, `1x02`, `Cap.102`, "Season 1 Episode 2" in several languages, multi-episode, season packs, air dates, "Part 2 of 6", anime absolute numbers, quality, codec, language, group, PROPER/REPACK). Files inside downloaded packs take the season and title from their folders ("Show.S02/E05.mkv").
-- Parser rules are regular expressions stored in the database: **Settings → Parsing** tests a name, disables builtin rules and adds your own (checked against an example); the index is parsed again after each change.
+- Sonarr's and Radarr's parsers ported to Go with all their regular expressions (title, season/episode, absolute and daily numbering, quality, languages, release group), passing their upstream test suites; combined with arrgo's own rules for Spanish trackers and Telegram uploads.
+- Parser rules are regular expressions stored in the database (arrgo's, Sonarr's and Radarr's): **Settings → Parsing** tests a name, disables builtin rules and adds your own (checked against an example); the index is parsed again after each change.
 - ffprobe verification of the real resolution: lying releases are recorded with their real quality and blocklisted.
 
 ### Quality
@@ -128,4 +129,6 @@ permissions in `.claude/settings.json`. Developer guide: [`docs/development.md`]
 
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE).
+GPL-3.0, see [LICENSE](LICENSE). The release-name parsers in `internal/parse/arr` are a port of
+[Sonarr](https://github.com/Sonarr/Sonarr) and [Radarr](https://github.com/Radarr/Radarr) (GPL-3.0,
+© Team Sonarr / Team Radarr); each file names its upstream source and commit.

@@ -8,7 +8,38 @@ arrgo reads the title, year, season, episodes, quality and group from two kinds 
 Both use the same rules: regular expressions stored in the database (`parse_rules` in
 `app.db`) and editable in **Settings → Parsing**.
 
-## How a name is read
+## Two parsers: Sonarr/Radarr and arrgo
+
+Every name is read by two parsers:
+
+1. **The Sonarr and Radarr parsers**, ported to Go with their complete lists of regular
+   expressions copied verbatim (109 title rules from Sonarr for episodes, 11 from Radarr for movies),
+   plus their quality, language and release group parsers. They run with a .NET-compatible regex
+   engine, so the patterns behave exactly as upstream; the port passes their own test suites (about
+   2,700 upstream test cases).
+2. **arrgo's own rules** (below): Spanish trackers (`[Cap.102]`, `Temporada 1 Capitulo 3`), Telegram
+   uploads (`34x12 Title @channel`), files inside season folders.
+
+For episodes, Sonarr's reading wins, except when arrgo's names the season explicitly and Sonarr only
+found an absolute number or a season pack (Sonarr reads `Show S2 - 07` as absolute episode 7 and fixes
+it later with scene mappings arrgo does not have). A Sonarr result without a series title
+(`S01E05.mkv`) is left to arrgo, which reads the folders. For movies, Radarr's reading wins; arrgo's
+rules read what Radarr does not. Absolute numbers on a series without absolute numbering are matched
+as season 1.
+
+Quality, languages and release group come from the Sonarr/Radarr parsers, with arrgo's detection where
+they find nothing (a quality guessed only from the `.mkv` extension is ignored). arrgo's language words
+win when they find something, because they know Spanish tracker words and ignore subtitle words.
+
+The Sonarr and Radarr rules are listed in **Settings → Parsing** under *Sonarr and Radarr rules*:
+they can be disabled one by one, and you can add your own rules in their syntax (engine *Sonarr* or
+*Radarr*, .NET regex syntax and their group names: `title`, `season`, `episode`, `absoluteepisode`,
+`airyear`/`airmonth`/`airday` for Sonarr; `title`, `year`, `edition` for Radarr).
+
+Sonarr and Radarr are GPL-3.0, like arrgo; the port lives in `internal/parse/arr` and names the
+upstream files and commits it comes from.
+
+## How a name is read (arrgo's rules)
 
 1. The extension is dropped (`.mkv`, `.mp4`, `.avi`, ...).
 2. **clean** rules remove noise: site tags (`[ www.site.com ] - `), tracker tags (`[eztv]`),

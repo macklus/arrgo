@@ -15,7 +15,7 @@ import (
 
 // Version is stored with every indexed item; bump it when parsing changes so the
 // index is re-parsed on start-up.
-const Version = 5
+const Version = 6
 
 var (
 	reSep      = regexp.MustCompile(`[._]+`)
@@ -341,9 +341,45 @@ func TVPath(path string) (core.Parsed, bool) {
 type tvInfo struct {
 	rule        string
 	seasonKnown bool
+	subGroup    string // [group] captured by a Sonarr anime rule
 }
 
+// parseTV reads an episode or season release with the Sonarr port and with arrgo's rules
+// (Spanish trackers, Telegram uploads, files inside folders). Sonarr's reading wins,
+// except when arrgo's names the season explicitly and Sonarr only found an absolute
+// number or a season pack: Sonarr reads "Show S2 - 05" as absolute 5 and "Temporada 1
+// Capitulo 3" as season 1, then fixes them with scene mappings arrgo does not have. A
+// Sonarr result without a series title ("S01E05.mkv") is left to arrgo's rules, which
+// may find the title elsewhere.
 func (rs *RuleSet) parseTV(raw string, path bool) (core.Parsed, tvInfo, bool) {
+	ap, ainfo, aok := rs.parseTVArrgo(raw, path)
+	sp, rule, sok := rs.sonarrTV(raw)
+	if sok && sp.Title == "" && !path {
+		sok = false
+	}
+	sinfo := tvInfo{rule: rule.rule, seasonKnown: sp.Season > 0, subGroup: rule.subGroup}
+	p, info, ok := sp, sinfo, true
+	switch {
+	case !sok:
+		p, info, ok = ap, ainfo, aok
+	case !aok:
+	case path:
+		p, info = ap, ainfo // arrgo reads folders; Sonarr only the file name
+	case episodic(ap) && ainfo.seasonKnown &&
+		(sp.Absolute > 0 && len(sp.Episodes) == 0 || sp.FullSeason && len(ap.Episodes) == 1):
+		p, info = ap, ainfo
+	}
+	if ok {
+		enrichTV(raw, &p, info.subGroup)
+	}
+	return p, info, ok
+}
+
+// episodic reports a reading with a season and episode numbers.
+func episodic(p core.Parsed) bool { return p.Season > 0 && len(p.Episodes) > 0 }
+
+// parseTVArrgo reads a release with arrgo's own tv rules.
+func (rs *RuleSet) parseTVArrgo(raw string, path bool) (core.Parsed, tvInfo, bool) {
 	raw = rs.applyClean(stripExt(raw))
 	c := Clean(raw)
 	for _, r := range rs.tv {
@@ -446,7 +482,24 @@ func tvMatch(r compiled, c string, m []int) (core.Parsed, tvInfo, bool) {
 	return p, info, true
 }
 
+// parseMovie reads a movie release: the Radarr port first, then arrgo's rules.
 func (rs *RuleSet) parseMovie(raw string) (core.Parsed, string, bool) {
+	p, rule, ok := rs.radarrMovie(raw)
+	if !ok {
+		p, rule, ok = rs.parseMovieArrgo(raw)
+	}
+	if ok {
+		group := p.Group
+		enrich(raw, &p, true)
+		if validGroup(group) {
+			p.Group = group // the group the title rule captured
+		}
+	}
+	return p, rule, ok
+}
+
+// parseMovieArrgo reads a movie release with arrgo's own movie rules.
+func (rs *RuleSet) parseMovieArrgo(raw string) (core.Parsed, string, bool) {
 	raw = rs.applyClean(stripExt(raw))
 	c := Clean(raw)
 	// Open brackets so years and tags inside them count: "Dune (2021) [1080p]".

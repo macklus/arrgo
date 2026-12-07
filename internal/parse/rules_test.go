@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"github.com/macklus/arrgo/internal/core"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ func TestBuiltinRulesAreValidAndParseTheirExamples(t *testing.T) {
 			t.Errorf("duplicate rule name %s", r.Name)
 		}
 		names[r.Name] = true
-		if r.Example == "" {
+		if r.Example == "" && r.Engine == EngineArrgo { // Sonarr/Radarr rules are tested in internal/parse/arr
 			t.Errorf("%s: builtin rules need an example", r.Name)
 		}
 		if err := CheckRule(r); err != nil {
@@ -86,16 +87,26 @@ func TestTVNames(t *testing.T) {
 		{in: "Show_Name_Ep_12.mp4", title: "Show Name", season: 1, episodes: []int{12}, rule: "episode-word"},
 	}
 	for _, c := range cases {
-		p, info, ok := Rules().parseTV(c.in, false)
-		if !ok {
-			t.Errorf("%s: not parsed", c.in)
-			continue
-		}
-		if p.Title != c.title || p.Year != c.year || p.Season != c.season || !slices.Equal(p.Episodes, c.episodes) ||
-			p.FullSeason != c.full || p.Absolute != c.absolute || p.AirDate != c.air || info.rule != c.rule {
-			t.Errorf("%s:\n got %q %d S%d %v full=%v abs=%d air=%q rule=%s\nwant %q %d S%d %v full=%v abs=%d air=%q rule=%s", c.in,
-				p.Title, p.Year, p.Season, p.Episodes, p.FullSeason, p.Absolute, p.AirDate, info.rule,
-				c.title, c.year, c.season, c.episodes, c.full, c.absolute, c.air, c.rule)
+		// arrgo's own rules, with the rule that must match; then the full parser (Sonarr
+		// port first) must read the same data, whichever rule matches.
+		for _, run := range []struct {
+			name  string
+			parse func(string, bool) (core.Parsed, tvInfo, bool)
+		}{{"arrgo rules", Rules().parseTVArrgo}, {"full parser", Rules().parseTV}} {
+			p, info, ok := run.parse(c.in, false)
+			if !ok {
+				t.Errorf("%s (%s): not parsed", c.in, run.name)
+				continue
+			}
+			// Sonarr reads "Show - Episode 5" (no season) as absolute 5; the library matches it
+			// to S01E05 when the series has no absolute numbers.
+			absAsEp := run.name == "full parser" && c.season == 1 && len(c.episodes) == 1 && p.Season == 0 && p.Absolute == c.episodes[0]
+			if !absAsEp && (p.Title != c.title || p.Year != c.year || p.Season != c.season || !slices.Equal(p.Episodes, c.episodes) ||
+				p.FullSeason != c.full || p.Absolute != c.absolute || p.AirDate != c.air) || run.name == "arrgo rules" && info.rule != c.rule {
+				t.Errorf("%s (%s):\n got %q %d S%d %v full=%v abs=%d air=%q rule=%s\nwant %q %d S%d %v full=%v abs=%d air=%q rule=%s", c.in, run.name,
+					p.Title, p.Year, p.Season, p.Episodes, p.FullSeason, p.Absolute, p.AirDate, info.rule,
+					c.title, c.year, c.season, c.episodes, c.full, c.absolute, c.air, c.rule)
+			}
 		}
 	}
 }

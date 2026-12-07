@@ -19,9 +19,10 @@ type ParseRule struct {
 	Enabled  bool
 	Builtin  bool
 	Example  string
+	Engine   string // "" arrgo's parser (RE2) | sonarr | radarr (.NET dialect, upstream semantics)
 }
 
-const parseRuleCols = `id, kind, name, pattern, priority, enabled, builtin, example`
+const parseRuleCols = `id, kind, name, pattern, priority, enabled, builtin, example, engine`
 
 // ParseRules lists every rule by kind and priority.
 func (a App) ParseRules(ctx context.Context) ([]ParseRule, error) {
@@ -33,7 +34,7 @@ func (a App) ParseRules(ctx context.Context) ([]ParseRule, error) {
 	var out []ParseRule
 	for rows.Next() {
 		var r ParseRule
-		if err := rows.Scan(&r.ID, &r.Kind, &r.Name, &r.Pattern, &r.Priority, &r.Enabled, &r.Builtin, &r.Example); err != nil {
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Name, &r.Pattern, &r.Priority, &r.Enabled, &r.Builtin, &r.Example, &r.Engine); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -45,7 +46,7 @@ func (a App) ParseRules(ctx context.Context) ([]ParseRule, error) {
 func (a App) ParseRule(ctx context.Context, id int64) (ParseRule, error) {
 	var r ParseRule
 	err := a.R.QueryRowContext(ctx, `SELECT `+parseRuleCols+` FROM parse_rules WHERE id = ?`, id).
-		Scan(&r.ID, &r.Kind, &r.Name, &r.Pattern, &r.Priority, &r.Enabled, &r.Builtin, &r.Example)
+		Scan(&r.ID, &r.Kind, &r.Name, &r.Pattern, &r.Priority, &r.Enabled, &r.Builtin, &r.Example, &r.Engine)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, core.ErrNotFound
 	}
@@ -63,10 +64,12 @@ func (a App) SyncBuiltinParseRules(ctx context.Context, rules []ParseRule) error
 	names := make([]any, 0, len(rules))
 	for _, r := range rules {
 		names = append(names, r.Name)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO parse_rules(kind, name, pattern, priority, builtin, example) VALUES (?, ?, ?, ?, 1, ?)
-			ON CONFLICT(name) DO UPDATE SET kind = excluded.kind, pattern = excluded.pattern, priority = excluded.priority, example = excluded.example
-			WHERE parse_rules.builtin = 1 AND (parse_rules.pattern != excluded.pattern OR parse_rules.priority != excluded.priority OR parse_rules.example != excluded.example OR parse_rules.kind != excluded.kind)`,
-			r.Kind, r.Name, r.Pattern, r.Priority, r.Example); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO parse_rules(kind, name, pattern, priority, builtin, example, engine) VALUES (?, ?, ?, ?, 1, ?, ?)
+			ON CONFLICT(name) DO UPDATE SET kind = excluded.kind, pattern = excluded.pattern, priority = excluded.priority, example = excluded.example,
+				engine = excluded.engine
+			WHERE parse_rules.builtin = 1 AND (parse_rules.pattern != excluded.pattern OR parse_rules.priority != excluded.priority OR parse_rules.example != excluded.example
+				OR parse_rules.kind != excluded.kind OR parse_rules.engine != excluded.engine)`,
+			r.Kind, r.Name, r.Pattern, r.Priority, r.Example, r.Engine); err != nil {
 			return err
 		}
 	}
@@ -84,8 +87,8 @@ func (a App) SyncBuiltinParseRules(ctx context.Context, rules []ParseRule) error
 // enabled flag.
 func (a App) SaveParseRule(ctx context.Context, r ParseRule) (int64, error) {
 	if r.ID == 0 {
-		res, err := a.W.ExecContext(ctx, `INSERT INTO parse_rules(kind, name, pattern, priority, enabled, example) VALUES (?, ?, ?, ?, ?, ?)`,
-			r.Kind, r.Name, r.Pattern, r.Priority, r.Enabled, r.Example)
+		res, err := a.W.ExecContext(ctx, `INSERT INTO parse_rules(kind, name, pattern, priority, enabled, example, engine) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			r.Kind, r.Name, r.Pattern, r.Priority, r.Enabled, r.Example, r.Engine)
 		if err != nil {
 			return 0, err
 		}
@@ -94,8 +97,9 @@ func (a App) SaveParseRule(ctx context.Context, r ParseRule) (int64, error) {
 	_, err := a.W.ExecContext(ctx, `UPDATE parse_rules SET
 		kind = CASE builtin WHEN 1 THEN kind ELSE ? END, name = CASE builtin WHEN 1 THEN name ELSE ? END,
 		pattern = CASE builtin WHEN 1 THEN pattern ELSE ? END, priority = CASE builtin WHEN 1 THEN priority ELSE ? END,
-		example = CASE builtin WHEN 1 THEN example ELSE ? END, enabled = ?, updated_at = unixepoch() WHERE id = ?`,
-		r.Kind, r.Name, r.Pattern, r.Priority, r.Example, r.Enabled, r.ID)
+		example = CASE builtin WHEN 1 THEN example ELSE ? END, engine = CASE builtin WHEN 1 THEN engine ELSE ? END,
+		enabled = ?, updated_at = unixepoch() WHERE id = ?`,
+		r.Kind, r.Name, r.Pattern, r.Priority, r.Example, r.Engine, r.Enabled, r.ID)
 	return r.ID, err
 }
 

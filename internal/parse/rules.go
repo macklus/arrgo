@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/macklus/arrgo/internal/parse/arr"
+	arrmovie "github.com/macklus/arrgo/internal/parse/arr/movie"
+	arrtv "github.com/macklus/arrgo/internal/parse/arr/tv"
 	"regexp"
 	"slices"
 	"strconv"
@@ -37,6 +40,10 @@ type Rule struct {
 	Enabled  bool
 	Builtin  bool
 	Example  string // a name the rule must parse, checked on save and in tests
+	// Engine runs the rule: "" arrgo's own parser (Go RE2 syntax, the groups above) or
+	// sonarr / radarr, the port of their parsers (.NET syntax, their group names and
+	// semantics, see internal/parse/arr).
+	Engine string
 }
 
 // Groups lists the named groups each rule kind understands.
@@ -65,9 +72,15 @@ var GroupHelp = []struct{ Name, Help string }{
 	{"air_day", ""},
 }
 
-// Builtin returns the rules shipped with arrgo. They follow the naming schemes most
-// common in scene, P2P, fansub, Spanish trackers and Telegram uploads.
+// Builtin returns the rules shipped with arrgo: its own, which follow the naming schemes
+// most common in scene, P2P, fansub, Spanish trackers and Telegram uploads, and the
+// complete title regex lists of Sonarr and Radarr.
 func Builtin() []Rule {
+	return append(builtinArrgo(), arrBuiltin()...)
+}
+
+// builtinArrgo are arrgo's own rules.
+func builtinArrgo() []Rule {
 	b := func(kind, name string, prio int, pattern, example string) Rule {
 		return Rule{Kind: kind, Name: name, Priority: prio, Pattern: pattern, Example: example, Enabled: true, Builtin: true}
 	}
@@ -187,11 +200,19 @@ func (c compiled) num(s string, m []int, name string) (int, bool) {
 // RuleSet is a compiled, ordered set of rules.
 type RuleSet struct {
 	clean, tv, movie []compiled
+	sonarr, radarr   []arr.Pattern // enabled rules of the Sonarr/Radarr engines, in order
+	tvArr            *arrtv.Parser
+	movieArr         *arrmovie.Parser
 	hash             string
 }
 
 // CompileRule checks one rule: valid pattern, known groups and, if set, a matching example.
+// Rules of the sonarr and radarr engines are checked with CompileArrRule.
 func CompileRule(r Rule) (compiled, error) {
+	if r.Engine != EngineArrgo {
+		_, err := CompileArrRule(r)
+		return compiled{Rule: r}, err
+	}
 	known, ok := Groups[r.Kind]
 	if !ok {
 		return compiled{}, fmt.Errorf("unknown kind %q: use clean, tv or movie", r.Kind)
@@ -237,6 +258,9 @@ func hasAny(m map[string]int, names ...string) bool {
 // CheckRule validates a rule like CompileRule and runs its example through it alone
 // (after the active clean rules).
 func CheckRule(r Rule) error {
+	if r.Engine != EngineArrgo {
+		return checkArrRule(r)
+	}
 	c, err := CompileRule(r)
 	if err != nil {
 		return err
@@ -286,7 +310,15 @@ func Compile(rules []Rule) (*RuleSet, []error) {
 			errs = append(errs, fmt.Errorf("parse rule %s: %w", r.Name, err))
 			continue
 		}
-		fmt.Fprintf(h, "%s\x00%d\x00%s\x00", r.Kind, r.Priority, r.Pattern)
+		fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s\x00", r.Kind, r.Engine, r.Priority, r.Pattern)
+		switch r.Engine {
+		case EngineSonarr:
+			rs.sonarr = append(rs.sonarr, arr.Pattern{Name: r.Name, Expr: r.Pattern})
+			continue
+		case EngineRadarr:
+			rs.radarr = append(rs.radarr, arr.Pattern{Name: r.Name, Expr: r.Pattern})
+			continue
+		}
 		switch r.Kind {
 		case RuleClean:
 			rs.clean = append(rs.clean, c)
@@ -297,6 +329,7 @@ func Compile(rules []Rule) (*RuleSet, []error) {
 		}
 	}
 	rs.hash = hex.EncodeToString(h.Sum(nil))[:16]
+	rs.buildArr()
 	return rs, errs
 }
 

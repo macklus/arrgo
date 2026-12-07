@@ -31,7 +31,7 @@ func (a *App) LoadParseRules(ctx context.Context) error {
 	rules := make([]parse.Rule, len(rows))
 	for i, r := range rows {
 		rules[i] = parse.Rule{ID: r.ID, Kind: r.Kind, Name: r.Name, Pattern: r.Pattern, Priority: r.Priority,
-			Enabled: r.Enabled, Builtin: r.Builtin, Example: r.Example}
+			Enabled: r.Enabled, Builtin: r.Builtin, Example: r.Example, Engine: r.Engine}
 	}
 	rs, errs := parse.Compile(rules)
 	for _, e := range errs {
@@ -64,5 +64,5 @@ func (a *App) parseRulesChanged(ctx context.Context) error {
 
 func toStoreRule(r parse.Rule) store.ParseRule {
 	return store.ParseRule{ID: r.ID, Kind: r.Kind, Name: r.Name, Pattern: r.Pattern, Priority: r.Priority,
-		Enabled: r.Enabled, Builtin: r.Builtin, Example: r.Example}
+		Enabled: r.Enabled, Builtin: r.Builtin, Example: r.Example, Engine: r.Engine}
 }

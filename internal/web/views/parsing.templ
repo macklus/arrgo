@@ -72,56 +72,25 @@ templ Parsing(p Page, d ParsingData) {
 			}
 		</section>
 		<section>
-			<h2>Rules</h2>
-			<table>
-				<thead><tr><th>Kind</th><th>Priority</th><th>Name</th><th>Pattern</th><th>Example</th><th>State</th><th>Actions</th></tr></thead>
-				<tbody>
-					for _, r := range d.Rules {
-						<tr>
-							<td>{ r.Kind }</td>
-							<td>{ fmt.Sprint(r.Priority) }</td>
-							<td>
-								{ r.Name }
-								if r.Builtin {
-									<small>(builtin)</small>
-								}
-							</td>
-							<td><code>{ r.Pattern }</code></td>
-							<td>
-								if r.Example != "" {
-									<a href={ templ.SafeURL("/settings/parsing?test=" + urlQuery(r.Example)) }>{ r.Example }</a>
-								}
-							</td>
-							<td>
-								if r.Enabled {
-									enabled
-								} else {
-									disabled
-								}
-							</td>
-							<td>
-								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/toggle", r.ID)) }>
-									@csrfField(p)
-									<button type="submit">
-										if r.Enabled {
-											Disable
-										} else {
-											Enable
-										}
-									</button>
-								</form>
-								if !r.Builtin {
-									<a href={ templ.SafeURL(fmt.Sprintf("/settings/parsing?edit=%d", r.ID)) }>Edit</a>
-									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/delete", r.ID)) }>
-										@csrfField(p)
-										<button type="submit">Delete</button>
-									</form>
-								}
-							</td>
-						</tr>
-					}
-				</tbody>
-			</table>
+			<h2>arrgo rules</h2>
+			@rulesTable(p, rulesOf(d.Rules, parse.EngineArrgo))
+		</section>
+		<section>
+			<h2>Sonarr and Radarr rules</h2>
+			<p>
+				The complete title regular expressions of Sonarr (episodes) and Radarr (movies), run by a port of
+				their parsers (.NET syntax, their group names). Every name is read by Sonarr's or Radarr's rules
+				and by arrgo's; Sonarr's or Radarr's reading wins unless arrgo's names the season and episode
+				where Sonarr only found an absolute number or a season pack. Within each list the order is upstream's.
+			</p>
+			<details>
+				<summary>{ fmt.Sprintf("Sonarr: %d rules", len(rulesOf(d.Rules, parse.EngineSonarr))) }</summary>
+				@rulesTable(p, rulesOf(d.Rules, parse.EngineSonarr))
+			</details>
+			<details>
+				<summary>{ fmt.Sprintf("Radarr: %d rules", len(rulesOf(d.Rules, parse.EngineRadarr))) }</summary>
+				@rulesTable(p, rulesOf(d.Rules, parse.EngineRadarr))
+			</details>
 		</section>
 		<section>
 			if d.Edit.ID == 0 {
@@ -144,9 +113,19 @@ templ Parsing(p Page, d ParsingData) {
 						</select>
 					</label>
 				</p>
+				<p>
+					<label>
+						Engine
+						<select name="engine">
+							<option value="" selected?={ d.Edit.Engine == "" }>arrgo (Go syntax, the groups below)</option>
+							<option value="sonarr" selected?={ d.Edit.Engine == "sonarr" }>Sonarr (.NET syntax, tv; groups title, season, episode, absoluteepisode, airyear…)</option>
+							<option value="radarr" selected?={ d.Edit.Engine == "radarr" }>Radarr (.NET syntax, movie; groups title, year, edition…)</option>
+						</select>
+					</label>
+				</p>
 				<p><label>Name <input name="name" value={ d.Edit.Name } required/></label></p>
 				<p><label>Pattern <input name="pattern" value={ d.Edit.Pattern } size="80" required/></label></p>
-				<p><label>Priority (lower runs first; builtin rules use 10 to 150) <input name="priority" type="number" value={ fmt.Sprint(d.Edit.Priority) }/></label></p>
+				<p><label>Priority (lower runs first; arrgo's builtin rules use 10 to 150, Sonarr's and Radarr's 1000 and up) <input name="priority" type="number" value={ fmt.Sprint(d.Edit.Priority) }/></label></p>
 				<p><label>Example name the rule must parse <input name="example" value={ d.Edit.Example } size="80"/></label></p>
 				<p><label><input type="checkbox" name="enabled" checked?={ d.Edit.Enabled || d.Edit.ID == 0 }/> Enabled</label></p>
 				<button type="submit">Save</button>
@@ -187,4 +166,67 @@ templ explainRow(as string, ok bool, rule string, r core.Parsed) {
 			<td colspan="14">not recognised</td>
 		}
 	</tr>
+}
+
+// rulesOf keeps the rules of one engine.
+func rulesOf(rules []store.ParseRule, engine string) []store.ParseRule {
+	var out []store.ParseRule
+	for _, r := range rules {
+		if r.Engine == engine {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+templ rulesTable(p Page, rules []store.ParseRule) {
+	<table>
+		<thead><tr><th>Kind</th><th>Priority</th><th>Name</th><th>Pattern</th><th>Example</th><th>State</th><th>Actions</th></tr></thead>
+		<tbody>
+			for _, r := range rules {
+				<tr>
+					<td>{ r.Kind }</td>
+					<td>{ fmt.Sprint(r.Priority) }</td>
+					<td>
+						{ r.Name }
+						if r.Builtin {
+							<small>(builtin)</small>
+						}
+					</td>
+					<td><code>{ r.Pattern }</code></td>
+					<td>
+						if r.Example != "" {
+							<a href={ templ.SafeURL("/settings/parsing?test=" + urlQuery(r.Example)) }>{ r.Example }</a>
+						}
+					</td>
+					<td>
+						if r.Enabled {
+							enabled
+						} else {
+							disabled
+						}
+					</td>
+					<td>
+						<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/toggle", r.ID)) }>
+							@csrfField(p)
+							<button type="submit">
+								if r.Enabled {
+									Disable
+								} else {
+									Enable
+								}
+							</button>
+						</form>
+						if !r.Builtin {
+							<a href={ templ.SafeURL(fmt.Sprintf("/settings/parsing?edit=%d", r.ID)) }>Edit</a>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/delete", r.ID)) }>
+								@csrfField(p)
+								<button type="submit">Delete</button>
+							</form>
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
 }
