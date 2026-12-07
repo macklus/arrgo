@@ -55,11 +55,15 @@ type Scanner struct {
 	Log   *slog.Logger
 	// Changed is called with the top-level entities whose files changed (to create jobs).
 	Changed func(ctx context.Context, ids []int64)
+	// MonitorNew says whether items found on disk are monitored (nil = yes).
+	MonitorNew func() bool
 
 	mu      sync.Mutex
 	running map[int64]bool
 	last    map[int64]Report
 }
+
+func (s *Scanner) monitorNew() bool { return s.MonitorNew == nil || s.MonitorNew() }
 
 // Last returns the report of the last scan of every root folder.
 func (s *Scanner) Last() map[int64]Report {
@@ -395,7 +399,7 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 			ent.Extra["author"] = p.Author
 		}
 	}
-	ent.Kind, ent.RootID, ent.Path, ent.Monitored = root.Kind, root.ID, folder, true
+	ent.Kind, ent.RootID, ent.Path, ent.Monitored = root.Kind, root.ID, folder, s.monitorNew()
 	eid, err := s.App.SaveEntity(ctx, *ent)
 	if err != nil {
 		return core.Entity{}, false, err
@@ -444,7 +448,7 @@ func (s *Scanner) episode(ctx context.Context, seriesID int64, p core.Parsed) (i
 	}
 	// Unknown episode (no metadata): create it.
 	return s.App.SaveEntity(ctx, core.Entity{Kind: core.KindTV, ParentID: seriesID, Season: p.Season, Episode: p.Episode,
-		Monitored: true, Extra: map[string]string{}})
+		Monitored: s.monitorNew(), Extra: map[string]string{}})
 }
 
 // probeRoot runs ffprobe on matched files that have not been probed yet.

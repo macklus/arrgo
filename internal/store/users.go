@@ -206,3 +206,25 @@ func (a App) UserByTokenHash(ctx context.Context, hash string) (User, error) {
 }
 
 const userColsU = `u.id, u.username, u.password_hash, u.role, u.disabled, u.created_at, coalesce(u.last_login_at, 0), u.auto_approve`
+
+// AdminUser returns the administrator (arrgo has a single one).
+func (a App) AdminUser(ctx context.Context) (User, error) {
+	u, err := scanUser(a.R.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE role = 'admin' ORDER BY id LIMIT 1`))
+	if errors.Is(err, sql.ErrNoRows) {
+		return u, core.ErrNotFound
+	}
+	return u, err
+}
+
+// CreateAdmin creates the administrator when there is none yet.
+func (a App) CreateAdmin(ctx context.Context, username, hash string) (int64, error) {
+	res, err := a.W.ExecContext(ctx, `INSERT INTO users(username, password_hash, role)
+		SELECT ?, ?, 'admin' WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')`, username, hash)
+	if err != nil {
+		return 0, fmt.Errorf("create admin: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return 0, errors.New("an administrator exists already")
+	}
+	return res.LastInsertId()
+}

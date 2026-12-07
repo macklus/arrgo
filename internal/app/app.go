@@ -222,6 +222,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		log.Warn("ffprobe not found: real qualities will not be verified")
 	}
 	a.Scanner = &library.Scanner{App: a.Repo, Kinds: a.Kinds, Meta: a.Meta, Log: log,
+		MonitorNew: func() bool { return a.Repo.Setting(context.Background(), "scan.monitor_found", "") != "false" },
 		Changed: func(ctx context.Context, ids []int64) {
 			for _, id := range ids {
 				if err := a.Engine.EnsureJobs(ctx, id); err != nil {

@@ -150,6 +150,8 @@ func New(o Options) *Server {
 	ui.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
 	ui.GET("/setup", s.setupForm)
 	ui.POST("/setup", s.setupSubmit)
+	ui.GET("/setup/library", s.setupLibraryForm)
+	ui.POST("/setup/library", s.setupLibrarySubmit)
 	ui.GET("/login", s.loginForm)
 	ui.POST("/login", s.loginSubmit)
 	ui.POST("/logout", s.logout)
@@ -159,10 +161,11 @@ func New(o Options) *Server {
 	app.GET("/events", s.sse)
 	app.GET("/search", s.search)
 	app.GET("/ui/search", s.searchLive)
-	app.GET("/account", s.account)
-	app.POST("/account/password", s.accountPassword)
-	app.POST("/account/tokens", s.tokenCreate)
-	app.POST("/account/tokens/:id/delete", s.tokenDelete)
+	acct := app.Group("/account", s.needAccount)
+	acct.GET("", s.account)
+	acct.POST("/password", s.accountPassword)
+	acct.POST("/tokens", s.tokenCreate)
+	acct.POST("/tokens/:id/delete", s.tokenDelete)
 	s.uiRoutes(app)
 	user := ui.Group("", s.requireUser(auth.RoleUser))
 	adminUI := ui.Group("", s.requireUser(auth.RoleAdmin))
@@ -211,6 +214,7 @@ func (s *Server) page(c *echo.Context, title string) views.Page {
 	p := views.Page{Title: title, CSRF: csrfToken(c), Version: s.Version, Path: c.Request().URL.Path}
 	if u, ok := c.Get(ctxUser).(store.User); ok {
 		p.User, p.Role = u.Username, u.Role
+		p.Open = u.ID == 0
 	}
 	return p
 }
@@ -226,11 +230,16 @@ func (s *Server) requireUser(min auth.Role) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			ctx := c.Request().Context()
+			if st := s.setupStep(ctx); st != stepDone {
+				return c.Redirect(http.StatusSeeOther, setupPath(st))
+			}
+			if s.authMode(ctx) == AuthOpen {
+				// No login: whoever reaches arrgo is the administrator.
+				c.Set(ctxUser, openUser)
+				return next(c)
+			}
 			uid := s.Sessions.GetInt64(ctx, sessUserID)
 			if uid == 0 {
-				if s.noUsers(ctx) {
-					return c.Redirect(http.StatusSeeOther, "/setup")
-				}
 				return c.Redirect(http.StatusSeeOther, "/login")
 			}
 			// Reload the user on every request: role changes and disabling apply at once.
@@ -255,6 +264,10 @@ func (s *Server) requireAPIToken(next echo.HandlerFunc) echo.HandlerFunc {
 			tok = c.QueryParam("apikey")
 		}
 		if tok == "" {
+			if s.authMode(c.Request().Context()) == AuthOpen {
+				c.Set(ctxUser, openUser) // no login: the API is open too
+				return next(c)
+			}
 			return echo.ErrUnauthorized
 		}
 		u, err := s.App.UserByTokenHash(c.Request().Context(), auth.HashToken(tok))

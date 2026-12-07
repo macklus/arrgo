@@ -116,27 +116,59 @@ func createUser(t *testing.T, a store.App, name, pw, role string) int64 {
 }
 
 func TestSetupLoginHome(t *testing.T) {
-	ts, _ := testServer(t)
+	ts, a := testServer(t)
 	b := newBrowser(t, ts.URL)
 
-	// Without users everything goes to /setup.
-	if resp, _ := b.get("/"); resp.Header.Get("Location") != "/setup" {
-		t.Fatalf("/ without users → %q", resp.Header.Get("Location"))
+	// On the first start everything goes to the setup.
+	for _, path := range []string{"/", "/movies", "/login"} {
+		if resp, _ := b.get(path); resp.Header.Get("Location") != "/setup" {
+			t.Fatalf("%s before setup → %q", path, resp.Header.Get("Location"))
+		}
 	}
 	tok := b.csrf("/setup")
-	if resp, _ := b.post("/setup", url.Values{"_csrf": {tok}, "username": {"admin"}, "password": {"short"}}); resp.StatusCode != http.StatusUnprocessableEntity {
+	login := url.Values{"_csrf": {tok}, "require_login": {"on"}, "username": {"admin"}, "password": {"correct horse battery"}}
+	short := url.Values{"_csrf": {tok}, "require_login": {"on"}, "username": {"admin"}, "password": {"short"}, "confirm": {"short"}}
+	if resp, body := b.post("/setup", short); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "10 characters") {
 		t.Fatalf("short password accepted: %d", resp.StatusCode)
 	}
-	resp, _ := b.post("/setup", url.Values{"_csrf": {tok}, "username": {"admin"}, "password": {"correct horse battery"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+	login.Set("confirm", "something else")
+	if resp, body := b.post("/setup", login); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "do not match") {
+		t.Fatalf("mismatched confirmation accepted: %d", resp.StatusCode)
+	}
+	login.Set("confirm", "correct horse battery")
+	resp, _ := b.post("/setup", login)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/library" {
 		t.Fatalf("setup: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if a.Setting(context.Background(), SettingAuthMode, "") != AuthUsers {
+		t.Fatal("login mode not stored")
+	}
+	// Step 2 until finished: the rest of the app waits.
+	if resp, _ := b.get("/"); resp.Header.Get("Location") != "/setup/library" {
+		t.Fatalf("home during setup → %q", resp.Header.Get("Location"))
+	}
+	if resp, body := b.get("/setup/library"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Your current library") {
+		t.Fatalf("library step: %d", resp.StatusCode)
+	}
+	if resp, body := b.post("/setup/library", url.Values{"_csrf": {tok}, "path_movie": {"/nonexistent/movies"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Fix the folders") {
+		t.Fatalf("missing folder accepted: %d", resp.StatusCode)
+	}
+	dir := t.TempDir()
+	if resp, _ := b.post("/setup/library", url.Values{"_csrf": {tok}, "path_movie": {dir}, "monitor": {"on"}}); resp.Header.Get("Location") != "/" {
+		t.Fatalf("finish: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if roots, _ := a.RootFolders(context.Background(), "movie"); len(roots) != 1 || roots[0].Path != dir {
+		t.Fatalf("root folders %+v", roots)
 	}
 	if resp, body := b.get("/"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "User menu: admin, Admin") {
 		t.Fatalf("home after setup: %d", resp.StatusCode)
 	}
-	// /setup is closed once a user exists.
-	if resp, _ := b.get("/setup"); resp.Header.Get("Location") != "/login" {
-		t.Fatal("setup should redirect to login once there are users")
+	// The setup is closed once done.
+	if resp, _ := b.get("/setup"); resp.Header.Get("Location") != "/" {
+		t.Fatal("setup should be closed")
+	}
+	if resp, _ := b.post("/setup", url.Values{"_csrf": {tok}}); resp.StatusCode != http.StatusForbidden {
+		t.Fatal("setup POST after setup")
 	}
 
 	// Log out and back in.
@@ -154,6 +186,82 @@ func TestSetupLoginHome(t *testing.T) {
 	b.login("admin", "correct horse battery")
 	if resp, _ := b.get("/settings"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin /settings: %d", resp.StatusCode)
+	}
+}
+
+// Without "require a login" nobody logs in: every visitor is the administrator.
+func TestSetupOpenAccess(t *testing.T) {
+	ts, a := testServer(t)
+	b := newBrowser(t, ts.URL)
+	tok := b.csrf("/setup")
+	if resp, _ := b.post("/setup", url.Values{"_csrf": {tok}, "username": {"ignored"}}); resp.Header.Get("Location") != "/setup/library" {
+		t.Fatalf("open setup → %q", resp.Header.Get("Location"))
+	}
+	if n, _ := a.CountUsers(context.Background()); n != 0 {
+		t.Fatal("no user is created in open mode")
+	}
+	b.post("/setup/library", url.Values{"_csrf": {tok}, "skip": {"1"}})
+	other := newBrowser(t, ts.URL) // another visitor, no session at all
+	for _, path := range []string{"/", "/settings", "/settings/users"} {
+		if resp, _ := other.get(path); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s in open mode: %d", path, resp.StatusCode)
+		}
+	}
+	if resp, _ := other.get("/login"); resp.Header.Get("Location") != "/" {
+		t.Fatal("no login page in open mode")
+	}
+	if resp, _ := other.get("/account"); resp.Header.Get("Location") != "/settings/users" {
+		t.Fatal("no account in open mode")
+	}
+	if code := apiGet(t, ts.URL+"/api/v1/profiles", ""); code != http.StatusOK {
+		t.Fatalf("open API: %d", code)
+	}
+	_, body := other.get("/")
+	if !strings.Contains(body, "Login is off") || strings.Contains(body, "Log out") {
+		t.Fatal("the user menu says login is off")
+	}
+
+	// Turning the login on creates the single administrator and logs it in.
+	tok = other.csrf("/settings/users")
+	resp, _ := other.post("/settings/access/login", url.Values{"_csrf": {tok}, "username": {"boss"}, "password": {"boss password!"}, "confirm": {"boss password!"}})
+	if resp.Header.Get("Location") != "/settings/users" {
+		t.Fatalf("turn on login → %q", resp.Header.Get("Location"))
+	}
+	if a.Setting(context.Background(), SettingAuthMode, "") != AuthUsers {
+		t.Fatal("mode not switched")
+	}
+	if resp, _ := newBrowser(t, ts.URL).get("/"); resp.Header.Get("Location") != "/login" {
+		t.Fatal("a new visitor must log in now")
+	}
+	if code := apiGet(t, ts.URL+"/api/v1/profiles", ""); code != http.StatusUnauthorized {
+		t.Fatalf("API without token: %d", code)
+	}
+	// And off again.
+	other.post("/settings/access/open", url.Values{"_csrf": {tok}})
+	if resp, _ := newBrowser(t, ts.URL).get("/"); resp.StatusCode != http.StatusOK {
+		t.Fatal("login off again")
+	}
+}
+
+// There is one administrator: other users cannot be made admins.
+func TestSingleAdministrator(t *testing.T) {
+	ts, a := testServer(t)
+	createUser(t, a, "admin", "admin password", "admin")
+	bob := createUser(t, a, "bob", "bob password!", "user")
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	tok := b.csrf("/settings/users")
+	b.post("/settings/users", url.Values{"_csrf": {tok}, "username": {"eve"}, "password": {"eve password!"}, "role": {"admin"}})
+	if _, err := a.UserByName(context.Background(), "eve"); err == nil {
+		t.Fatal("a second admin was created")
+	}
+	b.post("/settings/users/"+itoa(bob), url.Values{"_csrf": {tok}, "role": {"admin"}})
+	if u, _ := a.UserByID(context.Background(), bob); u.Role != "user" {
+		t.Fatal("bob was promoted to admin")
+	}
+	_, body := b.get("/settings/users")
+	if strings.Contains(body, `<option value="admin"`) {
+		t.Fatal("the role list offers admin")
 	}
 }
 

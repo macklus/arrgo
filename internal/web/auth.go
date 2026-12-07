@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -17,38 +16,13 @@ import (
 // MinPasswordLen is the minimum password length.
 const MinPasswordLen = 10
 
-func (s *Server) setupForm(c *echo.Context) error {
-	if !s.noUsers(c.Request().Context()) {
-		return c.Redirect(http.StatusSeeOther, "/login")
-	}
-	return render(c, http.StatusOK, views.Setup(s.page(c, "Create administrator"), ""))
-}
-
-func (s *Server) setupSubmit(c *echo.Context) error {
-	ctx := c.Request().Context()
-	if !s.noUsers(ctx) {
-		return echo.ErrForbidden
-	}
-	user, pw := strings.TrimSpace(c.FormValue("username")), c.FormValue("password")
-	if user == "" || len(pw) < MinPasswordLen {
-		return render(c, http.StatusUnprocessableEntity, views.Setup(s.page(c, "Create administrator"),
-			"A username and a password of at least 10 characters are required"))
-	}
-	hash, err := auth.HashPassword(pw)
-	if err != nil {
-		return err
-	}
-	id, err := s.App.CreateFirstAdmin(ctx, user, hash)
-	if err != nil {
-		return echo.ErrForbidden
-	}
-	s.Log.Info("admin created", "user", user)
-	return s.startSession(c, id)
-}
-
 func (s *Server) loginForm(c *echo.Context) error {
-	if s.noUsers(c.Request().Context()) {
+	ctx := c.Request().Context()
+	if st := s.setupStep(ctx); st == stepAccess {
 		return c.Redirect(http.StatusSeeOther, "/setup")
+	}
+	if s.authMode(ctx) == AuthOpen {
+		return c.Redirect(http.StatusSeeOther, "/")
 	}
 	return render(c, http.StatusOK, views.Login(s.page(c, "Log in"), ""))
 }
@@ -82,18 +56,23 @@ func (s *Server) loginSubmit(c *echo.Context) error {
 	return s.startSession(c, u.ID)
 }
 
-func (s *Server) startSession(c *echo.Context, uid int64) error {
+func (s *Server) startSession(c *echo.Context, uid int64) error { return s.startSessionTo(c, uid, "/") }
+
+func (s *Server) startSessionTo(c *echo.Context, uid int64, to string) error {
 	ctx := c.Request().Context()
 	if err := s.Sessions.RenewToken(ctx); err != nil { // prevents session fixation
 		return err
 	}
 	s.Sessions.Put(ctx, sessUserID, uid)
-	return c.Redirect(http.StatusSeeOther, "/")
+	return c.Redirect(http.StatusSeeOther, to)
 }
 
 func (s *Server) logout(c *echo.Context) error {
 	if err := s.Sessions.Destroy(c.Request().Context()); err != nil {
 		return err
+	}
+	if s.authMode(c.Request().Context()) == AuthOpen {
+		return c.Redirect(http.StatusSeeOther, "/")
 	}
 	return c.Redirect(http.StatusSeeOther, "/login")
 }

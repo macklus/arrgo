@@ -46,12 +46,7 @@ func TestAddSeriesFromTheWeb(t *testing.T) {
 	defer srv.Close()
 	jar, _ := cookiejar.New(nil)
 	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	tok := w.csrf("/setup")
-	resp, err := w.c.PostForm(srv.URL+"/setup", url.Values{"_csrf": {tok}, "username": {"admin"}, "password": {"admin password"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	w.setup()
 	_, loc, _ := w.post("/tv/add", url.Values{"key": {"tmdb:70523"}, "monitored": {"on"}, "monitor": {"first_season"}, "series_type": {"standard"}})
 	if !strings.HasPrefix(loc, "/tv/") {
 		t.Fatalf("add redirected to %q", loc)
@@ -77,7 +72,7 @@ func TestAddSeriesFromTheWeb(t *testing.T) {
 	if wanted, _ = a.Repo.Jobs(ctx, 0, core.StateWanted); len(wanted) != 3 {
 		t.Fatalf("after monitoring season 2: %d jobs", len(wanted))
 	}
-	resp, err = w.c.Get(srv.URL + loc)
+	resp, err := w.c.Get(srv.URL + loc)
 	if err != nil {
 		t.Fatal(err)
 	}

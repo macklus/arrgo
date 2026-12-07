@@ -22,8 +22,100 @@ templ Login(p Page, errMsg string) {
 	@authForm(p, "/login", errMsg, "Log in", "current-password", "Use your arrgo account")
 }
 
-templ Setup(p Page, errMsg string) {
-	@authForm(p, "/setup", errMsg, "Create", "new-password", "Create the administrator account")
+// SetupAccessForm is step 1 of the setup: login or open access.
+type SetupAccessForm struct {
+	RequireLogin bool
+	Username     string
+	Error        string
+}
+
+// SetupFolder is one library folder of step 2.
+type SetupFolder struct {
+	Kind, Label, Hint, Path string
+	OK, Error               string
+}
+
+// SetupLibraryForm is step 2 of the setup: the folders of the existing library.
+type SetupLibraryForm struct {
+	Folders []SetupFolder
+	Monitor bool
+	Error   string
+}
+
+templ setupSteps(step int) {
+	<div class="steps" aria-hidden="true">
+		<span class="on"></span>
+		<span class={ templ.KV("on", step >= 2) }></span>
+	</div>
+}
+
+templ SetupAccess(p Page, f SetupAccessForm) {
+	@authLayout(p, false) {
+		@setupSteps(1)
+		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
+			<small>Step 1 of 2</small>
+			<h1>Welcome to arrgo</h1>
+			<small>Choose who can open arrgo. You can change it later in Settings › Users.</small>
+		</div>
+		if f.Error != "" {
+			<p role="alert">{ f.Error }</p>
+		}
+		<form method="post" action="/setup">
+			@csrfField(p)
+			<label>
+				<input type="checkbox" name="require_login" id="require_login" checked?={ f.RequireLogin } onchange="document.getElementById('admin-fields').hidden=!this.checked"/>
+				<span>Require a login<br/><small>Only users with an account can open arrgo. Without it anyone who reaches arrgo has full access: use that only on a trusted network.</small></span>
+			</label>
+			<fieldset id="admin-fields" hidden?={ !f.RequireLogin }>
+				<legend>Administrator</legend>
+				<small>The only administrator. Other users you add later are users or viewers.</small>
+				<label>Username <input name="username" autocomplete="username" value={ f.Username } placeholder="e.g. admin"/></label>
+				<label>Password <input name="password" type="password" autocomplete="new-password" minlength="10"/><span class="hint">At least 10 characters.</span></label>
+				<label>Confirm password <input name="confirm" type="password" autocomplete="new-password"/></label>
+			</fieldset>
+			<button type="submit" class="primary">Continue</button>
+		</form>
+	}
+}
+
+templ SetupLibrary(p Page, f SetupLibraryForm) {
+	@authLayout(p, true) {
+		@setupSteps(2)
+		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
+			<small>Step 2 of 2</small>
+			<h1>Your current library</h1>
+			<small>Point arrgo at the folders you already have. It scans and matches what is there; nothing is moved or renamed. Leave a folder empty to skip that kind.</small>
+		</div>
+		if f.Error != "" {
+			<p role="alert">{ f.Error }</p>
+		}
+		<form method="post" action="/setup/library">
+			@csrfField(p)
+			<div>
+				for _, r := range f.Folders {
+					<div class="frow">
+						<div class="toolbar"><strong>{ r.Label }</strong><small>{ r.Hint }</small></div>
+						<div class="fpath">
+							<input name={ "path_" + r.Kind } value={ r.Path } aria-label={ r.Label + " folder" } aria-invalid={ ifElse(r.Error != "", "true", "false") } placeholder={ "/data/media/" + r.Kind }/>
+						</div>
+						if r.Error != "" {
+							<small class="err" role="alert">{ r.Error }</small>
+						} else if r.OK != "" {
+							<small class="ok-text">✓ { r.OK }</small>
+						}
+					</div>
+				}
+			</div>
+			<small>Paths as arrgo sees them (inside the container).</small>
+			<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border)">
+				<label><input type="checkbox" name="monitor" checked?={ f.Monitor }/><span>Monitor everything found<br/><small>Search for missing episodes, albums and upgrades.</small></span></label>
+			</div>
+			<div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
+				<button type="submit" name="skip" value="1" class="ghost" formnovalidate>Skip for now</button>
+				<button type="submit" class="primary">Finish and scan library</button>
+			</div>
+		</form>
+	}
 }
 
 templ Home(p Page) {

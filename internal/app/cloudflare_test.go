@@ -55,12 +55,7 @@ func TestCloudflareIndexerResponds(t *testing.T) {
 	defer srv.Close()
 	jar, _ := cookiejar.New(nil)
 	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	tok := w.csrf("/setup")
-	resp, err := w.c.PostForm(srv.URL+"/setup", url.Values{"_csrf": {tok}, "username": {"admin"}, "password": {"admin password"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	w.setup()
 
 	form := url.Values{"type": {"torznab"}, "name": {"behind-cf"}, "enabled": {"on"}, "interval": {"3600"}, "cfg_url": {site.URL}}
 	form.Set("action", "test")

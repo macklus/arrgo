@@ -12,7 +12,7 @@ Only features that work today are listed here.
 
 ### Web and users
 - Designed interface: header with a global search (library and new titles of every kind, live results with keyboard navigation, `/` to focus), main menu, light/dark/system theme, poster grids or lists, month calendar, mobile layout.
-- First-run `/setup` that creates the administrator.
+- First-run setup: access (login with a single administrator, or open access without login) and the folders of the existing library, scanned at once. Access can be switched later in Settings → Users.
 - Login/logout with server-side sessions stored in SQLite, CSRF protection on every form.
 - Roles `admin`, `user` and `viewer`.
 - Per-user API tokens (`X-Api-Key`), stored hashed, managed from the Account page.
@@ -102,7 +102,7 @@ Requirements: Docker with Compose v2 and make.
 
 ```sh
 make up      # starts arrgo, trawl, qBittorrent, Jackett and Jellyfin and opens a shell in arrgo
-             # arrgo is already running: http://localhost:7878 → /setup creates the admin
+             # arrgo is already running: http://localhost:7878 → the setup (access, library folders)
 # inside the shell:
 make restart # rebuild and restart arrgo after a code change (`make logs` on the host follows its log)
 exit         # leaving the shell stops everything

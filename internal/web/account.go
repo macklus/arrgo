@@ -10,6 +10,16 @@ import (
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
+// needAccount sends the open-access visitor (no login, no account) to the access settings.
+func (s *Server) needAccount(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if currentUser(c).ID == 0 {
+			return s.redirect(c, "/settings/users", "Login is off, so there are no accounts: turn login on first.")
+		}
+		return next(c)
+	}
+}
+
 func (s *Server) account(c *echo.Context) error {
 	return s.renderAccount(c, "")
 }

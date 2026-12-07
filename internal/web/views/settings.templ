@@ -372,17 +372,50 @@ templ Roots(p Page, roots []store.RootFolder, ps []store.Profile) {
 	}
 }
 
+// Access is the login state shown on the users page.
+type Access struct {
+	Open  bool   // login is off
+	Admin string // the administrator ("" = none)
+}
+
+// roleSelect lists the roles a user can be given: the single administrator is set at setup.
 templ roleSelect(current string) {
 	<select name="role">
-		for _, r := range []string{"viewer", "user", "admin"} {
+		for _, r := range []string{"viewer", "user"} {
 			<option value={ r } selected?={ r == current }>{ r }</option>
 		}
 	</select>
 }
 
-templ Users(p Page, us []store.User, me int64) {
+templ Users(p Page, us []store.User, me int64, acc Access) {
 	@layout(p) {
 		@backToSettings()
+		<section id="access">
+			<h2>Access</h2>
+			if acc.Open {
+				<p><span class="st st-upg">Login is off</span> Anyone who reaches arrgo has full access. Use this only on a trusted network.</p>
+				<form method="post" action="/settings/access/login">
+					@csrfField(p)
+					if acc.Admin != "" {
+						<p>Turning login on asks for the administrator <strong>{ acc.Admin }</strong> and its password.</p>
+					} else {
+						<small>Create the administrator: the only admin account. Other users are users or viewers.</small>
+						<div class="row2">
+							<label>Username <input name="username" autocomplete="username" required/></label>
+							<label>Password <input name="password" type="password" autocomplete="new-password" minlength="10" required/></label>
+							<label>Confirm password <input name="confirm" type="password" autocomplete="new-password" required/></label>
+						</div>
+					}
+					<button type="submit" class="primary">Turn on login</button>
+				</form>
+			} else {
+				<p><span class="st st-ok">Login is on</span> The administrator is <strong>{ acc.Admin }</strong>; other users are users (can add and request) or viewers (read only).</p>
+				<form method="post" action="/settings/access/open" data-confirm="Turn login off? Anyone who reaches arrgo will have full access.">
+					@csrfField(p)
+					<button type="submit" class="danger">Turn off login</button>
+				</form>
+			}
+		</section>
 		<table>
 			<thead><tr><th>User</th><th>Role and status</th><th>Last login</th><th>Reset password</th><th>Delete</th></tr></thead>
 			<tbody>
@@ -392,7 +425,12 @@ templ Users(p Page, us []store.User, me int64) {
 						<td>
 							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/users/%d", u.ID)) }>
 								@csrfField(p)
-								<label>Role @roleSelect(u.Role)</label>
+								if u.Role == "admin" {
+									<input type="hidden" name="role" value="admin"/>
+									<span class="tag">administrator</span>
+								} else {
+									<label>Role @roleSelect(u.Role)</label>
+								}
 								<label><input type="checkbox" name="disabled" checked?={ u.Disabled }/> Disabled</label>
 								<label><input type="checkbox" name="auto_approve" checked?={ u.AutoApprove }/> Auto-approve requests</label>
 								<button type="submit">Save</button>

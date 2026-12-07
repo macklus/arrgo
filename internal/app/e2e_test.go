@@ -130,6 +130,30 @@ func (w *webClient) csrf(path string) string {
 	return string(m[1])
 }
 
+// setup runs the first-start wizard: login required (admin / "admin password"), library
+// folders skipped.
+func (w *webClient) setup() {
+	w.t.Helper()
+	tok := w.csrf("/setup")
+	for _, step := range []struct {
+		path string
+		form url.Values
+	}{
+		{"/setup", url.Values{"require_login": {"on"}, "username": {"admin"}, "password": {"admin password"}, "confirm": {"admin password"}}},
+		{"/setup/library", url.Values{"skip": {"1"}}},
+	} {
+		step.form.Set("_csrf", tok)
+		resp, err := w.c.PostForm(w.base+step.path, step.form)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusSeeOther {
+			w.t.Fatalf("setup %s: %d", step.path, resp.StatusCode)
+		}
+	}
+}
+
 func (w *webClient) post(path string, form url.Values) (int, string, string) {
 	w.t.Helper()
 	form.Set("_csrf", w.csrf("/account"))
@@ -164,12 +188,7 @@ func TestMovieEndToEnd(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 
-	tok := w.csrf("/setup")
-	resp, err := w.c.PostForm(srv.URL+"/setup", url.Values{"_csrf": {tok}, "username": {"admin"}, "password": {"admin password"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	w.setup()
 
 	check := func(code int, loc, body string) {
 		t.Helper()
@@ -191,7 +210,7 @@ func TestMovieEndToEnd(t *testing.T) {
 	}
 
 	// Lookup shows TMDB results; add with search.
-	resp, _ = w.c.Get(srv.URL + "/movies/add?q=arrival")
+	resp, _ := w.c.Get(srv.URL + "/movies/add?q=arrival")
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if !strings.Contains(string(b), "tmdb:329865") {

@@ -359,6 +359,22 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 5. Narrow the window below 640 px: the search moves to its own row, posters go to three columns, tables become cards.
 6. Optional: drop a `logo.svg` into `internal/web/views/static/` and `make restart`.
 
+## After iteration 11 — First-run setup and access modes
+
+- [x] Setup step 1: require a login (single administrator) or open access (`TestSetupLoginHome`, `TestSetupOpenAccess`)
+- [x] Setup step 2: library folders per kind, checked, saved and scanned; monitor-found option for the scanner
+- [x] Open mode: no login, admin rights, API open, no Account; Settings → Users → Access switches modes
+- [x] One administrator: other users are users or viewers (`TestSingleAdministrator`)
+- [x] Docs: getting started, users and API, README, DECISIONS
+
+### How to test (setup)
+
+1. `make clean` (removes the volumes) then `make up`; open `http://localhost:7878`: the setup opens.
+2. Leave **Require a login** ticked, enter an administrator and continue; in step 2 keep the `/data/media/...` folders and **Finish and scan library**: Home opens, the user menu shows the admin with **Log out**.
+3. **Settings → Users**: the role list offers only user and viewer; **Turn off login**: a private window opens arrgo without logging in and the user menu says "Login is off".
+4. **Turn on login** again: it asks to log in as the administrator.
+5. Repeat 1 leaving the box unticked: no login is ever asked.
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

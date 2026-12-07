@@ -8,9 +8,20 @@
 | `user` | What a viewer can, plus searching (search now, interactive search, search all wanted) and requesting. |
 | `viewer` | Read only: library, queue, wanted, history, blocklist. |
 
-The first user is created at `/setup` and is always `admin`. Admins manage the others in
-**Settings → Users**: create, change role, disable, reset password, delete. arrgo refuses to demote,
-disable or delete the last enabled admin, and an admin cannot delete themselves.
+## Access: login or open
+
+The setup asks whether arrgo requires a login (see [getting started](getting-started.md)).
+
+- **Login on.** There is a single administrator, created at the setup. Other users are `user` or
+  `viewer`: arrgo never creates a second admin nor promotes a user to admin. The administrator
+  manages the others in **Settings → Users**: create, change role, disable, reset password, delete.
+  The administrator cannot be demoted, disabled or deleted.
+- **Login off (open access).** Nobody logs in: every visitor, and every API call without a token,
+  acts as the administrator. There are no accounts (no Account page, no logout). Use it only on a
+  trusted network.
+
+**Settings → Users → Access** switches between them. Turning the login on asks for the administrator
+(or creates it when there is none); turning it off asks for confirmation.
 
 Every user changes their own password and manages their API tokens in **Account** (`/account`).
 

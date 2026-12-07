@@ -20,6 +20,7 @@ type Page struct {
 	Flash   string
 	Path    string // request path: marks the active menu entry
 	Sub     string // small text next to the title
+	Open    bool   // login is off: no account, no logout
 }
 
 // Can reports whether the current user has at least the given role.
@@ -209,12 +210,18 @@ templ header(p Page) {
 					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
 				</button>
 				<div class="menu" id="user-menu" role="menu" hidden style="right: 0; top: calc(100% + 6px)">
-					<a href="/account" role="menuitem">Account</a>
-					<hr/>
-					<form method="post" action="/logout">
-						@csrfField(p)
-						<button type="submit" role="menuitem">Log out</button>
-					</form>
+					if p.Open {
+						<p class="hint" style="padding: 8px 10px">Login is off: anyone who reaches arrgo is the administrator.</p>
+						<hr/>
+						<a href="/settings/users" role="menuitem">Turn on login</a>
+					} else {
+						<a href="/account" role="menuitem">Account</a>
+						<hr/>
+						<form method="post" action="/logout">
+							@csrfField(p)
+							<button type="submit" role="menuitem">Log out</button>
+						</form>
+					}
 				</div>
 			</div>
 		</div>

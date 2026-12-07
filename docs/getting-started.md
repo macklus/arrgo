@@ -18,11 +18,22 @@ docker compose -f docker-compose.prod.yml up -d --build
 arrgo listens on port 7878. Every setting can also be given as an `ARRGO_*` variable
 (see [configuration](configuration.md)).
 
-## First run: `/setup`
+## First run: the setup
 
-1. Open `http://<host>:7878`. With no users yet you are sent to `/setup`.
-2. Choose the administrator's username and a password of at least 10 characters.
-3. You land on the home page, logged in as `admin`. `/setup` is closed from now on.
+On the first start every page leads to the setup, two steps:
+
+1. **Access.** Tick **Require a login** to protect arrgo: enter the administrator's username and a
+   password of at least 10 characters (twice). This is the only administrator; users you add later
+   are users or viewers. Leave it unticked to open arrgo without any login: whoever reaches it has
+   full access, so do that only on a trusted network. Either choice can be changed later in
+   **Settings → Users → Access**.
+2. **Your current library.** The folders of your existing movies, series, music and books, as
+   arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
+   writable; leave one empty to skip that kind. **Monitor everything found** makes the items found on
+   disk monitored (searched for missing parts and upgrades). **Finish and scan library** saves them
+   and scans in the background; **Skip for now** finishes without touching folders.
+
+You land on the home page. The setup is closed from then on.
 
 On the first start arrgo also creates default quality profiles and one root folder per kind under
 `/data/media` (unless `config.yaml` lists its own). Check them in **Settings → Quality profiles** and

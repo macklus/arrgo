@@ -28,6 +28,8 @@ func (s *Server) settingsRoutes(g *echo.Group) {
 	g.POST("/users/:id", s.userUpdate)
 	g.POST("/users/:id/password", s.userPassword)
 	g.POST("/users/:id/delete", s.userDelete)
+	g.POST("/access/open", s.accessOpen)
+	g.POST("/access/login", s.accessLogin)
 }
 
 // settingsPage builds a page with the pending flash message.
@@ -155,13 +157,67 @@ func (s *Server) usersPage(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return render(c, http.StatusOK, views.Users(s.settingsPage(c, "Users"), us, currentUser(c).ID))
+	ctx := c.Request().Context()
+	acc := views.Access{Open: s.authMode(ctx) == AuthOpen}
+	if a, err := s.App.AdminUser(ctx); err == nil {
+		acc.Admin = a.Username
+	}
+	return render(c, http.StatusOK, views.Users(s.settingsPage(c, "Users"), us, currentUser(c).ID, acc))
+}
+
+// accessOpen turns the login off: whoever reaches arrgo is the administrator.
+func (s *Server) accessOpen(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if err := s.App.SetSetting(ctx, SettingAuthMode, AuthOpen); err != nil {
+		return err
+	}
+	s.Log.Warn("login turned off", "by", currentUser(c).Username)
+	_ = s.Sessions.Destroy(ctx)
+	s.flash(c, "Login is off: anyone who reaches arrgo has full access.")
+	return c.Redirect(http.StatusSeeOther, "/settings/users")
+}
+
+// accessLogin turns the login on. Without an administrator one is created here.
+func (s *Server) accessLogin(c *echo.Context) error {
+	ctx := c.Request().Context()
+	admin, err := s.App.AdminUser(ctx)
+	if err != nil {
+		name, pw := strings.TrimSpace(c.FormValue("username")), c.FormValue("password")
+		switch {
+		case name == "" || len(pw) < MinPasswordLen:
+			return s.redirect(c, "/settings/users", "The administrator needs a username and a password of at least 10 characters.")
+		case pw != c.FormValue("confirm"):
+			return s.redirect(c, "/settings/users", "The passwords do not match.")
+		}
+		h, err := auth.HashPassword(pw)
+		if err != nil {
+			return err
+		}
+		id, err := s.App.CreateAdmin(ctx, name, h)
+		if err != nil {
+			return s.redirect(c, "/settings/users", "Cannot create the administrator: "+err.Error())
+		}
+		if err := s.App.SetSetting(ctx, SettingAuthMode, AuthUsers); err != nil {
+			return err
+		}
+		s.Log.Info("login turned on", "admin", name)
+		return s.startSessionTo(c, id, "/settings/users")
+	}
+	if err := s.App.SetSetting(ctx, SettingAuthMode, AuthUsers); err != nil {
+		return err
+	}
+	s.Log.Info("login turned on", "admin", admin.Username)
+	s.flash(c, "Login is on: log in as "+admin.Username+".")
+	return c.Redirect(http.StatusSeeOther, "/login")
 }
 
 func (s *Server) userCreate(c *echo.Context) error {
 	name, pw, role := strings.TrimSpace(c.FormValue("username")), c.FormValue("password"), auth.Role(c.FormValue("role"))
 	if name == "" || len(pw) < MinPasswordLen || !role.Valid() {
 		return s.redirect(c, "/settings/users", "A username, a valid role and a password of at least 10 characters are required.")
+	}
+	if role == auth.RoleAdmin {
+		return s.redirect(c, "/settings/users", "arrgo has a single administrator: new users are users or viewers.")
 	}
 	h, err := auth.HashPassword(pw)
 	if err != nil {
@@ -192,6 +248,11 @@ func (s *Server) userUpdate(c *echo.Context) error {
 	id, role, disabled := paramInt(c, "id"), auth.Role(c.FormValue("role")), formBool(c, "disabled")
 	if !role.Valid() {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown role")
+	}
+	if role == auth.RoleAdmin {
+		if u, err := s.App.UserByID(c.Request().Context(), id); err != nil || u.Role != string(auth.RoleAdmin) {
+			return s.redirect(c, "/settings/users", "arrgo has a single administrator: other users are users or viewers.")
+		}
 	}
 	if !s.keepsAnAdmin(c, id, role, disabled) {
 		return s.redirect(c, "/settings/users", "At least one enabled admin must remain.")
