@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -90,16 +91,19 @@ type imdbEpisode struct {
 // Sync rebuilds the mirror when the datasets changed (IMDb refreshes them daily).
 //
 // MinVotes 0 keeps every movie and series, also those without a rating. Memory stays
-// bounded with the whole catalog (about 1.3 million titles and 9 million episodes): movies
-// are written as they are read, and episodes go through the scratch table on disk, keyed
-// by series and number, so each series gets its children with one ordered range read.
+// small with the whole catalog (about 1.3 million titles and 9 million episodes): movies
+// are written as they are read, series and episodes go to the scratch table on disk
+// (episodes keyed by series and number), and each series is then written with its
+// episodes in small batches and dropped. Only numeric ids stay in memory.
 func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) error {
 	minVotes := s.MinVotes
-	votes := map[string]int{}
+	votes := map[int32]int32{}
 	stamp, err := s.tsv(ctx, "title.ratings.tsv.gz", func(c []string) {
 		if len(c) >= 3 {
 			if n, _ := strconv.Atoi(c[2]); n >= minVotes && n > 0 {
-				votes[c[0]] = n
+				if id, ok := imdbNum(c[0]); ok {
+					votes[id] = int32(min(n, 1<<31-1))
+				}
 			}
 		}
 	})
@@ -109,9 +113,13 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	if stamp != "" && stamp == db.State(ctx, "dataset") {
 		return nil
 	}
-	kept := func(id string) (int, bool) {
-		n, ok := votes[id]
-		return n, ok || minVotes <= 0
+	kept := func(tconst string) (int, bool) {
+		id, ok := imdbNum(tconst)
+		if !ok {
+			return 0, false
+		}
+		n, rated := votes[id]
+		return int(n), rated || minVotes <= 0
 	}
 	// TMDB ids from Wikidata (optional: a failure only loses the cross ids).
 	tmdbIDs := map[core.MediaKind]map[string]string{}
@@ -133,10 +141,16 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	defer db.ClearScratch(context.WithoutCancel(ctx))
 	scratch := newScratchWriter(db)
 	bt := newBatcher(db, now)
-	var movies, series []metadb.Record // movies only collected when MaxItems caps them
+	var movies []metadb.Record // only collected when MaxItems caps them
+	type seriesRef struct {
+		id    string
+		votes int32
+	}
+	var series []seriesRef
+	keptSeries := map[int32]struct{}{}
 	nMovies := 0
-	// Titles: movies are written at once, series wait for their episodes, episode titles
-	// go to the scratch table ("t/<episode id>").
+	// Titles: movies are written at once; series ("s/<id>", JSON) and episode titles
+	// ("t/<id>") go to the scratch table.
 	if _, err := s.tsv(ctx, "title.basics.tsv.gz", func(c []string) {
 		if len(c) < 9 || c[4] == "1" || err != nil { // adult titles are skipped
 			return
@@ -182,7 +196,13 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 			if nullable(c[6]) != "" || c[1] == "tvMiniSeries" {
 				e.Extra["status"] = "Ended"
 			}
-			series = append(series, r)
+			b, jerr := json.Marshal(e)
+			if jerr != nil {
+				err = jerr
+				return
+			}
+			series = append(series, seriesRef{id: c[0], votes: int32(n)})
+			err = scratch.add(ctx, "s/"+c[0], string(b))
 		case s.MaxItems > 0:
 			movies = append(movies, r)
 		default:
@@ -195,17 +215,29 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	if err == nil {
 		err = scratch.flush(ctx)
 	}
+	if err == nil {
+		err = bt.flush(ctx)
+	}
 	if err != nil {
 		return fmt.Errorf("imdb titles: %w", err)
 	}
-	series = mostVoted(series, s.MaxItems)
-	keptSeries := make(map[string]bool, len(series))
-	for _, r := range series {
-		keptSeries[r.ID] = true
+	if s.MaxItems > 0 && len(series) > s.MaxItems {
+		sort.Slice(series, func(i, j int) bool { return series[i].votes > series[j].votes })
+		series = series[:s.MaxItems]
+	}
+	for _, sr := range series {
+		if id, ok := imdbNum(sr.id); ok {
+			keptSeries[id] = struct{}{}
+		}
 	}
 	// Episodes of the series kept, by series and number: "p/<series>/<season><episode>/<id>".
 	if _, err := s.tsv(ctx, "title.episode.tsv.gz", func(c []string) {
-		if len(c) < 4 || err != nil || !keptSeries[c[1]] {
+		if len(c) < 4 || err != nil {
+			return
+		}
+		if id, ok := imdbNum(c[1]); !ok {
+			return
+		} else if _, kept := keptSeries[id]; !kept {
 			return
 		}
 		se, err1 := strconv.Atoi(nullable(c[2]))
@@ -224,10 +256,15 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	if err != nil {
 		return fmt.Errorf("imdb episodes: %w", err)
 	}
+	keptSeries = nil
 	// Series with their episodes as children, in order, with absolute numbers like the
-	// TMDB provider.
-	for _, r := range series {
-		eps, err := db.ScratchPrefix(ctx, "p/"+r.ID+"/")
+	// TMDB provider; written 100 at a time.
+	for i, sr := range series {
+		var e core.Entity
+		if err := json.Unmarshal([]byte(db.Scratch(ctx, "s/"+sr.id)), &e); err != nil {
+			continue
+		}
+		eps, err := db.ScratchPrefix(ctx, "p/"+sr.id+"/")
 		if err != nil {
 			return err
 		}
@@ -247,10 +284,15 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 				abs++
 				child.Extra["absolute"] = strconv.Itoa(abs)
 			}
-			r.Entity.Children = append(r.Entity.Children, child)
+			e.Children = append(e.Children, child)
 		}
-		if err := bt.add(ctx, r); err != nil {
+		if err := bt.add(ctx, metadb.Record{Kind: core.KindTV, ID: sr.id, Popularity: float64(sr.votes), Entity: &e}); err != nil {
 			return err
+		}
+		if (i+1)%100 == 0 {
+			if err := bt.flush(ctx); err != nil {
+				return err
+			}
 		}
 	}
 	for _, r := range mostVoted(movies, s.MaxItems) {
@@ -270,6 +312,15 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 		s.Log.Info("imdb datasets imported", "movies", nMovies, "series", len(series), "removed", removed)
 	}
 	return db.SetState(ctx, "dataset", stamp)
+}
+
+// imdbNum is the number of an IMDb id ("tt0133093" → 133093).
+func imdbNum(tconst string) (int32, bool) {
+	if !strings.HasPrefix(tconst, "tt") {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(tconst[2:], 10, 32)
+	return int32(n), err == nil
 }
 
 // scratchWriter batches writes to the scratch table.

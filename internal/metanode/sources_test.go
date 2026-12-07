@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -211,7 +212,7 @@ func TestIMDbWholeCatalog(t *testing.T) {
 	if bb, _ := db.Get(ctx, core.KindTV, "tt0903747"); bb == nil || len(bb.Children) != 2 || bb.Children[0].Title != "Pilot" {
 		t.Fatalf("episodes in order: %+v", bb)
 	}
-	if v := db.Scratch(ctx, "t/tt0959621"); v != "" {
-		t.Fatal("the scratch table is left behind")
+	if _, err := os.Stat(db.Path + ".scratch"); !os.IsNotExist(err) {
+		t.Fatalf("the scratch file is left behind: %v", err)
 	}
 }

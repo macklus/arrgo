@@ -42,8 +42,11 @@ For each provider:
 3. Once indexed, the catalog updates itself on the provider's schedule. **Update now** runs one at once.
    If an update fails, the error is shown and the automatic updates wait until you save or update by hand.
 
-Memory stays bounded with complete catalogs: dumps are read as streams, and IMDb's 9 million episodes
-go through a scratch table on disk.
+Memory stays small with complete catalogs: dumps are read as streams and written to disk every few
+thousand rows; IMDb's series and 9 million episodes go through a temporary file next to the catalog
+(`meta-imdb.db.scratch`, deleted at the end). Measured on a laptop: the complete IMDb catalog (911,143
+movies and 381,129 series with their episodes) imported in about 12 minutes with a peak of 186 MB of
+memory.
 
 The IMDb catalog also carries TMDB ids (from Wikidata), so movies and series found there open their TMDB
 details directly.

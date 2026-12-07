@@ -74,6 +74,7 @@ func (b *batcher) flush(ctx context.Context) error {
 		return nil
 	}
 	err := b.db.PutAt(ctx, b.recs, b.at)
+	clear(b.recs) // drop the written entities, not only the slice length
 	b.recs = b.recs[:0]
 	return err
 }

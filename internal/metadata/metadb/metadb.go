@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
@@ -25,6 +27,9 @@ type DB struct {
 	*store.DB
 	Provider string // tmdb, musicbrainz, openlibrary
 	Kinds_   []core.MediaKind
+
+	scratchMu sync.Mutex
+	scratch   *store.DB // <path>.scratch: temporary values of a dump import
 }
 
 // Open opens (and migrates) a meta database.
@@ -161,9 +166,35 @@ func SearchTerms(e core.Entity) string {
 	return strings.Join(terms, " | ")
 }
 
-// SetScratch stores temporary values of a dump import (author names...) in batches.
+// The scratch space holds temporary values of a dump import (author names, IMDb episodes:
+// millions of rows). It lives in its own file next to the database, deleted by
+// ClearScratch, so an import does not leave gigabytes of free pages in the catalog.
+
+func (d *DB) scratchDB() (*store.DB, error) {
+	d.scratchMu.Lock()
+	defer d.scratchMu.Unlock()
+	if d.scratch != nil {
+		return d.scratch, nil
+	}
+	sdb, err := store.Open(d.Path + ".scratch")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := sdb.W.Exec(`CREATE TABLE IF NOT EXISTS scratch (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`); err != nil {
+		sdb.Close()
+		return nil, err
+	}
+	d.scratch = sdb
+	return sdb, nil
+}
+
+// SetScratch stores temporary values of a dump import in batches.
 func (d *DB) SetScratch(ctx context.Context, kv [][2]string) error {
-	return d.Tx(ctx, func(tx *sql.Tx) error {
+	sdb, err := d.scratchDB()
+	if err != nil {
+		return err
+	}
+	return sdb.Tx(ctx, func(tx *sql.Tx) error {
 		for _, p := range kv {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO scratch(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, p[0], p[1]); err != nil {
 				return err
@@ -175,14 +206,22 @@ func (d *DB) SetScratch(ctx context.Context, kv [][2]string) error {
 
 // Scratch reads a temporary value ("" if missing).
 func (d *DB) Scratch(ctx context.Context, key string) string {
+	sdb, err := d.scratchDB()
+	if err != nil {
+		return ""
+	}
 	var v string
-	d.R.QueryRowContext(ctx, `SELECT value FROM scratch WHERE key = ?`, key).Scan(&v)
+	sdb.W.QueryRowContext(ctx, `SELECT value FROM scratch WHERE key = ?`, key).Scan(&v)
 	return v
 }
 
 // ScratchPrefix returns the scratch entries whose key starts with prefix, by key.
 func (d *DB) ScratchPrefix(ctx context.Context, prefix string) ([][2]string, error) {
-	rows, err := d.R.QueryContext(ctx, `SELECT key, value FROM scratch WHERE key >= ? AND key < ? ORDER BY key`, prefix, prefix+"\uffff")
+	sdb, err := d.scratchDB()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := sdb.W.QueryContext(ctx, `SELECT key, value FROM scratch WHERE key >= ? AND key < ? ORDER BY key`, prefix, prefix+"\uffff")
 	if err != nil {
 		return nil, err
 	}
@@ -198,10 +237,20 @@ func (d *DB) ScratchPrefix(ctx context.Context, prefix string) ([][2]string, err
 	return out, rows.Err()
 }
 
-// ClearScratch empties the scratch space.
+// ClearScratch deletes the scratch file.
 func (d *DB) ClearScratch(ctx context.Context) error {
-	_, err := d.W.ExecContext(ctx, `DELETE FROM scratch`)
-	return err
+	d.scratchMu.Lock()
+	defer d.scratchMu.Unlock()
+	if d.scratch != nil {
+		d.scratch.Close()
+		d.scratch = nil
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(d.Path + ".scratch" + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // State reads a bookkeeping value.
