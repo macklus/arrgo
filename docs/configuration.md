@@ -32,7 +32,10 @@ Booleans accept `true/false/1/0`.
 | `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |
 | `solver.url` | empty | FlareSolverr-compatible API used for Cloudflare challenges (trawl: `http://trawl:8191/v1`). |
 | `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → Connectors → Media providers** takes precedence; without either, release builds use arrgo's shared key when a local movies/TV catalog is enabled. |
-| `catalog.imdb_min_votes` | `1` | Default minimum of IMDb votes of the local IMDb catalog (editable per catalog in Media providers). See [media providers](catalogs.md). |
+| `catalog.imdb_min_votes` | `0` | Default minimum of IMDb votes of the local IMDb catalog (0 = everything, also unrated). Editable in Media providers. See [media providers](catalogs.md). |
+| `catalog.tmdb_min_popularity` | `0` | Default minimum TMDB popularity of the local TMDB catalog (0 = everything; one API call per title). |
+| `catalog.musicbrainz_types` | empty | Release group types of the MusicBrainz catalog, comma separated (empty = all). |
+| `catalog.openlibrary_require_cover` | `false` | Only Open Library works with a cover (about 10 times smaller). |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |

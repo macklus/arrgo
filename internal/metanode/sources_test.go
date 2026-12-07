@@ -153,7 +153,7 @@ func TestNodeDirectoryServesEveryProvider(t *testing.T) {
 	nodes := []*Node{
 		mk(&MusicBrainzSource{DumpURL: f.URL + "/mb"}, core.KindMusic),
 		mk(&OpenLibrarySource{DumpURL: f.URL + "/ol", RequireCover: true}, core.KindBook),
-		mk(&IMDbSource{DatasetURL: f.URL + "/imdb", WikidataURL: "off"}, core.KindMovie, core.KindTV),
+		mk(&IMDbSource{DatasetURL: f.URL + "/imdb", WikidataURL: "off", MinVotes: 1000}, core.KindMovie, core.KindTV),
 	}
 	for _, n := range nodes {
 		if err := n.Sync(ctx); err != nil {
@@ -180,5 +180,38 @@ func TestNodeDirectoryServesEveryProvider(t *testing.T) {
 	}
 	if res, _ := dbs["imdb"].Lookup(ctx, core.Query{Kind: core.KindMovie, Text: "imdb:tt0133093"}); len(res) != 1 {
 		t.Fatal("imdb pack not applied")
+	}
+}
+
+// MinVotes 0 keeps the whole catalog: titles with few votes and without any rating.
+func TestIMDbWholeCatalog(t *testing.T) {
+	ctx := context.Background()
+	f := metanodetest.New(t)
+	f.Mu.Lock()
+	f.IMDbBasics = append(f.IMDbBasics, "tt0000002\tmovie\tUnrated Film\tUnrated Film\t0\t1985\t\\N\t80\tDrama",
+		"tt0000003\ttvMiniSeries\tUnrated Series\tUnrated Series\t0\t2001\t2001\t45\tDrama",
+		"tt0000004\ttvEpisode\tPart Two\tPart Two\t0\t2001\t\\N\t45\tDrama",
+		"tt0000005\tshort\tA Short\tA Short\t0\t1999\t\\N\t5\tShort")
+	f.IMDbEpisode = append(f.IMDbEpisode, "tt0000004\ttt0000003\t1\t2")
+	f.Mu.Unlock()
+	db := openDB(t, "imdb", core.KindMovie, core.KindTV)
+	src := &IMDbSource{DatasetURL: f.URL + "/imdb", WikidataURL: "off", MinVotes: 0, Log: quiet()}
+	if err := src.Sync(ctx, db, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The Matrix, Obscure (10 votes), Unrated Film; Breaking Bad, Unrated Series. Adult
+	// titles and shorts are left out.
+	if c := db.Count(ctx); c[core.KindMovie] != 3 || c[core.KindTV] != 2 {
+		t.Fatalf("counts %v", c)
+	}
+	s, err := db.Get(ctx, core.KindTV, "tt0000003")
+	if err != nil || len(s.Children) != 1 || s.Children[0].Title != "Part Two" || s.Children[0].Episode != 2 || s.Children[0].Year != 2001 {
+		t.Fatalf("unrated series %+v %v", s, err)
+	}
+	if bb, _ := db.Get(ctx, core.KindTV, "tt0903747"); bb == nil || len(bb.Children) != 2 || bb.Children[0].Title != "Pilot" {
+		t.Fatalf("episodes in order: %+v", bb)
+	}
+	if v := db.Scratch(ctx, "t/tt0959621"); v != "" {
+		t.Fatal("the scratch table is left behind")
 	}
 }

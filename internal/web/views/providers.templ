@@ -43,8 +43,10 @@ templ ProvidersPage(p Page, d Providers) {
 			the background and the catalog is kept up to date by itself afterwards.
 		</p>
 		<p role="note">
-			<strong>Disk space.</strong> The catalogs are stored in <code>/config/meta-*.db</code>. With all of
-			them enabled, plan for roughly 4 to 6 GB; the downloads are read as they arrive and are not kept.
+			<strong>Disk space.</strong> The catalogs are stored in <code>/config/meta-*.db</code> and, by default,
+			download everything each provider has. With all of them complete, plan for roughly 25 to 40 GB (most of
+			it Open Library's 40 million books); the filters of each catalog make them much smaller. The downloads
+			are read as they arrive and are not kept.
 			if d.FreeBytes > 0 {
 				Free space there now: <strong>{ humanSize(d.FreeBytes) }</strong>.
 			}

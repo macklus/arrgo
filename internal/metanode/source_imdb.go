@@ -88,15 +88,17 @@ type imdbEpisode struct {
 }
 
 // Sync rebuilds the mirror when the datasets changed (IMDb refreshes them daily).
+//
+// MinVotes 0 keeps every movie and series, also those without a rating. Memory stays
+// bounded with the whole catalog (about 1.3 million titles and 9 million episodes): movies
+// are written as they are read, and episodes go through the scratch table on disk, keyed
+// by series and number, so each series gets its children with one ordered range read.
 func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) error {
 	minVotes := s.MinVotes
-	if minVotes <= 0 {
-		minVotes = 1000
-	}
 	votes := map[string]int{}
 	stamp, err := s.tsv(ctx, "title.ratings.tsv.gz", func(c []string) {
 		if len(c) >= 3 {
-			if n, _ := strconv.Atoi(c[2]); n >= minVotes {
+			if n, _ := strconv.Atoi(c[2]); n >= minVotes && n > 0 {
 				votes[c[0]] = n
 			}
 		}
@@ -107,39 +109,56 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	if stamp != "" && stamp == db.State(ctx, "dataset") {
 		return nil
 	}
-	// Episodes of the series kept (their own votes do not matter).
-	episodes := map[string]*imdbEpisode{}
-	if _, err := s.tsv(ctx, "title.episode.tsv.gz", func(c []string) {
-		if len(c) < 4 {
-			return
-		}
-		if _, ok := votes[c[1]]; !ok {
-			return
-		}
-		se, err1 := strconv.Atoi(nullable(c[2]))
-		ep, err2 := strconv.Atoi(nullable(c[3]))
-		if err1 != nil || err2 != nil {
-			return
-		}
-		episodes[c[0]] = &imdbEpisode{id: c[0], parent: c[1], season: se, episode: ep}
-	}); err != nil {
-		return fmt.Errorf("imdb episodes: %w", err)
+	kept := func(id string) (int, bool) {
+		n, ok := votes[id]
+		return n, ok || minVotes <= 0
 	}
-	var movies, series []metadb.Record
+	// TMDB ids from Wikidata (optional: a failure only loses the cross ids).
+	tmdbIDs := map[core.MediaKind]map[string]string{}
+	if s.WikidataURL != "off" {
+		for kind, prop := range map[core.MediaKind]string{core.KindMovie: "P4947", core.KindTV: "P4983"} {
+			ids, err := s.wikidata(ctx, prop)
+			if err != nil {
+				if s.Log != nil {
+					s.Log.Warn("wikidata cross ids unavailable", "err", err)
+				}
+				continue
+			}
+			tmdbIDs[kind] = ids
+		}
+	}
+	if err := db.ClearScratch(ctx); err != nil {
+		return err
+	}
+	defer db.ClearScratch(context.WithoutCancel(ctx))
+	scratch := newScratchWriter(db)
+	bt := newBatcher(db, now)
+	var movies, series []metadb.Record // movies only collected when MaxItems caps them
+	nMovies := 0
+	// Titles: movies are written at once, series wait for their episodes, episode titles
+	// go to the scratch table ("t/<episode id>").
 	if _, err := s.tsv(ctx, "title.basics.tsv.gz", func(c []string) {
-		if len(c) < 9 || c[4] == "1" { // adult titles are skipped
+		if len(c) < 9 || c[4] == "1" || err != nil { // adult titles are skipped
 			return
 		}
-		if ep, ok := episodes[c[0]]; ok {
-			ep.title = c[2]
-			ep.year, _ = strconv.Atoi(nullable(c[5]))
+		if c[1] == "tvEpisode" {
+			err = scratch.add(ctx, "t/"+c[0], c[2]+"\t"+nullable(c[5]))
 			return
 		}
-		n, ok := votes[c[0]]
+		var kind core.MediaKind
+		switch c[1] {
+		case "movie", "tvMovie":
+			kind = core.KindMovie
+		case "tvSeries", "tvMiniSeries":
+			kind = core.KindTV
+		default:
+			return
+		}
+		n, ok := kept(c[0])
 		if !ok {
 			return
 		}
-		e := core.Entity{Title: c[2], IDs: map[string]string{"imdb": c[0]}, Extra: map[string]string{}}
+		e := core.Entity{Kind: kind, Title: c[2], IDs: map[string]string{"imdb": c[0]}, Extra: map[string]string{}}
 		e.Year, _ = strconv.Atoi(nullable(c[5]))
 		if c[3] != c[2] && nullable(c[3]) != "" {
 			e.Extra["original_title"] = c[3]
@@ -153,71 +172,89 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 				e.Extra["genre_animation"] = "true"
 			}
 		}
-		r := metadb.Record{ID: c[0], Popularity: float64(n)}
-		switch c[1] {
-		case "movie", "tvMovie":
-			e.Kind, r.Kind = core.KindMovie, core.KindMovie
-			r.Entity = &e
-			movies = append(movies, r)
-		case "tvSeries", "tvMiniSeries":
-			e.Kind, r.Kind = core.KindTV, core.KindTV
+		if t := tmdbIDs[kind][c[0]]; t != "" {
+			e.IDs["tmdb"] = t
+		}
+		r := metadb.Record{Kind: kind, ID: c[0], Popularity: float64(n), Entity: &e}
+		switch {
+		case kind == core.KindTV:
 			e.Extra["status"] = "Continuing"
 			if nullable(c[6]) != "" || c[1] == "tvMiniSeries" {
 				e.Extra["status"] = "Ended"
 			}
-			r.Entity = &e
 			series = append(series, r)
+		case s.MaxItems > 0:
+			movies = append(movies, r)
+		default:
+			nMovies++
+			err = bt.add(ctx, r)
 		}
 	}); err != nil {
 		return fmt.Errorf("imdb titles: %w", err)
 	}
-	// Episodes as children, in order, with absolute numbers like the TMDB provider.
-	byParent := map[string][]*imdbEpisode{}
-	for _, ep := range episodes {
-		byParent[ep.parent] = append(byParent[ep.parent], ep)
+	if err == nil {
+		err = scratch.flush(ctx)
 	}
+	if err != nil {
+		return fmt.Errorf("imdb titles: %w", err)
+	}
+	series = mostVoted(series, s.MaxItems)
+	keptSeries := make(map[string]bool, len(series))
 	for _, r := range series {
-		eps := byParent[r.ID]
-		sort.Slice(eps, func(i, j int) bool {
-			if eps[i].season != eps[j].season {
-				return eps[i].season < eps[j].season
-			}
-			return eps[i].episode < eps[j].episode
-		})
+		keptSeries[r.ID] = true
+	}
+	// Episodes of the series kept, by series and number: "p/<series>/<season><episode>/<id>".
+	if _, err := s.tsv(ctx, "title.episode.tsv.gz", func(c []string) {
+		if len(c) < 4 || err != nil || !keptSeries[c[1]] {
+			return
+		}
+		se, err1 := strconv.Atoi(nullable(c[2]))
+		ep, err2 := strconv.Atoi(nullable(c[3]))
+		if err1 != nil || err2 != nil {
+			return
+		}
+		titleYear := db.Scratch(ctx, "t/"+c[0])
+		err = scratch.add(ctx, fmt.Sprintf("p/%s/%05d%06d/%s", c[1], se, ep, c[0]), titleYear)
+	}); err != nil {
+		return fmt.Errorf("imdb episodes: %w", err)
+	}
+	if err == nil {
+		err = scratch.flush(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("imdb episodes: %w", err)
+	}
+	// Series with their episodes as children, in order, with absolute numbers like the
+	// TMDB provider.
+	for _, r := range series {
+		eps, err := db.ScratchPrefix(ctx, "p/"+r.ID+"/")
+		if err != nil {
+			return err
+		}
 		abs := 0
-		for _, ep := range eps {
-			child := core.Entity{Kind: core.KindTV, Title: ep.title, Season: ep.season, Episode: ep.episode, Year: ep.year,
-				IDs: map[string]string{"imdb": ep.id}, Extra: map[string]string{}}
-			if ep.season > 0 {
+		for _, kv := range eps {
+			parts := strings.Split(kv[0], "/") // p, series, number, id
+			if len(parts) != 4 || len(parts[2]) != 11 {
+				continue
+			}
+			se, _ := strconv.Atoi(parts[2][:5])
+			ep, _ := strconv.Atoi(parts[2][5:])
+			title, year, _ := strings.Cut(kv[1], "\t")
+			child := core.Entity{Kind: core.KindTV, Title: title, Season: se, Episode: ep,
+				IDs: map[string]string{"imdb": parts[3]}, Extra: map[string]string{}}
+			child.Year, _ = strconv.Atoi(year)
+			if se > 0 {
 				abs++
 				child.Extra["absolute"] = strconv.Itoa(abs)
 			}
 			r.Entity.Children = append(r.Entity.Children, child)
 		}
-	}
-	movies, series = mostVoted(movies, s.MaxItems), mostVoted(series, s.MaxItems)
-	// TMDB ids from Wikidata (optional: a failure only loses the cross ids).
-	if s.WikidataURL != "off" {
-		for _, kv := range []struct {
-			recs []metadb.Record
-			prop string
-		}{{movies, "P4947"}, {series, "P4983"}} {
-			ids, err := s.wikidata(ctx, kv.prop)
-			if err != nil {
-				if s.Log != nil {
-					s.Log.Warn("wikidata cross ids unavailable", "err", err)
-				}
-				continue
-			}
-			for _, r := range kv.recs {
-				if t := ids[r.ID]; t != "" {
-					r.Entity.IDs["tmdb"] = t
-				}
-			}
+		if err := bt.add(ctx, r); err != nil {
+			return err
 		}
 	}
-	bt := newBatcher(db, now)
-	for _, r := range append(movies, series...) {
+	for _, r := range mostVoted(movies, s.MaxItems) {
+		nMovies++
 		if err := bt.add(ctx, r); err != nil {
 			return err
 		}
@@ -230,9 +267,34 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 		return err
 	}
 	if s.Log != nil {
-		s.Log.Info("imdb datasets imported", "movies", len(movies), "series", len(series), "removed", removed)
+		s.Log.Info("imdb datasets imported", "movies", nMovies, "series", len(series), "removed", removed)
 	}
 	return db.SetState(ctx, "dataset", stamp)
+}
+
+// scratchWriter batches writes to the scratch table.
+type scratchWriter struct {
+	db *metadb.DB
+	kv [][2]string
+}
+
+func newScratchWriter(db *metadb.DB) *scratchWriter { return &scratchWriter{db: db} }
+
+func (w *scratchWriter) add(ctx context.Context, k, v string) error {
+	w.kv = append(w.kv, [2]string{k, v})
+	if len(w.kv) >= 5000 {
+		return w.flush(ctx)
+	}
+	return nil
+}
+
+func (w *scratchWriter) flush(ctx context.Context) error {
+	if len(w.kv) == 0 {
+		return nil
+	}
+	err := w.db.SetScratch(ctx, w.kv)
+	w.kv = w.kv[:0]
+	return err
 }
 
 func mostVoted(recs []metadb.Record, n int) []metadb.Record {

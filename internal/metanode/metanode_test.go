@@ -187,3 +187,28 @@ func ed25519Key(t *testing.T) (any, string, error) {
 	k, err := pack.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
 	return k, pack.PublicKey(k), err
 }
+
+// A first seed interrupted half way continues: titles already stored are not fetched again.
+func TestTMDBSeedResumes(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeTMDB{titles: map[string]string{"438631": "Dune", "329865": "Arrival"}}
+	srv := fake.server(t)
+	defer srv.Close()
+	db := openMeta(t)
+	src := &TMDBSource{TMDB: &tmdb.Client{BaseURL: srv.URL, Key: func() string { return "k" }}, ExportURL: srv.URL + "/exports", MinPopularity: 1}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	// What the interrupted seed stored.
+	if err := db.PutAt(ctx, []metadb.Record{{Kind: core.KindMovie, ID: "438631", Entity: &core.Entity{Kind: core.KindMovie, Title: "Dune",
+		IDs: map[string]string{"tmdb": "438631"}}}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Sync(ctx, db, now); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	calls := fake.calls
+	fake.mu.Unlock()
+	if c := db.Count(ctx); c[core.KindMovie] != 2 || calls != 1 {
+		t.Fatalf("count %v, %d detail calls (want 1: Arrival only)", c, calls)
+	}
+}

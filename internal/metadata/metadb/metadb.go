@@ -180,6 +180,24 @@ func (d *DB) Scratch(ctx context.Context, key string) string {
 	return v
 }
 
+// ScratchPrefix returns the scratch entries whose key starts with prefix, by key.
+func (d *DB) ScratchPrefix(ctx context.Context, prefix string) ([][2]string, error) {
+	rows, err := d.R.QueryContext(ctx, `SELECT key, value FROM scratch WHERE key >= ? AND key < ? ORDER BY key`, prefix, prefix+"\uffff")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][2]string
+	for rows.Next() {
+		var kv [2]string
+		if err := rows.Scan(&kv[0], &kv[1]); err != nil {
+			return nil, err
+		}
+		out = append(out, kv)
+	}
+	return out, rows.Err()
+}
+
 // ClearScratch empties the scratch space.
 func (d *DB) ClearScratch(ctx context.Context) error {
 	_, err := d.W.ExecContext(ctx, `DELETE FROM scratch`)

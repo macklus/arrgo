@@ -77,6 +77,13 @@ func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if pops != nil {
+			// First seed: titles already stored come from an interrupted seed (one API
+			// call per title, hours for the whole catalog): continue where it stopped.
+			if _, err := db.Get(ctx, k, id); err == nil {
+				continue
+			}
+		}
 		e, err := s.TMDB.Get(ctx, k, id)
 		var ra *core.RetryAfterError
 		if errors.As(err, &ra) {

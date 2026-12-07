@@ -34,20 +34,20 @@ type catalogDef struct {
 
 var catalogDefs = []catalogDef{
 	{Provider: "imdb", Label: "IMDb", Kinds: []core.MediaKind{core.KindMovie, core.KindTV},
-		About:    "Every movie and series with their episodes and votes, from IMDb's public datasets, with TMDB ids from Wikidata. No key needed.",
-		Download: "about 800 MB, read as it downloads (nothing is kept)", Disk: "1 to 2 GB (fewer with a higher minimum of votes)",
+		About:    "Every movie and series (about 1.3 million) with their episodes (about 9 million) and votes, from IMDb's public datasets, with TMDB ids from Wikidata. No key needed.",
+		Download: "about 800 MB, read as it downloads (nothing is kept)", Disk: "3 to 5 GB for everything (much less with a minimum of votes)",
 		Every: 24 * time.Hour},
 	{Provider: "tmdb", Label: "TMDB", Kinds: []core.MediaKind{core.KindMovie, core.KindTV},
-		About:    "Movies and series above a popularity threshold, with their full TMDB details (one API call per title: hours for the first indexing). Needs your own TMDB key.",
-		Download: "the daily ID lists (30 MB) and one API call per title", Disk: "0.5 to 1 GB",
+		About:    "Movies and series (about 1.3 million) with their full TMDB details: one API call per title, so the first indexing of everything takes about 10 hours. It continues where it stopped after a restart. Needs your own TMDB key.",
+		Download: "the daily ID lists (30 MB) and one API call per title", Disk: "2 to 4 GB for everything",
 		Every: 24 * time.Hour, NeedsKey: true},
 	{Provider: "musicbrainz", Label: "MusicBrainz", Kinds: []core.MediaKind{core.KindMusic},
-		About:    "Albums and EPs (release groups) with their artists, from MusicBrainz' JSON dumps, published twice a week. No key needed.",
-		Download: "about 1.2 GB, read as it downloads", Disk: "about 1 GB",
+		About:    "Every release group (albums, EPs, singles… about 4 million) with its artists, from MusicBrainz' JSON dumps, published twice a week. No key needed.",
+		Download: "about 1.2 GB, read as it downloads", Disk: "2 to 3 GB for everything",
 		Every: 72 * time.Hour},
 	{Provider: "openlibrary", Label: "Open Library", Kinds: []core.MediaKind{core.KindBook},
-		About:    "Books (works) and authors from Open Library's monthly dumps, then its daily changes. No key needed.",
-		Download: "about 4.7 GB, read as it downloads", Disk: "1 to 3 GB (more without the cover filter)",
+		About:    "Every book (about 40 million works) with its authors, from Open Library's monthly dumps, then its daily changes. No key needed.",
+		Download: "about 4.7 GB, read as it downloads", Disk: "15 to 25 GB for everything (2 to 4 GB with the cover filter)",
 		Every: 24 * time.Hour},
 }
 
@@ -80,14 +80,28 @@ func (a *App) catalogSource(prov string) metanode.Source {
 		}
 		return def
 	}
+	cc := a.Cfg.Catalog
 	switch s := src.(type) {
 	case *metanode.IMDbSource:
-		s.MinVotes = num("min_votes", a.Cfg.Catalog.IMDbMinVotes)
+		s.MinVotes, s.MaxItems = num("min_votes", cc.IMDbMinVotes), 0
 	case *metanode.TMDBSource:
+		s.MinPopularity, s.MaxItems = cc.TMDBMinPopularity, 0
 		if v, err := strconv.ParseFloat(a.Repo.Setting(ctx, catalogKey(prov, "min_popularity"), ""), 64); err == nil && v >= 0 {
 			s.MinPopularity = v
 		}
+	case *metanode.MusicBrainzSource:
+		s.Types, s.MaxItems = nil, 0
+		if cc.MusicBrainzTypes != "" {
+			s.Types = strings.Split(cc.MusicBrainzTypes, ",")
+		}
+		switch a.Repo.Setting(ctx, catalogKey(prov, "albums_only"), "") {
+		case "true":
+			s.Types = []string{"Album", "EP"}
+		case "false":
+			s.Types = nil
+		}
 	case *metanode.OpenLibrarySource:
+		s.RequireCover, s.MaxItems = cc.OpenLibraryRequireCover, 0
 		if v := a.Repo.Setting(ctx, catalogKey(prov, "require_cover"), ""); v != "" {
 			s.RequireCover = v == "true"
 		}

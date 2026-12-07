@@ -151,8 +151,12 @@ type Config struct {
 
 	// Catalog holds the defaults of the local catalogs (Settings → Connectors → Media
 	// providers); the dump URLs are the metanode ones.
+	// The defaults download everything.
 	Catalog struct {
-		IMDbMinVotes int `yaml:"imdb_min_votes"` // titles with fewer IMDb votes are left out
+		IMDbMinVotes            int     `yaml:"imdb_min_votes"`            // titles with fewer IMDb votes are left out (0 = all, also unrated)
+		TMDBMinPopularity       float64 `yaml:"tmdb_min_popularity"`       // titles below this popularity are left out (0 = all)
+		MusicBrainzTypes        string  `yaml:"musicbrainz_types"`         // release group types kept, comma separated ("" = all)
+		OpenLibraryRequireCover bool    `yaml:"openlibrary_require_cover"` // only works with a cover
 	} `yaml:"catalog"`
 }
 
@@ -184,7 +188,6 @@ func Defaults() Config {
 	c.Metanode.OpenLibrary.MaxChanges = 2000
 	c.Metanode.IMDb.MinVotes = 1000
 	c.Metadata.FeedSyncMin = 360
-	c.Catalog.IMDbMinVotes = 1
 	return c
 }
 

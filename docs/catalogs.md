@@ -10,31 +10,40 @@ shared TMDB key.
 
 ## Catalogs
 
-| Provider | Kinds | First indexing downloads | Database | Updated | Key |
-| --- | --- | --- | --- | --- | --- |
-| IMDb | movies, series and episodes | about 800 MB (public datasets) | 1 to 2 GB | daily | none |
-| TMDB | movies and series | ID lists (30 MB) and one API call per title | 0.5 to 1 GB | daily | your own TMDB key |
-| MusicBrainz | albums and EPs | about 1.2 GB (JSON dumps) | about 1 GB | twice a week | none |
-| Open Library | books and authors | about 4.7 GB (monthly dumps) | 1 to 3 GB | daily changes | none |
+By default every catalog downloads **everything** the provider has; each one has a filter to make it
+smaller.
+
+| Provider | Kinds | Everything is | First indexing downloads | Database (everything) | Updated | Key |
+| --- | --- | --- | --- | --- | --- | --- |
+| IMDb | movies, series and episodes | ~1.3 M titles, ~9 M episodes, rated or not | about 800 MB (public datasets) | 3 to 5 GB | daily | none |
+| TMDB | movies and series | ~1.3 M titles | ID lists (30 MB) and one API call per title (~10 h) | 2 to 4 GB | daily | your own TMDB key |
+| MusicBrainz | albums, EPs, singles… | ~4 M release groups | about 1.2 GB (JSON dumps) | 2 to 3 GB | twice a week | none |
+| Open Library | books and authors | ~40 M works | about 4.7 GB (monthly dumps) | 15 to 25 GB | daily changes | none |
 
 The downloads are read as they arrive and are not kept: only the databases stay, in
-`/config/meta-<provider>.db`. With every catalog, plan for about 4 to 6 GB. The page shows the free space
-where `/config` lives.
+`/config/meta-<provider>.db`. With every catalog complete, plan for about 25 to 40 GB, most of it Open
+Library. The page shows the free space where `/config` lives. These sizes are estimates: the status of
+each catalog shows its real size on disk.
 
 For each provider:
 
-1. Tick **Download this catalog** and adjust its filter, then **Save**:
-   - IMDb: **Minimum IMDb votes** (default 1: everything with a rating; `catalog.imdb_min_votes` in
-     config.yaml). Higher values keep only well-known titles and a smaller database.
-   - TMDB: **Minimum TMDB popularity** (default 5). Each title is one API call, so a lower value takes
-     much longer.
-   - Open Library: **Only books with a cover** (default on). Open Library has about 40 million works and
-     most without a cover are stubs.
+1. Tick **Download this catalog**, adjust its filter if you want a smaller catalog, then **Save**:
+   - IMDb: **Minimum IMDb votes**, 0 = everything, also unrated titles (`catalog.imdb_min_votes`).
+     1000 keeps only well-known titles.
+   - TMDB: **Minimum TMDB popularity**, 0 = everything (`catalog.tmdb_min_popularity`). Each title is
+     one API call: 5 keeps about 5% of the titles and takes minutes instead of hours.
+   - MusicBrainz: **Only albums and EPs** (off = everything, `catalog.musicbrainz_types`).
+   - Open Library: **Only books with a cover** (off = everything, `catalog.openlibrary_require_cover`);
+     on, the catalog is about 10 times smaller.
 2. Press **Start first indexing**. It asks for confirmation, then runs in the background: minutes for
-   IMDb, up to hours for Open Library or TMDB. The status shows the titles stored so far and refreshes
-   every 5 seconds.
+   IMDb, hours for Open Library or a complete TMDB. The status shows the titles stored so far and
+   refreshes every 5 seconds. An interrupted TMDB indexing continues where it stopped; the dump-based
+   ones start their pass again.
 3. Once indexed, the catalog updates itself on the provider's schedule. **Update now** runs one at once.
    If an update fails, the error is shown and the automatic updates wait until you save or update by hand.
+
+Memory stays bounded with complete catalogs: dumps are read as streams, and IMDb's 9 million episodes
+go through a scratch table on disk.
 
 The IMDb catalog also carries TMDB ids (from Wikidata), so movies and series found there open their TMDB
 details directly.
