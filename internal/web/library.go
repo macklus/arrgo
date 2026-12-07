@@ -35,6 +35,7 @@ type Backend struct {
 	Kinds          media.Registry
 	Index          store.Index
 	TMDBConfigured func() bool
+	TMDBKeySource  func() string // settings | config | builtin | "" (none)
 	Backup         func(ctx context.Context) (string, error)
 	Scanner        Scanner
 	Health         HealthChecker

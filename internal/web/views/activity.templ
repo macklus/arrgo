@@ -49,6 +49,7 @@ type General struct {
 	Language        LanguageForm
 	TMDBKeySet      bool
 	TMDBConfigured  bool
+	TMDBKeySource   string // settings | config | builtin | ""
 	UnpackPasswords string
 	WriteNFO        bool
 }
@@ -378,14 +379,19 @@ templ GeneralSettings(p Page, g General) {
 			<fieldset>
 				<legend>TMDB (movies and TV metadata)</legend>
 				<p>
-					if g.TMDBConfigured {
-						A TMDB key is configured
-						if !g.TMDBKeySet {
-							(from config.yaml or ARRGO_TMDB_API_KEY)
-						}
-						.
-					} else {
-						No TMDB key: movies and TV can only be added by hand.
+					switch g.TMDBKeySource {
+						case "settings":
+							Using your own TMDB key (entered here).
+						case "config":
+							Using your own TMDB key from config.yaml or ARRGO_TMDB_API_KEY.
+						case "builtin":
+							Using arrgo's shared TMDB key: nothing to set up. You can enter your own key to use it instead.
+						default:
+							if g.TMDBConfigured {
+								Movies and TV metadata come from metadata packs.
+							} else {
+								No TMDB key: movies and TV can only be added by hand. Get a free key at <a href="https://www.themoviedb.org/settings/api" rel="noopener noreferrer" target="_blank">themoviedb.org</a> (see the getting started guide).
+							}
 					}
 				</p>
 				<p><label>API key (v3) or read access token (v4) <input type="password" name="tmdb_api_key" autocomplete="off"/></label></p>

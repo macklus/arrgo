@@ -59,13 +59,31 @@ On the first start arrgo also creates default quality profiles and one root fold
 More users are created in **Settings → Users**; API tokens in **Account** (see
 [users and API](users-and-api.md)).
 
+## Your own TMDB key (optional)
+
+Your own key avoids depending on the shared one (which TMDB could rate-limit or revoke). It is free:
+
+1. Create an account at <https://www.themoviedb.org/signup> and confirm the e-mail.
+2. Open <https://www.themoviedb.org/settings/api> → **Create** → **Developer**, accept the terms.
+3. The form asks for an application: **Type of use** "Personal", **Application name** "arrgo",
+   **Application URL** `http://localhost:7878` (or the address of your arrgo), **Application summary**
+   "Personal media library manager", and your contact details. Personal keys are approved at once.
+4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → General → TMDB**
+   (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`). To go back to the shared key, tick **Remove the stored
+   key**.
+
+Order of precedence: the key in **Settings → General**, then `tmdb.api_key` in config.yaml or
+`ARRGO_TMDB_API_KEY`, then the key built into the release.
+
 ## First movie end to end
 
 You need three things configured once (all in **Settings**, admin only):
 
-1. **General → TMDB key.** Get a free key at <https://www.themoviedb.org/settings/api> (the v3
-   "API Key" or the v4 "API Read Access Token" both work) and paste it. Without it you can still add
-   movies by hand (title + year), but you get no posters, alternative titles or runtimes.
+1. **General → TMDB key.** The published images include arrgo's own TMDB key, so movies and TV work
+   without setting anything (**Settings → General** says "Using arrgo's shared TMDB key"). You can
+   use your own key instead: it always takes precedence over the shared one (see below). Builds from
+   source have no shared key: without any key you can still add movies by hand (title + year), but
+   you get no posters, alternative titles or runtimes.
 2. **Sources → Torznab.** Point arrgo at your indexers, e.g. Jackett's aggregate feed
    `http://jackett:9117/api/v2.0/indexers/all/results/torznab/` with Jackett's API key. Use **Test**
    before saving. See [sources](sources.md).

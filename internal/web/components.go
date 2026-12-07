@@ -239,6 +239,9 @@ func (s *Server) generalPage(c *echo.Context) error {
 	if s.B != nil && s.B.TMDBConfigured != nil {
 		g.TMDBConfigured = s.B.TMDBConfigured()
 	}
+	if s.B != nil && s.B.TMDBKeySource != nil {
+		g.TMDBKeySource = s.B.TMDBKeySource()
+	}
 	return render(c, http.StatusOK, views.GeneralSettings(s.settingsPage(c, "General"), g))
 }
 

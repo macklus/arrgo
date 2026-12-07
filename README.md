@@ -91,6 +91,8 @@ Only features that work today are listed here.
 - Signed index packs (`tar.zst`, ed25519) of Telegram channels: full or delta export, posting to the channel with `#arrgo-index`, import by upload, URL or channel detection; trust on first use per publisher, impersonation refused, MTProto sampling before merging, cursor jump.
 
 ### Distribution
+
+- Release images include arrgo's own TMDB key: movies and TV work out of the box; your own key always takes precedence.
 - Multi-arch Docker image (amd64, arm64) published to `ghcr.io/macklus/arrgo` on every GitHub release (version, minor, major and `latest` tags), after `make check`.
 
 ### Configuration

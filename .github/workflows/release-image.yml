@@ -86,6 +86,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: VERSION=${{ env.TAG }}
+          # arrgo's shared TMDB key (repository secret TMDB_API_KEY; optional).
+          secrets: |
+            tmdb_api_key=${{ secrets.TMDB_API_KEY }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

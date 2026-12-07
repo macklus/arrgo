@@ -97,6 +97,14 @@ internal/integration integration tests (build tag integration)
 To release: create a tag `vX.Y.Z` (semver, `v` optional) and publish a release for it on GitHub
 (**Releases → Draft a new release**, or `gh release create vX.Y.Z --generate-notes`). To rebuild an
 existing release, run the workflow by hand from **Actions → Release image → Run workflow** with its
-tag. The workflow uses the repository's `GITHUB_TOKEN` (permission `packages: write`): no secrets to
-add. The first push creates the package as private: make it public in **Packages → arrgo → Package
+tag. The workflow uses the repository's `GITHUB_TOKEN` (permission `packages: write`) to push.
+
+**arrgo's shared TMDB key.** Add the repository secret `TMDB_API_KEY` (**Settings → Secrets and
+variables → Actions → New repository secret**) with the project's TMDB key. The workflow passes it
+as a BuildKit secret and the Dockerfile links it into the binary
+(`-X github.com/macklus/arrgo/internal/app.DefaultTMDBKey=…`): it is not stored in the image history,
+but it can be read from the binary, like any key shipped in an app. Without the secret the image is
+built without a shared key. Locally: `TMDB_API_KEY=… make build`, or
+`docker build --secret id=tmdb_api_key,env=TMDB_API_KEY -f deploy/Dockerfile .`. If the key is ever
+abused, revoke it on TMDB, update the secret and publish a new release. The first push creates the package as private: make it public in **Packages → arrgo → Package
 settings → Change visibility** if others should pull it without logging in.

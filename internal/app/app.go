@@ -159,10 +159,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		},
 	}
 	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
-		if k := a.Repo.Setting(context.Background(), SettingTMDBKey, ""); k != "" {
-			return k
-		}
-		return cfg.TMDB.APIKey
+		k, _ := a.tmdbKey()
+		return k
 	}, Language: func() string { return a.Repo.Setting(context.Background(), web.SettingLanguage, "") }}
 	a.MetaDBs = map[string]*metadb.DB{}
 	for prov, kinds := range map[string][]core.MediaKind{"tmdb": {core.KindMovie, core.KindTV}, "imdb": {core.KindMovie, core.KindTV},
@@ -277,7 +275,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
-			Index: a.Index, TMDBConfigured: a.MetadataReady, Backup: a.BackupNow, Scanner: a.Scanner,
+			Index: a.Index, TMDBConfigured: a.MetadataReady, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Backup: a.BackupNow, Scanner: a.Scanner,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
 			Telegram: func() telegram.API { return a.TG },
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },

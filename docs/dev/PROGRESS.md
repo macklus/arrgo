@@ -422,6 +422,16 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 4. Add a series to the library and have an episode release of it indexed: its row reads `S01E02 · <episode title>`.
 5. Names like `Bola de Dan - 01`, `34x12 Los Simpson @La_Comunidad` and `Magi Sinbad no Bouken 12` show as episodes (check in **Settings → Parsing → Test a name**).
 
+## After iteration 11 — Shared TMDB key
+
+- [x] Release builds include arrgo's TMDB key (repository secret `TMDB_API_KEY` → BuildKit secret → `-X app.DefaultTMDBKey`); the user's key (Settings, then config) always wins; Settings → General shows the source (`TestTMDBKeyPrecedence`)
+
+### How to test (TMDB key)
+
+1. Without any key, `TMDB_API_KEY=<a key> make build` and run `bin/arrgo`: **Settings → General** says "Using arrgo's shared TMDB key" and **Movies → Add** finds titles.
+2. Enter another key in **Settings → General**: it says "Using your own TMDB key"; tick **Remove the stored key**: back to the shared key.
+3. In GitHub, add the secret `TMDB_API_KEY` and publish a release: the image works without a key.
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

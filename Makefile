@@ -57,7 +57,7 @@ test: generate ## unit tests only
 	go test ./...
 
 build: generate assets ## static binary in bin/arrgo
-	go build -trimpath -ldflags="-s -w" -o bin/arrgo ./cmd/arrgo
+	go build -trimpath -ldflags="-s -w -X github.com/macklus/arrgo/internal/app.DefaultTMDBKey=$(TMDB_API_KEY)" -o bin/arrgo ./cmd/arrgo
 
 restart: ## inside the dev container: rebuild and restart the running arrgo
 	pkill -x arrgo-dev || true
