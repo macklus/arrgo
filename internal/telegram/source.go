@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/macklus/arrgo/internal/core"
 )
@@ -106,7 +107,12 @@ type Source struct {
 	MaxPerPoll int
 	// OnPack receives messages tagged #arrgo-index with a pack file (index packs).
 	OnPack func(ctx context.Context, ch Channel, m Message)
+
+	more atomic.Bool // the last poll stopped at MaxPerPoll: history is left
 }
+
+// HasMore reports history left after the last poll, so the indexer polls again soon.
+func (s *Source) HasMore() bool { return s.more.Load() }
 
 var _ core.Source = (*Source)(nil)
 
@@ -132,6 +138,7 @@ func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, 
 		limit = 2000
 	}
 	var msgs []Message
+	s.more.Store(false)
 	for len(msgs) < limit {
 		page, err := s.Peers.API.History(ctx, ch, after, 100)
 		if err != nil {
@@ -146,6 +153,7 @@ func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, 
 		msgs = append(msgs, page...)
 		after = page[len(page)-1].ID
 	}
+	s.more.Store(len(msgs) >= limit)
 	var docs []Message
 	for _, m := range msgs {
 		if s.OnPack != nil && m.File != nil && IsPackMessage(m) {

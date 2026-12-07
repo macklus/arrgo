@@ -388,6 +388,16 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 3. Phone → code → 2FA password: only "Logged in as …" and **Log out** remain.
 4. **Log out**: step 1 again, with the api_id filled in and the api_hash empty.
 
+## After iteration 11 — Live item count while polling
+
+- [x] **Poll now** (and any running poll) shows "polling…" in the Items column, reloaded every 5 s until the poll ends (`TestSourceItemsReloadsWhilePolling`)
+- [x] A source with a backlog (Telegram history, 2000 messages per poll) polls again after 3 s instead of the interval (`TestBacklogPollsAgainSoonAndShowsPolling`)
+
+### How to test (live count)
+
+1. **Settings → Sources** with a Telegram channel that has thousands of messages; press **Poll now**.
+2. The Items cell shows "polling…" and the number grows every few seconds while the history is read; when it ends, "polling…" disappears and the cell stops reloading.
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

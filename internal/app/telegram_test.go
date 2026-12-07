@@ -94,6 +94,16 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	if a.Index.CountBySource(ctx)[1] != 1 {
 		t.Fatal("the channel was not indexed")
 	}
+	// The Items cell of the sources page, reloaded by htmx while the source polls.
+	if resp, err := w.c.Get(srv.URL + "/settings/sources/1/items"); err != nil {
+		t.Fatal(err)
+	} else {
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if !strings.Contains(string(b), `id="items-1"`) || !strings.Contains(string(b), ">1") {
+			t.Fatalf("items cell: %s", b)
+		}
+	}
 	id, err := a.Engine.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Paprika", Year: 2006, Monitored: true}, true)
 	if err != nil {
 		t.Fatal(err)

@@ -52,7 +52,8 @@ invite link.
 ## How indexing works
 
 - The first poll walks the **full history** of the channel, oldest first, 2000 messages per poll;
-  the following polls continue where the last one stopped (the cursor is the last message id).
+  while history is left the next poll starts a few seconds later (not after the source interval),
+  and the following polls continue where the last one stopped (the cursor is the last message id).
 - After that, **push updates** from Telegram trigger a poll as soon as something is posted; the poll
   interval of the source is only a fallback.
 - Every message with a document becomes an item. The release name is the file name (or the first

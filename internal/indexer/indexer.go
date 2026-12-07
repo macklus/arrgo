@@ -39,6 +39,9 @@ func DefaultParse(title string, category int, kind core.MediaKind) (core.Parsed,
 	return parse.Guess(title, category)
 }
 
+// BacklogPause is the wait between polls while a source reports more to read (HasMore).
+var BacklogPause = 3 * time.Second
+
 // Status is what the UI and the health checks show for a source.
 type Status struct {
 	ID        int64
@@ -49,7 +52,8 @@ type Status struct {
 	LastError string
 	Failures  int
 	NextPoll  time.Time
-	Items     int // items returned by the last poll
+	Items     int  // items returned by the last poll
+	Polling   bool // a poll is running or was asked for with PollNow
 }
 
 type poller struct {
@@ -157,6 +161,7 @@ func (m *Manager) PollNow(id int64) {
 	defer m.mu.Unlock()
 	for pid, p := range m.pollers {
 		if id == 0 || id == pid {
+			p.st.Polling = true
 			select {
 			case p.wake <- struct{}{}:
 			default:
@@ -190,6 +195,7 @@ func (m *Manager) run(ctx context.Context, p *poller) {
 	failures := 0
 	for {
 		wait := interval
+		m.setStatus(p, func(s *Status) { s.Polling = true })
 		n, err := m.PollOnce(ctx, p)
 		now := time.Now()
 		if err != nil {
@@ -203,8 +209,14 @@ func (m *Manager) run(ctx context.Context, p *poller) {
 		} else {
 			failures = 0
 		}
+		// A source with a backlog (the history of a Telegram channel) goes on soon, and is
+		// still shown as polling.
+		more := false
+		if b, ok := p.src.(interface{ HasMore() bool }); ok && err == nil && b.HasMore() {
+			more, wait = true, BacklogPause
+		}
 		m.setStatus(p, func(s *Status) {
-			s.LastPoll, s.Failures, s.NextPoll = now, failures, now.Add(wait)
+			s.LastPoll, s.Failures, s.NextPoll, s.Polling = now, failures, now.Add(wait), more
 			if err != nil {
 				s.LastError = err.Error()
 			} else {

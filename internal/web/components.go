@@ -40,6 +40,7 @@ func (s *Server) componentRoutes(g *echo.Group) {
 			return s.redirect(c, "/settings/sources", "Polling now.")
 		})
 	}
+	g.GET("/sources/:id/items", s.sourceItems)
 	g.GET("/general", s.generalPage)
 	g.POST("/general", s.generalSave)
 	g.POST("/backup", s.backupNow)
@@ -55,7 +56,7 @@ func (s *Server) componentsPage(c *echo.Context, seg, table, title string) error
 		statuses = map[int64]views.SourceStatus{}
 		counts := s.B.Index.CountBySource(c.Request().Context())
 		for _, st := range s.B.Indexer.Statuses() {
-			statuses[st.ID] = views.SourceStatus{LastOK: st.LastOK, LastError: st.LastError, NextPoll: st.NextPoll, Items: counts[st.ID]}
+			statuses[st.ID] = views.SourceStatus{LastOK: st.LastOK, LastError: st.LastError, NextPoll: st.NextPoll, Items: counts[st.ID], Polling: st.Polling}
 		}
 	}
 	return render(c, http.StatusOK, views.Components(s.settingsPage(c, title), seg, comps, registry.SpecsFor(table), statuses))
@@ -273,4 +274,19 @@ func (s *Server) backupNow(c *echo.Context) error {
 		return s.redirect(c, "/settings", "Backup failed: "+err.Error())
 	}
 	return s.redirect(c, "/settings/backups", "Backup written to "+dst+".")
+}
+
+// sourceItems is the Items cell of a source, reloaded every few seconds while it polls.
+func (s *Server) sourceItems(c *echo.Context) error {
+	id := paramInt(c, "id")
+	st := views.SourceStatus{}
+	if s.B != nil && s.B.Indexer != nil {
+		for _, ps := range s.B.Indexer.Statuses() {
+			if ps.ID == id {
+				st = views.SourceStatus{LastOK: ps.LastOK, LastError: ps.LastError, NextPoll: ps.NextPoll, Polling: ps.Polling}
+			}
+		}
+		st.Items = s.B.Index.CountBySource(c.Request().Context())[id]
+	}
+	return render(c, http.StatusOK, views.SourceItems(id, st))
 }

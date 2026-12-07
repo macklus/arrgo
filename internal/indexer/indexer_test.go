@@ -102,3 +102,53 @@ func TestBackoffOnErrors(t *testing.T) {
 		t.Fatal("backoff curve")
 	}
 }
+
+// backlogSource has three pages to read, then nothing new.
+type backlogSource struct {
+	fakeSource
+	left int
+}
+
+func (b *backlogSource) Poll(ctx context.Context, cursor string) ([]core.Item, string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.polls++
+	if b.left > 0 {
+		b.left--
+	}
+	return nil, cursor, nil
+}
+
+func (b *backlogSource) HasMore() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.left > 0 }
+
+func TestBacklogPollsAgainSoonAndShowsPolling(t *testing.T) {
+	old := BacklogPause
+	BacklogPause = 20 * time.Millisecond
+	defer func() { BacklogPause = old }()
+	src := &backlogSource{left: 3}
+	m, _ := setup(t, &src.fakeSource)
+	m.Factories["fake"] = func(store.Component) (core.Source, error) { return src, nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := m.Statuses(); len(st) == 1 && !st[0].Polling && st[0].LastOK.After(time.Time{}) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	src.mu.Lock()
+	polls := src.polls
+	src.mu.Unlock()
+	if polls != 3 {
+		t.Fatalf("polls %d, want 3 (backlog then the interval)", polls)
+	}
+	if st := m.Statuses(); st[0].Polling || st[0].NextPoll.Sub(time.Now()) < time.Minute {
+		t.Fatalf("after the backlog: %+v", st[0])
+	}
+	m.PollNow(0)
+	if st := m.Statuses(); !st[0].Polling {
+		t.Fatal("PollNow does not show the source as polling")
+	}
+}

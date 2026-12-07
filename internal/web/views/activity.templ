@@ -21,6 +21,18 @@ type SourceStatus struct {
 	LastError string
 	NextPoll  time.Time
 	Items     int
+	Polling   bool
+}
+
+// SourceItems is the Items cell of a source: while it polls it reloads itself every 5 seconds.
+templ SourceItems(id int64, st SourceStatus) {
+	if st.Polling {
+		<td id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s" hx-swap="outerHTML">
+			{ fmt.Sprint(st.Items) } <span class="hint" role="status">polling…</span>
+		</td>
+	} else {
+		<td id={ fmt.Sprintf("items-%d", id) }>{ fmt.Sprint(st.Items) }</td>
+	}
 }
 
 // General is the data of the general settings page.
@@ -209,7 +221,7 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 							}
 						</td>
 						if seg == "sources" {
-							<td>{ fmt.Sprint(st[c.ID].Items) }</td>
+							@SourceItems(c.ID, st[c.ID])
 							<td>{ when(st[c.ID].LastOK) }</td>
 							<td>{ st[c.ID].LastError }</td>
 							<td>{ when(st[c.ID].NextPoll) }</td>
