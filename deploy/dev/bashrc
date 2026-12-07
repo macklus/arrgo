@@ -1,0 +1,7 @@
+# Shown when entering the dev container (make up / make shell).
+if pgrep -x arrgo-dev >/dev/null; then
+  echo "arrgo is running on http://localhost:7878 — after code changes: make restart"
+elif [ "${ARRGO_AUTOSTART:-1}" = "1" ]; then
+  echo "arrgo is still compiling (first start after make clean takes a few minutes)."
+  echo "Progress: tail -f /config/logs/arrgo-dev.log, or open http://localhost:7878"
+fi

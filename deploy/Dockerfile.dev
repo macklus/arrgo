@@ -1,10 +1,19 @@
 # Dev container: Go + tools. The source is mounted at /src.
 FROM golang:1.26-bookworm
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg sqlite3 make git curl jq zstd ca-certificates \
+ && apt-get install -y --no-install-recommends ffmpeg sqlite3 make git curl jq zstd ca-certificates procps \
  && rm -rf /var/lib/apt/lists/*
 # /src is owned by the host user: let git (and go build's VCS stamping) use it as root.
 RUN git config --system --add safe.directory /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+# Modules in the image: a fresh gomod volume (after make clean) is filled from here
+# instead of downloading everything again. Only changes when go.mod/go.sum change.
+COPY go.mod go.sum /tmp/mod/
+RUN cd /tmp/mod && go mod download && rm -rf /tmp/mod
+# The "arrgo is starting" page served while arrgo compiles.
+COPY deploy/dev/wait/main.go /tmp/wait/main.go
+RUN cd /tmp/wait && go build -o /usr/local/bin/arrgo-wait main.go && rm -rf /tmp/wait
+COPY deploy/dev/bashrc /etc/arrgo-dev.bashrc
+RUN echo '. /etc/arrgo-dev.bashrc' >> /root/.bashrc
 WORKDIR /src
 CMD ["/src/deploy/dev/arrgo-dev.sh"]

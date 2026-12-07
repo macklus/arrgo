@@ -8,7 +8,7 @@ Docker with Compose v2 and make. Go 1.26 on the host is optional: everything run
 
 | Target | Where | What |
 | --- | --- | --- |
-| `make up` | host | Start the test stack, open a shell in `arrgo`, stop everything on exit (interactive). The `arrgo` container builds and runs arrgo on :7878 by itself. |
+| `make up` | host | Start the test stack, open a shell in `arrgo`, stop everything on exit (interactive). The `arrgo` container builds and runs arrgo on :7878 by itself; while it compiles (a minute or two after `make clean`) :7878 shows an "arrgo is starting" page and the shell says so. |
 | `make logs` | host | Follow the log of the arrgo run by the dev container (also in `/config/logs/arrgo-dev.log`). |
 | `make restart` | container | Rebuild and restart that arrgo after a code change. |
 | `make stack` / `make down` | host | Start / stop the stack in the background. |
