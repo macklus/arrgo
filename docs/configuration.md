@@ -35,7 +35,7 @@ Booleans accept `true/false/1/0`.
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |
-| `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials from my.telegram.org. Can also be entered in **Settings → Telegram account**; the file wins. See [Telegram](telegram.md). |
+| `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials from my.telegram.org. Can also be entered in **Settings → Telegram** (step 1); the file wins. See [Telegram](telegram.md). |
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
 | `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |
 | `media_servers` | none | Media servers seeded on first start. See [media servers](media-servers.md). |

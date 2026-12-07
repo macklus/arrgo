@@ -36,7 +36,7 @@ Only features that work today are listed here.
 
 ### Sources
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
-- Telegram channels, public and private (invite links), read with a user account over MTProto: login from the web (code and two-step password), full history then push updates, split releases grouped, FloodWait honoured.
+- Telegram channels, public and private (invite links), read with a user account over MTProto: login from the web in three steps (application credentials, then phone, code and two-step password, then the logged-in account), full history then push updates, split releases grouped, FloodWait honoured.
 - Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start.
 - Local index (`index.db`) with full-text search; active searches by IMDb/TMDB id when the indexer supports them.
 - Requests with a Chrome TLS fingerprint (tls-client); Cloudflare challenges solved through trawl (FlareSolverr API) with the clearance cookies reused per domain.

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,10 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	defer a.Close()
 	fake := telegram.NewFake()
 	fake.Password2FA = "two-step"
+	fake.Creds = func() (int, string) {
+		id, _ := strconv.Atoi(a.Repo.Setting(context.Background(), "telegram_api_id", ""))
+		return id, a.Repo.Setting(context.Background(), "telegram_api_hash", "")
+	}
 	fake.AddChannel(telegram.Channel{ID: 777, AccessHash: 1, Title: "Friends' movies"}, "PrivAteHash1")
 	fake.Post(777, "", "Paprika.2006.1080p.BluRay.x264-GRP.mkv", []byte("paprika movie bytes"))
 	a.TG, a.Peers.API = fake, fake
@@ -51,6 +56,21 @@ func TestPrivateTelegramChannel(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
+	// Step 1: only the application credentials are asked for.
+	if p := page(); !strings.Contains(p, `name="api_hash"`) || strings.Contains(p, `name="phone"`) {
+		t.Fatalf("step 1: %s", p)
+	}
+	w.post("/settings/telegram/app", url.Values{"api_id": {"12345"}, "api_hash": {"abcdef"}})
+	// Step 2: the account login, without the credentials.
+	if p := page(); strings.Contains(p, `name="api_hash"`) || !strings.Contains(p, `name="phone"`) {
+		t.Fatalf("step 2: %s", p)
+	}
+	// Other credentials can be entered before logging in.
+	w.post("/settings/telegram/app/reset", url.Values{})
+	if !strings.Contains(page(), `name="api_hash"`) {
+		t.Fatal("reset did not ask for the credentials again")
+	}
+	w.post("/settings/telegram/app", url.Values{"api_id": {"12345"}, "api_hash": {"abcdef"}})
 	// Account login from the web: phone → code → 2FA password.
 	w.post("/settings/telegram/code", url.Values{"phone": {"+34 600 000 000"}})
 	if !strings.Contains(page(), "A code was sent") {
@@ -61,8 +81,8 @@ func TestPrivateTelegramChannel(t *testing.T) {
 		t.Fatal("password step")
 	}
 	w.post("/settings/telegram/password", url.Values{"password": {"two-step"}})
-	if !strings.Contains(page(), "Logged in as") {
-		t.Fatalf("not logged in: %s", page())
+	if p := page(); !strings.Contains(p, "Logged in as") || strings.Contains(p, `name="api_hash"`) || strings.Contains(p, `name="phone"`) {
+		t.Fatalf("not logged in: %s", p)
 	}
 	// Private channel by invite link.
 	w.post("/settings/sources", url.Values{"type": {"telegram"}, "name": {"friends"}, "enabled": {"on"}, "interval": {"3600"},
@@ -95,5 +115,10 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	}
 	if a.Index.CountBySource(ctx)[1] != 2 {
 		t.Fatal("push update did not trigger a poll")
+	}
+	// Logging out goes back to step 1, with the api_id suggested again.
+	w.post("/settings/telegram/logout", url.Values{})
+	if p := page(); !strings.Contains(p, `name="api_hash"`) || !strings.Contains(p, `value="12345"`) || strings.Contains(p, "Logged in as") {
+		t.Fatalf("after logout: %s", p)
 	}
 }

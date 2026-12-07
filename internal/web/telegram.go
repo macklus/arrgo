@@ -26,6 +26,7 @@ const (
 func (s *Server) telegramRoutes(admin *echo.Group) {
 	admin.GET("/telegram", s.telegramPage)
 	admin.POST("/telegram/app", s.telegramApp)
+	admin.POST("/telegram/app/reset", s.telegramAppReset)
 	admin.POST("/telegram/code", s.telegramCode)
 	admin.POST("/telegram/signin", s.telegramSignIn)
 	admin.POST("/telegram/password", s.telegramPassword)
@@ -39,13 +40,17 @@ func (s *Server) tg() telegram.API {
 	return s.B.Telegram()
 }
 
+// The page is a wizard: application credentials (api_id, api_hash), then the account login
+// (phone, code, two-step password), then the logged-in account. Each step hides the others.
 func (s *Server) telegramPage(c *echo.Context) error {
 	ctx := c.Request().Context()
 	st := views.TelegramState{Step: s.Sessions.GetString(ctx, sessTGStep), Phone: s.Sessions.GetString(ctx, sessTGPhone),
-		APIIDSet: s.App.Setting(ctx, settingTGAPIID, "") != ""}
+		APIID: s.App.Setting(ctx, settingTGAPIID, "")}
 	api := s.tg()
 	if api != nil {
 		st.Configured = api.Configured()
+		// Credentials that work without the stored hash come from config.yaml: the web cannot change them.
+		st.FromConfig = st.Configured && s.App.Setting(ctx, settingTGAPIHash, "") == ""
 		if st.Configured && st.Step == "" {
 			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			name, err := api.Self(sctx)
@@ -64,18 +69,49 @@ func (s *Server) telegramPage(c *echo.Context) error {
 func (s *Server) telegramApp(c *echo.Context) error {
 	ctx := c.Request().Context()
 	id := strings.TrimSpace(c.FormValue("api_id"))
-	if _, err := strconv.Atoi(id); err != nil && id != "" {
+	hash := strings.TrimSpace(c.FormValue("api_hash"))
+	if n, err := strconv.Atoi(id); err != nil || n <= 0 {
 		return s.redirect(c, "/settings/telegram", "The api_id is a number.")
+	}
+	if hash == "" {
+		return s.redirect(c, "/settings/telegram", "Enter the api_hash too.")
 	}
 	if err := s.App.SetSetting(ctx, settingTGAPIID, id); err != nil {
 		return err
 	}
-	if h := strings.TrimSpace(c.FormValue("api_hash")); h != "" || id == "" {
-		if err := s.App.SetSetting(ctx, settingTGAPIHash, h); err != nil {
-			return err
+	if err := s.App.SetSetting(ctx, settingTGAPIHash, hash); err != nil {
+		return err
+	}
+	s.restartTG()
+	return s.redirect(c, "/settings/telegram", "Application credentials saved: now log in with your account.")
+}
+
+// telegramAppReset forgets the stored api_hash (the api_id stays as a suggestion) so other
+// credentials can be entered. Not while an account is logged in: log out first.
+func (s *Server) telegramAppReset(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if api := s.tg(); api != nil && api.Configured() {
+		sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		_, err := api.Self(sctx)
+		cancel()
+		if err == nil {
+			return s.redirect(c, "/settings/telegram", "Log out of the Telegram account first.")
 		}
 	}
-	return s.redirect(c, "/settings/telegram", "Application credentials saved.")
+	s.clearTGLogin(c)
+	if err := s.App.SetSetting(ctx, settingTGAPIHash, ""); err != nil {
+		return err
+	}
+	s.restartTG()
+	return s.redirect(c, "/settings/telegram", "Enter the application credentials.")
+}
+
+// restartTG drops the running Telegram client so the next use connects with the current
+// credentials.
+func (s *Server) restartTG() {
+	if c, ok := s.tg().(interface{ Close() }); ok {
+		c.Close()
+	}
 }
 
 func (s *Server) telegramCode(c *echo.Context) error {
@@ -132,5 +168,10 @@ func (s *Server) telegramLogout(c *echo.Context) error {
 			return s.redirect(c, "/settings/telegram", "Logout: "+err.Error())
 		}
 	}
+	// Back to the first step: the application credentials are asked for again.
+	if err := s.App.SetSetting(c.Request().Context(), settingTGAPIHash, ""); err != nil {
+		return err
+	}
+	s.restartTG()
 	return s.redirect(c, "/settings/telegram", "Logged out; the session file was deleted.")
 }

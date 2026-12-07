@@ -161,7 +161,7 @@ Done when: a private channel is indexed and a movie is downloaded from it.
 
 Needs: `api_id`/`api_hash` from https://my.telegram.org and a Telegram account; a private channel you can invite yourself to (create one, post a small video file named like `Big.Buck.Bunny.2008.1080p.WEB-DL.x264-TEST.mkv`).
 
-1. `make up`; **Settings → Telegram account**: enter api_id/api_hash, then the phone, the code from your Telegram app and the 2FA password if any → "Logged in as ...".
+1. `make up`; **Settings → Telegram**: enter api_id/api_hash (step 1), then the phone, the code from your Telegram app and the 2FA password if any → "Logged in as ...".
 2. **Settings → Sources → Telegram channel**: paste the private channel's invite link (`https://t.me/+...`) → **Test** → **Save**. The source shows 1 item after the first poll.
 3. **Movies → Add** by hand: *Big Buck Bunny*, 2008 (or search it with TMDB), *Search now*.
 4. **Queue** shows the `telegram` client downloading; the file lands in `/data/media/movies/Big Buck Bunny (2008)/`.
@@ -376,6 +376,17 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 3. **Settings → Users**: the role list offers only user and viewer; **Turn off login**: a private window opens arrgo without logging in and the user menu says "Login is off".
 4. **Turn on login** again: it asks to log in as the administrator.
 5. Repeat 1 leaving the box unticked: no login is ever asked.
+
+## After iteration 11 — Telegram settings wizard
+
+- [x] Settings → Telegram in three steps: api_id/api_hash → phone, code, 2FA → "Logged in as"; each step hides the others; log out returns to step 1 (`TestPrivateTelegramChannel`)
+
+### How to test (Telegram wizard)
+
+1. **Settings → Telegram** with no `telegram.*` in config.yaml: only api_id and api_hash are asked for ("Step 1 of 3").
+2. Save them: the credentials disappear and the phone login shows ("Step 2 of 3"); **Change api_id and api_hash** goes back to step 1.
+3. Phone → code → 2FA password: only "Logged in as …" and **Log out** remain.
+4. **Log out**: step 1 again, with the api_id filled in and the api_hash empty.
 
 ## Status
 

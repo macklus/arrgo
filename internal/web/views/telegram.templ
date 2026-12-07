@@ -2,12 +2,24 @@ package views
 
 // TelegramState is the data of the Telegram settings page.
 type TelegramState struct {
-	Configured bool
-	APIIDSet   bool
+	Configured bool   // api_id and api_hash are set
+	FromConfig bool   // they come from config.yaml, not from this page
+	APIID      string // stored api_id, suggested when the credentials are asked for again
 	Account    string
 	Step       string // "", code, password
 	Phone      string
 	Error      string
+}
+
+// TGStep is the wizard step: 1 application, 2 login, 3 logged in.
+func (st TelegramState) TGStep() int {
+	switch {
+	case !st.Configured:
+		return 1
+	case st.Account == "":
+		return 2
+	}
+	return 3
 }
 
 templ TelegramPage(p Page, st TelegramState) {
@@ -17,52 +29,60 @@ templ TelegramPage(p Page, st TelegramState) {
 		if st.Error != "" {
 			<p role="alert">{ st.Error }</p>
 		}
-		<section>
-			<h2>Application</h2>
-			if st.Configured {
-				<p>api_id and api_hash are configured.</p>
-			} else {
-				<p>Create an application at <a href="https://my.telegram.org/apps">my.telegram.org</a> and enter its api_id and api_hash (or set <code>telegram.api_id</code> and <code>telegram.api_hash</code> in config.yaml).</p>
-			}
-			<form method="post" action="/settings/telegram/app">
-				@csrfField(p)
-				<p><label>api_id <input name="api_id" inputmode="numeric"/></label></p>
-				<p><label>api_hash <input type="password" name="api_hash" autocomplete="off"/></label></p>
-				<p><button type="submit">Save</button></p>
-			</form>
-		</section>
-		if st.Configured {
-			<section>
-				<h2>Account</h2>
-				switch {
-					case st.Account != "":
-						<p>Logged in as <strong>{ st.Account }</strong>.</p>
-						<p>Add channels in <a href="/settings/sources/new?type=telegram">Settings → Sources → Telegram channel</a>.</p>
-						<form method="post" action="/settings/telegram/logout">
+		<p class="hint">Step { st.TGStep() } of 3</p>
+		switch st.TGStep() {
+			case 1:
+				<section>
+					<h2>Application</h2>
+					<p>Create an application at <a href="https://my.telegram.org/apps">my.telegram.org</a> and enter its api_id and api_hash (or set <code>telegram.api_id</code> and <code>telegram.api_hash</code> in config.yaml).</p>
+					<form method="post" action="/settings/telegram/app">
+						@csrfField(p)
+						<p><label>api_id <input name="api_id" inputmode="numeric" value={ st.APIID } required/></label></p>
+						<p><label>api_hash <input type="password" name="api_hash" autocomplete="off" required/></label></p>
+						<p><button type="submit">Save</button></p>
+					</form>
+				</section>
+			case 2:
+				<section>
+					<h2>Account login</h2>
+					switch st.Step {
+						case "code":
+							<form method="post" action="/settings/telegram/signin">
+								@csrfField(p)
+								<p>A code was sent to the Telegram apps of { st.Phone }.</p>
+								<p><label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" required/></label></p>
+								<p><button type="submit">Log in</button></p>
+							</form>
+						case "password":
+							<form method="post" action="/settings/telegram/password">
+								@csrfField(p)
+								<p><label>Two-step verification password <input type="password" name="password" autocomplete="current-password" required/></label></p>
+								<p><button type="submit">Log in</button></p>
+							</form>
+						default:
+							<form method="post" action="/settings/telegram/code">
+								@csrfField(p)
+								<p><label>Phone number (with country code) <input name="phone" type="tel" placeholder="+34600000000" required/></label></p>
+								<p><button type="submit">Send the login code</button></p>
+							</form>
+					}
+					if !st.FromConfig {
+						<form method="post" action="/settings/telegram/app/reset">
 							@csrfField(p)
-							<button type="submit">Log out</button>
+							<p class="hint">Wrong application? <button type="submit" class="ghost">Change api_id and api_hash</button></p>
 						</form>
-					case st.Step == "code":
-						<form method="post" action="/settings/telegram/signin">
-							@csrfField(p)
-							<p>A code was sent to the Telegram apps of { st.Phone }.</p>
-							<p><label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" required/></label></p>
-							<p><button type="submit">Log in</button></p>
-						</form>
-					case st.Step == "password":
-						<form method="post" action="/settings/telegram/password">
-							@csrfField(p)
-							<p><label>Two-step verification password <input type="password" name="password" autocomplete="current-password" required/></label></p>
-							<p><button type="submit">Log in</button></p>
-						</form>
-					default:
-						<form method="post" action="/settings/telegram/code">
-							@csrfField(p)
-							<p><label>Phone number (with country code) <input name="phone" type="tel" placeholder="+34600000000" required/></label></p>
-							<p><button type="submit">Send the login code</button></p>
-						</form>
-				}
-			</section>
+					}
+				</section>
+			default:
+				<section>
+					<h2>Account</h2>
+					<p>Logged in as <strong>{ st.Account }</strong>.</p>
+					<p>Add channels in <a href="/settings/sources/new?type=telegram">Settings → Sources → Telegram channel</a>.</p>
+					<form method="post" action="/settings/telegram/logout">
+						@csrfField(p)
+						<button type="submit">Log out</button>
+					</form>
+				</section>
 		}
 	}
 }

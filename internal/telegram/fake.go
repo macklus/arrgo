@@ -20,6 +20,8 @@ type Fake struct {
 	Contents    map[string][]byte // "<channel>/<msg>" → file bytes
 	Password2FA string
 	FloodAfter  int // History fails with a flood wait after this many calls (0 = never)
+	// Creds, when set, decides Configured as the real client does.
+	Creds func() (appID int, appHash string)
 
 	authorized  bool
 	pendingPass bool
@@ -63,7 +65,14 @@ func (f *Fake) Post(chID int64, text, fileName string, content []byte) int {
 // Authorize marks the account as logged in.
 func (f *Fake) Authorize() { f.mu.Lock(); f.authorized = true; f.mu.Unlock() }
 
-func (f *Fake) Configured() bool { return true }
+// Configured reports Creds when set (like GotdAPI), true otherwise.
+func (f *Fake) Configured() bool {
+	if f.Creds == nil {
+		return true
+	}
+	id, hash := f.Creds()
+	return id != 0 && hash != ""
+}
 
 func (f *Fake) SendCode(ctx context.Context, phone string) (string, error) {
 	return "hash-" + phone, nil

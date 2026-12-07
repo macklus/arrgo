@@ -9,20 +9,25 @@ admins of, and private channels only work with a user account, so this is not a 
 1. Log in at <https://my.telegram.org> with the phone of the account → **API development tools**.
 2. Create an application (any name). Note its `api_id` (a number) and `api_hash`.
 3. Either put them in `config.yaml` (`telegram.api_id`, `telegram.api_hash`, or `ARRGO_TELEGRAM_API_ID`
-   / `ARRGO_TELEGRAM_API_HASH`), or enter them in **Settings → Telegram account → Application**.
+   / `ARRGO_TELEGRAM_API_HASH`), or enter them in **Settings → Telegram** (step 1 of 3).
    Values from the configuration file win.
+
+The Telegram page is a three-step wizard and shows one step at a time: **1** the application
+credentials, **2** the account login, **3** the logged-in account. Once both credentials are saved they
+are no longer shown; **Change api_id and api_hash** (step 2, before logging in) asks for them again.
 
 ## 2. Log in the account
 
-**Settings → Telegram account**:
+**Settings → Telegram** (step 2 of 3):
 
 1. Enter the phone number with its country code (`+34600000000`) → **Send the login code**.
 2. Telegram sends a code to your Telegram apps (not SMS). Enter it → **Log in**.
 3. If the account has two-step verification, enter its password.
 
 The session is saved in `/config/telegram/main.session` (back it up to avoid logging in again; treat it
-as a password: whoever has it can use the account). **Log out** ends the session on Telegram's side and
-deletes the file. The **Health** page reports an account that stopped working.
+as a password: whoever has it can use the account). Logged in, the page only shows **Logged in as …** and
+**Log out**. Log out ends the session on Telegram's side, deletes the file and goes back to step 1: the
+api_hash is asked for again (the api_id is suggested). The **Health** page reports an account that stopped working.
 
 Use an account you do not mind dedicating to this; reading many channels quickly can trigger
 Telegram's flood limits (see below).
