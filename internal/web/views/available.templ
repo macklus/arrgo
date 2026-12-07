@@ -1,0 +1,168 @@
+package views
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// AvailableFilter is the query of the Available page.
+type AvailableFilter struct {
+	SourceID int64
+	Kind     string
+	Query    string
+	Page     int
+}
+
+// url keeps the other filters and changes the ones given.
+func (f AvailableFilter) url(source int64, kind string, page int) string {
+	v := url.Values{}
+	if source > 0 {
+		v.Set("source", strconv.FormatInt(source, 10))
+	}
+	if kind != "" {
+		v.Set("kind", kind)
+	}
+	if f.Query != "" {
+		v.Set("q", f.Query)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	if len(v) == 0 {
+		return "/available"
+	}
+	return "/available?" + v.Encode()
+}
+
+// AvailableSource is a source filter pill.
+type AvailableSource struct {
+	ID    int64
+	Name  string
+	Type  string
+	Count int
+}
+
+// AvailableRow is one indexed item.
+type AvailableRow struct {
+	store.IndexedItem
+	Source string
+}
+
+// Available is the data of the Available page.
+type Available struct {
+	Filter   AvailableFilter
+	Sources  []AvailableSource
+	Total    int
+	Rows     []AvailableRow
+	PageSize int
+}
+
+var availableKinds = []struct{ Value, Label string }{
+	{"", "All"}, {"movie", "Movies"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Books"},
+}
+
+// humanSize prints a byte count with a binary unit.
+func humanSize(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// itemSummary is what the parser understood of a title.
+func itemSummary(r AvailableRow) string {
+	p := r.Parsed
+	s := p.Title
+	if p.Year > 0 {
+		s += fmt.Sprintf(" (%d)", p.Year)
+	}
+	switch {
+	case p.Season > 0 && p.Episode > 0:
+		s += fmt.Sprintf(" S%02dE%02d", p.Season, p.Episode)
+	case p.Season > 0:
+		s += fmt.Sprintf(" season %d", p.Season)
+	}
+	return s
+}
+
+templ AvailablePage(p Page, v Available) {
+	@layout(p) {
+		<div class="toolbar">
+			<div class="seg" role="group" aria-label="Kind">
+				for _, k := range availableKinds {
+					<a href={ templ.SafeURL(v.Filter.url(v.Filter.SourceID, k.Value, 1)) } { current(v.Filter.Kind == k.Value)... }>{ k.Label }</a>
+				}
+			</div>
+			<form method="get" action="/available" role="search" class="inline">
+				if v.Filter.SourceID > 0 {
+					<input type="hidden" name="source" value={ strconv.FormatInt(v.Filter.SourceID, 10) }/>
+				}
+				if v.Filter.Kind != "" {
+					<input type="hidden" name="kind" value={ v.Filter.Kind }/>
+				}
+				<input name="q" value={ v.Filter.Query } aria-label="Title" placeholder="Filter by title"/>
+				<button type="submit">Filter</button>
+			</form>
+		</div>
+		<nav class="pills" aria-label="Sources">
+			<a href={ templ.SafeURL(v.Filter.url(0, v.Filter.Kind, 1)) } { current(v.Filter.SourceID == 0)... }>All sources · { fmt.Sprint(v.Total) }</a>
+			for _, s := range v.Sources {
+				<a href={ templ.SafeURL(v.Filter.url(s.ID, v.Filter.Kind, 1)) } { current(v.Filter.SourceID == s.ID)... } title={ s.Type }>{ s.Name } · { fmt.Sprint(s.Count) }</a>
+			}
+		</nav>
+		<div class="box">
+			if len(v.Rows) == 0 {
+				if len(v.Sources) == 0 {
+					<p style="padding: 16px">No sources yet: add Telegram channels, indexers or feeds in <a href="/settings/sources">Settings → Sources</a>.</p>
+				} else {
+					<p style="padding: 16px">Nothing matches these filters.</p>
+				}
+			} else {
+				<table class="stack">
+					<thead><tr><th scope="col">Release</th><th scope="col">Quality</th><th scope="col">Size</th><th scope="col">Source</th><th scope="col">Seen</th></tr></thead>
+					<tbody>
+						for _, r := range v.Rows {
+							<tr>
+								<td class="full">
+									if r.InfoURL != "" {
+										<a href={ templ.SafeURL(r.InfoURL) } rel="noopener noreferrer" target="_blank" style="font-weight: 600">{ itemSummary(r) }</a>
+									} else {
+										<strong>{ itemSummary(r) }</strong>
+									}
+									if r.Parsed.Kind != "" {
+										<span class="hint">{ string(r.Parsed.Kind) }</span>
+									}
+									<br/><small><code>{ r.Title }</code></small>
+								</td>
+								<td data-label="Quality">{ r.Parsed.Quality }</td>
+								<td data-label="Size">{ humanSize(r.Size) }</td>
+								<td data-label="Source">{ r.Source }</td>
+								<td data-label="Seen"><small>{ when(r.SeenAt) }</small></td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
+		<nav aria-label="Pages" class="toolbar">
+			if v.Filter.Page > 1 {
+				<a class="btn" href={ templ.SafeURL(v.Filter.url(v.Filter.SourceID, v.Filter.Kind, v.Filter.Page-1)) }>Newer</a>
+			}
+			if len(v.Rows) == v.PageSize {
+				<a class="btn" href={ templ.SafeURL(v.Filter.url(v.Filter.SourceID, v.Filter.Kind, v.Filter.Page+1)) }>Older</a>
+			}
+		</nav>
+	}
+}

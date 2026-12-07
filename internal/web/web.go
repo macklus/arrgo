@@ -163,6 +163,7 @@ func New(o Options) *Server {
 	app.GET("/events", s.sse)
 	app.GET("/search", s.search)
 	app.GET("/ui/search", s.searchLive)
+	app.GET("/available", s.availablePage)
 	acct := app.Group("/account", s.needAccount)
 	acct.GET("", s.account)
 	acct.POST("/password", s.accountPassword)

@@ -94,6 +94,28 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	if a.Index.CountBySource(ctx)[1] != 1 {
 		t.Fatal("the channel was not indexed")
 	}
+	// The Available page lists it, filtered by source and kind.
+	get := func(path string) string {
+		resp, err := w.c.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if p := get("/available?source=1"); !strings.Contains(p, "Paprika.2006.1080p.BluRay.x264-GRP") || !strings.Contains(p, "friends · 1") {
+		t.Fatalf("available: %s", p)
+	}
+	if p := get("/available?kind=tv"); strings.Contains(p, "Paprika.2006") {
+		t.Fatal("the kind filter does not filter")
+	}
+	if p := get("/available?q=paprika"); !strings.Contains(p, "Paprika (2006)") {
+		t.Fatalf("title filter: %s", p)
+	}
+	if p := get("/available?source=99"); strings.Contains(p, "Paprika.2006") {
+		t.Fatal("the source filter does not filter")
+	}
 	// The Items cell of the sources page, reloaded by htmx while the source polls.
 	if resp, err := w.c.Get(srv.URL + "/settings/sources/1/items"); err != nil {
 		t.Fatal(err)

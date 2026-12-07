@@ -195,3 +195,7 @@ Decision: the step is derived from the state, not stored: no credentials → ste
 Context: the user asked that after **Poll now** the item count refresh every 5 seconds so progress is visible.
 Decision: the indexer status gains `Polling` (set by PollNow and while a poll runs). The Items cell is a templ component; while `Polling` it carries `hx-get="/settings/sources/:id/items" hx-trigger="every 5s"` and swaps itself, and the fragment without the trigger ends the reloads. Since a Telegram poll reads at most 2000 messages, a source can report `HasMore()`; the indexer then polls again after 3 s and keeps it shown as polling, so the count grows during the first history walk instead of jumping once per interval.
 Rejected: server-sent events for the count (more moving parts for one number); polling the whole page.
+
+## 2026-12-07 — Available page
+Context: the user asked for a main menu entry next to Calendar to see what is available, with filters by source.
+Decision: `/available` (viewer role) lists index.db items through `Index.Browse` (source, kind, FTS title, limit/offset), ordered by id descending (arrival order, uses the rowid; `published_at` is often empty and would need a sort over the whole table). Source pills carry the per-source counts already used by Settings → Sources. Read-only for now: grabbing from this list is left for later.

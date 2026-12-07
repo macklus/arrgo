@@ -398,6 +398,16 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 1. **Settings → Sources** with a Telegram channel that has thousands of messages; press **Poll now**.
 2. The Items cell shows "polling…" and the number grows every few seconds while the history is read; when it ends, "polling…" disappears and the cell stops reloading.
 
+## After iteration 11 — Available page
+
+- [x] **Available** in the main menu after Calendar: indexed items, newest first, filters by source (pills with counts), kind and title, 100 per page (`TestPrivateTelegramChannel`)
+
+### How to test (Available)
+
+1. With at least one source that has polled, open **Available**: the latest items, with "All sources · N" and one pill per source.
+2. Click a source pill, then **Movies**: both filters apply (see the address); type a title and **Filter**.
+3. With more than 100 items, **Older** / **Newer** page through.
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

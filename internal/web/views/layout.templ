@@ -54,6 +54,8 @@ func section(path string) string {
 		return "requests"
 	case under(path, "/calendar"):
 		return "calendar"
+	case under(path, "/available"):
+		return "available"
 	case under(path, "/settings"), under(path, "/library"), under(path, "/system"):
 		return "settings"
 	case under(path, "/search"):
@@ -234,6 +236,7 @@ templ header(p Page) {
 			<a href="/queue" { current(section(p.Path) == "activity")... }>Activity</a>
 			<a href="/requests" { current(section(p.Path) == "requests")... }>Requests</a>
 			<a href="/calendar" { current(section(p.Path) == "calendar")... }>Calendar</a>
+			<a href="/available" { current(section(p.Path) == "available")... }>Available</a>
 			if p.Can("admin") {
 				<a href="/settings" { current(section(p.Path) == "settings")... }>Settings</a>
 			}

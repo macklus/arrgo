@@ -252,3 +252,37 @@ func (x Index) DeleteSource(ctx context.Context, sourceID int64) error {
 func (x Index) BySource(ctx context.Context, sourceID int64) ([]IndexedItem, error) {
 	return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE source_id = ? ORDER BY id`, sourceID)
 }
+
+// ItemFilter narrows Browse. Zero values mean "any".
+type ItemFilter struct {
+	SourceID int64
+	Kind     core.MediaKind
+	Text     string // full-text over titles
+	Limit    int
+	Offset   int
+}
+
+// Browse lists items, newest first (by arrival), for the Available page.
+func (x Index) Browse(ctx context.Context, f ItemFilter) ([]IndexedItem, error) {
+	q := `SELECT ` + itemCols + ` FROM items WHERE 1=1`
+	var args []any
+	if f.SourceID > 0 {
+		q += ` AND source_id = ?`
+		args = append(args, f.SourceID)
+	}
+	if f.Kind != "" {
+		q += ` AND kind = ?`
+		args = append(args, f.Kind)
+	}
+	if f.Text != "" {
+		fts := textnorm.FTSQuery(textnorm.Title(f.Text))
+		if fts == "" {
+			return nil, nil
+		}
+		q += ` AND id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)`
+		args = append(args, fts)
+	}
+	q += ` ORDER BY id DESC LIMIT ? OFFSET ?`
+	args = append(args, max(f.Limit, 1), max(f.Offset, 0))
+	return x.query(ctx, q, args...)
+}

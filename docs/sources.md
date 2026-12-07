@@ -7,7 +7,15 @@ also directly against the sources that support searching (when you add something
 now**, or during the backlog search).
 
 Manage sources in **Settings → Sources** (admin). Each row shows the number of indexed items, the
-last successful poll, the last error and the next poll; **Poll now** polls at once.
+last successful poll, the last error and the next poll; **Poll now** polls at once. While a source
+polls, its item count shows "polling…" and refreshes every 5 seconds.
+
+## Available
+
+**Available** (main menu, every user) lists what the sources have indexed, newest first, 100 per
+page: the parsed title, the raw release name, quality, size, source and when arrgo first saw it.
+Filter by source (the pills show each source's item count), by kind (movies, TV, music, books) and by
+title (full-text). Filters combine and are kept in the address, so a filtered view can be bookmarked.
 
 ## Torznab (Jackett, Prowlarr) and Newznab
 
