@@ -25,6 +25,13 @@ type Source interface {
 	Search(ctx context.Context, q Query) ([]Item, error)
 }
 
+// Backfiller is a Source that can read the content it already had before it was added,
+// page by page ("Load all"). The token is opaque to the caller: "" starts from the
+// beginning, and a returned "" means the end was reached.
+type Backfiller interface {
+	Backfill(ctx context.Context, token string) (items []Item, next string, err error)
+}
+
 // IndexRepo is the access to index.db.
 type IndexRepo interface {
 	Upsert(ctx context.Context, items []Item) error

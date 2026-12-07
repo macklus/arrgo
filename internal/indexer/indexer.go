@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,6 +56,9 @@ type Status struct {
 	NextPoll  time.Time
 	Items     int  // items returned by the last poll
 	Polling   bool // a poll is running or was asked for with PollNow
+	CanLoad   bool // the source supports Load all (core.Backfiller)
+	Loading   bool // Load all is running
+	Loaded    int  // items read by the running Load all
 }
 
 type poller struct {
@@ -61,6 +66,7 @@ type poller struct {
 	src    core.Source
 	kind   core.MediaKind
 	cancel context.CancelFunc
+	ctx    context.Context
 	wake   chan struct{}
 	st     Status
 }
@@ -135,10 +141,15 @@ func (m *Manager) Reload(ctx context.Context) error {
 			continue
 		}
 		pctx, cancel := context.WithCancel(m.ctx)
-		p := &poller{comp: c, src: src, kind: core.MediaKind(c.Get("kind")), cancel: cancel, wake: make(chan struct{}, 1),
-			st: Status{ID: c.ID, Name: c.Name, Type: c.Type}}
+		_, canLoad := src.(core.Backfiller)
+		p := &poller{comp: c, src: src, kind: core.MediaKind(c.Get("kind")), cancel: cancel, ctx: pctx, wake: make(chan struct{}, 1),
+			st: Status{ID: c.ID, Name: c.Name, Type: c.Type, CanLoad: canLoad}}
 		m.pollers[c.ID] = p
 		go m.run(pctx, p)
+		if canLoad && m.App.Setting(ctx, backfillKey(c.ID), "") != "" {
+			p.st.Loading = true
+			go m.backfill(pctx, p) // a Load all interrupted by a restart or a settings change
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -167,6 +178,119 @@ func (m *Manager) PollNow(id int64) {
 			default:
 			}
 		}
+	}
+}
+
+func backfillKey(id int64) string { return "backfill." + strconv.FormatInt(id, 10) }
+
+// LoadAll starts reading everything a source already has (core.Backfiller), page by page
+// in the background. It can take long and providers may rate-limit it: FloodWait and
+// Retry-After are honoured. The progress survives restarts.
+func (m *Manager) LoadAll(ctx context.Context, id int64) error {
+	m.mu.Lock()
+	p, ok := m.pollers[id]
+	if !ok {
+		m.mu.Unlock()
+		return errors.New("the source is not running: enable it first")
+	}
+	if !p.st.CanLoad {
+		m.mu.Unlock()
+		return errors.New("this source type cannot load its existing content")
+	}
+	if p.st.Loading {
+		m.mu.Unlock()
+		return nil
+	}
+	p.st.Loading, p.st.Loaded = true, 0
+	m.mu.Unlock()
+	if err := m.App.SetSetting(ctx, backfillKey(id), "t:"); err != nil {
+		return err
+	}
+	go m.backfill(p.ctx, p)
+	return nil
+}
+
+// backfill runs a Load all to the end, resuming from the stored token.
+func (m *Manager) backfill(ctx context.Context, p *poller) {
+	bf := p.src.(core.Backfiller)
+	key := backfillKey(p.comp.ID)
+	token := strings.TrimPrefix(m.App.Setting(ctx, key, "t:"), "t:")
+	finish := func(errMsg string) {
+		if ctx.Err() != nil {
+			return // stopped by a reload: the stored token resumes it
+		}
+		_ = m.App.SetSetting(context.WithoutCancel(ctx), key, "")
+		m.setStatus(p, func(s *Status) {
+			s.Loading = false
+			if errMsg != "" {
+				s.LastError = "Load all: " + errMsg
+			}
+		})
+		m.Log.Info("load all finished", "source", p.comp.Name, "err", errMsg)
+	}
+	m.Log.Info("load all started", "source", p.comp.Name)
+	prevFirst, failures := "", 0
+	for {
+		items, next, err := bf.Backfill(ctx, token)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			wait := backoff(m.MinBackoff, m.MaxBackoff, failures+1)
+			var ra *core.RetryAfterError
+			if errors.As(err, &ra) {
+				wait = ra.After // a rate limit is not a failure: wait and go on
+			} else if failures++; failures > 5 {
+				finish(err.Error())
+				return
+			}
+			m.Log.Warn("load all paused", "source", p.comp.Name, "err", err, "retry_in", wait)
+			if !sleep(ctx, wait) {
+				return
+			}
+			continue
+		}
+		failures = 0
+		// An indexer that ignores offsets returns its first page again: nothing new, stop.
+		if len(items) > 0 && items[0].GUID == prevFirst {
+			finish("")
+			return
+		}
+		if len(items) > 0 {
+			prevFirst = items[0].GUID
+		}
+		stored, err := m.store(ctx, p.comp.ID, p.kind, items)
+		if err != nil {
+			finish(err.Error())
+			return
+		}
+		if len(stored) > 0 && m.OnNew != nil {
+			m.OnNew(ctx, stored)
+		}
+		m.setStatus(p, func(s *Status) { s.Loaded += len(items) })
+		if next == "" {
+			finish("")
+			return
+		}
+		token = next
+		if err := m.App.SetSetting(ctx, key, "t:"+token); err != nil {
+			finish(err.Error())
+			return
+		}
+		if !sleep(ctx, BacklogPause) {
+			return
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
 }
 

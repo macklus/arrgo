@@ -64,7 +64,8 @@ Only features that work today are listed here.
 - Tags with library filters; recycle bin with retention.
 - Import lists (TMDB lists, TMDB popular, plain id lists) and an exclusion list.
 - Calendar page and iCal feed of air and release dates.
-- Available page: everything the sources have indexed, filterable by source, kind and title.
+- Available page: everything the sources have indexed, with filters in the column headers (title, type, quality, video, audio, language, subtitles, source) and episode titles for series in the library.
+- Load all: read the whole existing content of a Telegram channel or an indexer, resumable and rate-limit aware.
 - Kodi `.nfo` files on import (optional).
 - Own Newznab/Torznab API over arrgo's index for other tools.
 - Remote path mapping per download client and media server; seeding limits with removal.

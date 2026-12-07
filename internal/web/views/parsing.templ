@@ -62,7 +62,7 @@ templ Parsing(p Page, d ParsingData) {
 			if d.Explain != nil {
 				<p>Cleaned: <code>{ d.Explain.Cleaned }</code></p>
 				<table>
-					<thead><tr><th>As</th><th>Rule</th><th>Title</th><th>Year</th><th>Season</th><th>Episodes</th><th>Absolute</th><th>Air date</th><th>Full season</th><th>Quality</th><th>Group</th></tr></thead>
+					<thead><tr><th>As</th><th>Rule</th><th>Title</th><th>Year</th><th>Season</th><th>Episodes</th><th>Absolute</th><th>Air date</th><th>Full season</th><th>Quality</th><th>Video</th><th>Audio</th><th>Language</th><th>Subtitles</th><th>Group</th></tr></thead>
 					<tbody>
 						@explainRow("Episode / season", d.Explain.TVOK, d.Explain.TVRule, d.Explain.TV)
 						@explainRow("File path", d.Explain.PathOK, "", d.Explain.Path)
@@ -178,9 +178,13 @@ templ explainRow(as string, ok bool, rule string, r core.Parsed) {
 			<td>{ r.AirDate }</td>
 			<td>{ fmt.Sprint(r.FullSeason) }</td>
 			<td>{ r.Quality }</td>
+			<td>{ r.Codec }</td>
+			<td>{ r.Audio }</td>
+			<td>{ r.Lang }</td>
+			<td>{ r.Subs }</td>
 			<td>{ r.Group }</td>
 		} else {
-			<td colspan="10">not recognised</td>
+			<td colspan="14">not recognised</td>
 		}
 	</tr>
 }

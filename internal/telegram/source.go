@@ -114,7 +114,10 @@ type Source struct {
 // HasMore reports history left after the last poll, so the indexer polls again soon.
 func (s *Source) HasMore() bool { return s.more.Load() }
 
-var _ core.Source = (*Source)(nil)
+var (
+	_ core.Source     = (*Source)(nil)
+	_ core.Backfiller = (*Source)(nil)
+)
 
 func (s *Source) Name() string {
 	if s.Label != "" {
@@ -128,24 +131,48 @@ func (s *Source) Channel(ctx context.Context) (Channel, error) { return s.Peers.
 
 // Poll returns the releases posted after the cursor, oldest first.
 func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, error) {
-	ch, err := s.Channel(ctx)
+	after, _ := strconv.Atoi(cursor)
+	items, last, more, err := s.read(ctx, after)
+	s.more.Store(more)
 	if err != nil {
 		return nil, cursor, err
 	}
-	after, _ := strconv.Atoi(cursor)
+	return items, strconv.Itoa(last), nil
+}
+
+// Backfill reads the whole history of the channel from its first message, a page of up
+// to MaxPerPoll messages per call; the token is the last message id read.
+func (s *Source) Backfill(ctx context.Context, token string) ([]core.Item, string, error) {
+	after, _ := strconv.Atoi(token)
+	items, last, more, err := s.read(ctx, after)
+	if err != nil {
+		return nil, token, err
+	}
+	if !more {
+		return items, "", nil
+	}
+	return items, strconv.Itoa(last), nil
+}
+
+// read returns the releases after a message id, the last id read and whether the page
+// limit stopped it before the end.
+func (s *Source) read(ctx context.Context, after int) ([]core.Item, int, bool, error) {
+	ch, err := s.Channel(ctx)
+	if err != nil {
+		return nil, after, false, err
+	}
 	limit := s.MaxPerPoll
 	if limit <= 0 {
 		limit = 2000
 	}
 	var msgs []Message
-	s.more.Store(false)
 	for len(msgs) < limit {
 		page, err := s.Peers.API.History(ctx, ch, after, 100)
 		if err != nil {
 			if len(msgs) > 0 {
-				break // keep what arrived; the next poll continues from here
+				break // keep what arrived; the next call continues from here
 			}
-			return nil, cursor, wrapFlood(err)
+			return nil, after, false, wrapFlood(err)
 		}
 		if len(page) == 0 {
 			break
@@ -153,7 +180,6 @@ func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, 
 		msgs = append(msgs, page...)
 		after = page[len(page)-1].ID
 	}
-	s.more.Store(len(msgs) >= limit)
 	var docs []Message
 	for _, m := range msgs {
 		if s.OnPack != nil && m.File != nil && IsPackMessage(m) {
@@ -162,7 +188,7 @@ func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, 
 		}
 		docs = append(docs, m)
 	}
-	return GroupItems(s.ID, ch.ID, docs), strconv.Itoa(after), nil
+	return GroupItems(s.ID, ch.ID, docs), after, len(msgs) >= limit, nil
 }
 
 // Search is not supported: channels are indexed whole and searched locally.

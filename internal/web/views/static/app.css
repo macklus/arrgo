@@ -51,3 +51,15 @@ main.auth-card { flex: none; padding: 28px; margin: 0; }
 /* Buttons straight inside a form keep their natural width (forms are flex columns). */
 form > button { align-self: flex-start; }
 .auth-card form > button { align-self: stretch; }
+
+/* Column headers that are filters (Available). */
+.col-filter { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.col-filter select, .col-filter input { font-weight: 400; min-width: 0; width: 100%; max-width: 14em; }
+table.filtered th { vertical-align: top; }
+@media (max-width: 640px) {
+  /* Stacked tables hide their head; a filtered one keeps it as a wrap of filters. */
+  table.stack.filtered thead { position: static; display: block; }
+  table.stack.filtered thead tr { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 4px; border-bottom: 1px solid var(--border); }
+  table.stack.filtered thead th { display: block; padding: 0; border: 0; flex: 1 1 9em; }
+  .col-filter select, .col-filter input { max-width: none; }
+}

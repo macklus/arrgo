@@ -90,5 +90,13 @@
     if (msg && !window.confirm(msg)) ev.preventDefault();
   }, true);
 
+  // --- filters that apply at once: <select data-autosubmit form="..."> ---
+  document.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (!el.matches || !el.matches("[data-autosubmit]")) return;
+    var f = el.form;
+    if (f) (f.requestSubmit ? f.requestSubmit() : f.submit());
+  });
+
   document.addEventListener("DOMContentLoaded", function () { applyTheme(storedTheme()); });
 })();

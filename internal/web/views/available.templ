@@ -8,25 +8,34 @@ import (
 	"github.com/macklus/arrgo/internal/store"
 )
 
-// AvailableFilter is the query of the Available page.
+// AvailableFilter is the query of the Available page: one value per filterable column.
 type AvailableFilter struct {
 	SourceID int64
 	Kind     string
 	Query    string
+	Quality  string
+	Codec    string
+	Audio    string
+	Lang     string
+	Subs     string
 	Page     int
 }
 
-// url keeps the other filters and changes the ones given.
-func (f AvailableFilter) url(source int64, kind string, page int) string {
+// Any reports whether a filter is set.
+func (f AvailableFilter) Any() bool {
+	return f.SourceID > 0 || f.Kind != "" || f.Query != "" || f.Quality != "" || f.Codec != "" || f.Audio != "" || f.Lang != "" || f.Subs != ""
+}
+
+// pageURL is the address of another page with the same filters.
+func (f AvailableFilter) pageURL(page int) string {
 	v := url.Values{}
-	if source > 0 {
-		v.Set("source", strconv.FormatInt(source, 10))
+	if f.SourceID > 0 {
+		v.Set("source", strconv.FormatInt(f.SourceID, 10))
 	}
-	if kind != "" {
-		v.Set("kind", kind)
-	}
-	if f.Query != "" {
-		v.Set("q", f.Query)
+	for k, val := range map[string]string{"kind": f.Kind, "q": f.Query, "quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs} {
+		if val != "" {
+			v.Set(k, val)
+		}
 	}
 	if page > 1 {
 		v.Set("page", strconv.Itoa(page))
@@ -48,7 +57,8 @@ type AvailableSource struct {
 // AvailableRow is one indexed item.
 type AvailableRow struct {
 	store.IndexedItem
-	Source string
+	Source  string
+	Episode string // title of the episode, when the series is in the library
 }
 
 // Available is the data of the Available page.
@@ -58,10 +68,24 @@ type Available struct {
 	Total    int
 	Rows     []AvailableRow
 	PageSize int
+	Facets   map[string][]string // distinct values of quality, codec, audio, lang, subs
 }
 
 var availableKinds = []struct{ Value, Label string }{
-	{"", "All"}, {"movie", "Movies"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Books"},
+	{"movie", "Movie"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Book"},
+}
+
+var langNames = map[string]string{
+	"en": "English", "es": "Spanish", "fr": "French", "de": "German", "it": "Italian", "pt": "Portuguese",
+	"ru": "Russian", "ja": "Japanese", "multi": "Multi", "yes": "Yes (language not said)",
+}
+
+// langName names a language code of the parser.
+func langName(code string) string {
+	if n, ok := langNames[code]; ok {
+		return n
+	}
+	return code
 }
 
 // humanSize prints a byte count with a binary unit.
@@ -81,87 +105,158 @@ func humanSize(n int64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
-// itemSummary is what the parser understood of a title.
+// itemSummary is what the parser understood of a title. Episodes show the episode, not
+// the series: its title when the series is in the library, its number otherwise.
 func itemSummary(r AvailableRow) string {
 	p := r.Parsed
+	if p.Kind == "tv" {
+		num := episodeNumber(p.Season, p.Episode, p.Absolute, p.AirDate, p.FullSeason)
+		switch {
+		case r.Episode != "" && num != "":
+			return num + " · " + r.Episode
+		case num != "":
+			return num
+		}
+	}
 	s := p.Title
 	if p.Year > 0 {
 		s += fmt.Sprintf(" (%d)", p.Year)
 	}
-	switch {
-	case p.Season > 0 && p.Episode > 0:
-		s += fmt.Sprintf(" S%02dE%02d", p.Season, p.Episode)
-	case p.Season > 0:
-		s += fmt.Sprintf(" season %d", p.Season)
-	}
 	return s
 }
 
+func episodeNumber(season, episode, absolute int, air string, full bool) string {
+	switch {
+	case full || season > 0 && episode == 0:
+		return fmt.Sprintf("Season %d", season)
+	case season > 0:
+		return fmt.Sprintf("S%02dE%02d", season, episode)
+	case absolute > 0:
+		return fmt.Sprintf("Episode %d", absolute)
+	case air != "":
+		return air
+	case episode > 0:
+		return fmt.Sprintf("Episode %d", episode)
+	}
+	return ""
+}
+
+// facetSelect is a column filter: All, None (empty value) and the values found.
+templ facetSelect(name, label, value string, values []string, names func(string) string) {
+	<label class="col-filter">
+		<span>{ label }</span>
+		<select name={ name } form="available-filters" data-autosubmit aria-label={ "Filter by " + label }>
+			<option value="" selected?={ value == "" }>All</option>
+			<option value="-" selected?={ value == "-" }>None</option>
+			for _, v := range values {
+				<option value={ v } selected?={ value == v }>{ names(v) }</option>
+			}
+			if value != "" && value != "-" && !contains(values, value) {
+				<option value={ value } selected>{ names(value) }</option>
+			}
+		</select>
+	</label>
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func same(s string) string { return s }
+
 templ AvailablePage(p Page, v Available) {
 	@layout(p) {
+		<form id="available-filters" method="get" action="/available" role="search"></form>
 		<div class="toolbar">
-			<div class="seg" role="group" aria-label="Kind">
-				for _, k := range availableKinds {
-					<a href={ templ.SafeURL(v.Filter.url(v.Filter.SourceID, k.Value, 1)) } { current(v.Filter.Kind == k.Value)... }>{ k.Label }</a>
-				}
-			</div>
-			<form method="get" action="/available" role="search" class="inline">
-				if v.Filter.SourceID > 0 {
-					<input type="hidden" name="source" value={ strconv.FormatInt(v.Filter.SourceID, 10) }/>
-				}
-				if v.Filter.Kind != "" {
-					<input type="hidden" name="kind" value={ v.Filter.Kind }/>
-				}
-				<input name="q" value={ v.Filter.Query } aria-label="Title" placeholder="Filter by title"/>
-				<button type="submit">Filter</button>
-			</form>
-		</div>
-		<nav class="pills" aria-label="Sources">
-			<a href={ templ.SafeURL(v.Filter.url(0, v.Filter.Kind, 1)) } { current(v.Filter.SourceID == 0)... }>All sources · { fmt.Sprint(v.Total) }</a>
-			for _, s := range v.Sources {
-				<a href={ templ.SafeURL(v.Filter.url(s.ID, v.Filter.Kind, 1)) } { current(v.Filter.SourceID == s.ID)... } title={ s.Type }>{ s.Name } · { fmt.Sprint(s.Count) }</a>
+			<small>{ fmt.Sprintf("%d items indexed", v.Total) }</small>
+			if v.Filter.Any() {
+				<a class="btn" href="/available">Clear filters</a>
 			}
-		</nav>
+		</div>
 		<div class="box">
+			<table class="stack filtered">
+				<thead>
+					<tr>
+						<th scope="col">
+							<label class="col-filter">
+								<span>Release</span>
+								<input name="q" form="available-filters" value={ v.Filter.Query } placeholder="Title…" aria-label="Filter by title" type="search"/>
+							</label>
+						</th>
+						<th scope="col">
+							<label class="col-filter">
+								<span>Type</span>
+								<select name="kind" form="available-filters" data-autosubmit aria-label="Filter by type">
+									<option value="" selected?={ v.Filter.Kind == "" }>All</option>
+									for _, k := range availableKinds {
+										<option value={ k.Value } selected?={ v.Filter.Kind == k.Value }>{ k.Label }</option>
+									}
+								</select>
+							</label>
+						</th>
+						<th scope="col">@facetSelect("quality", "Quality", v.Filter.Quality, v.Facets["quality"], same)</th>
+						<th scope="col">@facetSelect("codec", "Video", v.Filter.Codec, v.Facets["codec"], same)</th>
+						<th scope="col">@facetSelect("audio", "Audio", v.Filter.Audio, v.Facets["audio"], same)</th>
+						<th scope="col">@facetSelect("lang", "Language", v.Filter.Lang, v.Facets["lang"], langName)</th>
+						<th scope="col">@facetSelect("subs", "Subtitles", v.Filter.Subs, v.Facets["subs"], langName)</th>
+						<th scope="col"><span class="col-filter"><span>Size</span></span></th>
+						<th scope="col">
+							<label class="col-filter">
+								<span>Source</span>
+								<select name="source" form="available-filters" data-autosubmit aria-label="Filter by source">
+									<option value="" selected?={ v.Filter.SourceID == 0 }>All</option>
+									for _, s := range v.Sources {
+										<option value={ strconv.FormatInt(s.ID, 10) } selected?={ v.Filter.SourceID == s.ID }>{ fmt.Sprintf("%s (%d)", s.Name, s.Count) }</option>
+									}
+								</select>
+							</label>
+						</th>
+						<th scope="col"><span class="col-filter"><span>Seen</span></span></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range v.Rows {
+						<tr>
+							<td class="full">
+								if r.InfoURL != "" {
+									<a href={ templ.SafeURL(r.InfoURL) } rel="noopener noreferrer" target="_blank" style="font-weight: 600">{ itemSummary(r) }</a>
+								} else {
+									<strong>{ itemSummary(r) }</strong>
+								}
+								<br/><small><code>{ r.Title }</code></small>
+							</td>
+							<td data-label="Type">{ string(r.Parsed.Kind) }</td>
+							<td data-label="Quality">{ r.Parsed.Quality }</td>
+							<td data-label="Video">{ r.Parsed.Codec }</td>
+							<td data-label="Audio">{ r.Parsed.Audio }</td>
+							<td data-label="Language">{ langName(r.Parsed.Lang) }</td>
+							<td data-label="Subtitles">{ langName(r.Parsed.Subs) }</td>
+							<td data-label="Size">{ humanSize(r.Size) }</td>
+							<td data-label="Source">{ r.Source }</td>
+							<td data-label="Seen"><small>{ when(r.SeenAt) }</small></td>
+						</tr>
+					}
+				</tbody>
+			</table>
 			if len(v.Rows) == 0 {
 				if len(v.Sources) == 0 {
 					<p style="padding: 16px">No sources yet: add Telegram channels, indexers or feeds in <a href="/settings/sources">Settings → Sources</a>.</p>
 				} else {
 					<p style="padding: 16px">Nothing matches these filters.</p>
 				}
-			} else {
-				<table class="stack">
-					<thead><tr><th scope="col">Release</th><th scope="col">Quality</th><th scope="col">Size</th><th scope="col">Source</th><th scope="col">Seen</th></tr></thead>
-					<tbody>
-						for _, r := range v.Rows {
-							<tr>
-								<td class="full">
-									if r.InfoURL != "" {
-										<a href={ templ.SafeURL(r.InfoURL) } rel="noopener noreferrer" target="_blank" style="font-weight: 600">{ itemSummary(r) }</a>
-									} else {
-										<strong>{ itemSummary(r) }</strong>
-									}
-									if r.Parsed.Kind != "" {
-										<span class="hint">{ string(r.Parsed.Kind) }</span>
-									}
-									<br/><small><code>{ r.Title }</code></small>
-								</td>
-								<td data-label="Quality">{ r.Parsed.Quality }</td>
-								<td data-label="Size">{ humanSize(r.Size) }</td>
-								<td data-label="Source">{ r.Source }</td>
-								<td data-label="Seen"><small>{ when(r.SeenAt) }</small></td>
-							</tr>
-						}
-					</tbody>
-				</table>
 			}
 		</div>
 		<nav aria-label="Pages" class="toolbar">
 			if v.Filter.Page > 1 {
-				<a class="btn" href={ templ.SafeURL(v.Filter.url(v.Filter.SourceID, v.Filter.Kind, v.Filter.Page-1)) }>Newer</a>
+				<a class="btn" href={ templ.SafeURL(v.Filter.pageURL(v.Filter.Page-1)) }>Newer</a>
 			}
 			if len(v.Rows) == v.PageSize {
-				<a class="btn" href={ templ.SafeURL(v.Filter.url(v.Filter.SourceID, v.Filter.Kind, v.Filter.Page+1)) }>Older</a>
+				<a class="btn" href={ templ.SafeURL(v.Filter.pageURL(v.Filter.Page+1)) }>Older</a>
 			}
 		</nav>
 	}

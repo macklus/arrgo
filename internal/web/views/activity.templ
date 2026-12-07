@@ -22,13 +22,22 @@ type SourceStatus struct {
 	NextPoll  time.Time
 	Items     int
 	Polling   bool
+	CanLoad   bool // Load all is available
+	Loading   bool // Load all is running
+	Loaded    int  // items read by the running Load all
 }
 
-// SourceItems is the Items cell of a source: while it polls it reloads itself every 5 seconds.
+// SourceItems is the Items cell of a source: while it polls or loads everything it
+// reloads itself every 5 seconds.
 templ SourceItems(id int64, st SourceStatus) {
-	if st.Polling {
+	if st.Polling || st.Loading {
 		<td id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s" hx-swap="outerHTML">
-			{ fmt.Sprint(st.Items) } <span class="hint" role="status">polling…</span>
+			{ fmt.Sprint(st.Items) }
+			if st.Loading {
+				<span class="hint" role="status">loading all… { fmt.Sprint(st.Loaded) } read</span>
+			} else {
+				<span class="hint" role="status">polling…</span>
+			}
 		</td>
 	} else {
 		<td id={ fmt.Sprintf("items-%d", id) }>{ fmt.Sprint(st.Items) }</td>
@@ -230,6 +239,13 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 									@csrfField(p)
 									<button type="submit">Poll now</button>
 								</form>
+								if st[c.ID].CanLoad {
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d/loadall", c.ID)) }
+										data-confirm="Load everything this source already has? It reads its whole history page by page and can take a long time (hours for big channels or indexers). The provider may rate-limit arrgo: arrgo then waits and goes on by itself.">
+										@csrfField(p)
+										<button type="submit" disabled?={ st[c.ID].Loading } title="Read everything the source already has, not only what is new">Load all</button>
+									</form>
+								}
 							</td>
 						}
 						<td>
@@ -245,6 +261,9 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 		</div>
 		if len(comps) == 0 {
 			<p class="hint">Nothing configured yet: add one above.</p>
+		}
+		if seg == "sources" && len(comps) > 0 {
+			<p class="hint"><strong>Load all</strong> reads everything a source already had before you added it (the whole history of a Telegram channel, every page of an indexer). It can take a long time and the provider may rate-limit arrgo; arrgo waits and continues by itself, also after a restart.</p>
 		}
 		if seg == "lists" {
 			<form method="post" action="/settings/lists/sync">

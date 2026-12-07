@@ -1,6 +1,8 @@
 package parse
 
 import (
+	"github.com/macklus/arrgo/internal/core"
+
 	"slices"
 	"testing"
 )
@@ -140,5 +142,29 @@ func TestGuess(t *testing.T) {
 	}
 	if p, _ := Guess("Author - Book (2001) epub", 7020); p.Kind != "book" {
 		t.Errorf("book guessed as %s", p.Kind)
+	}
+}
+
+func TestAudioSubtitlesAndLanguage(t *testing.T) {
+	for _, c := range []struct{ in, audio, subs, lang string }{
+		{"Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-FLUX", "DD+ 5.1", "", "en"},
+		{"Show.S01E02.1080p.WEB-DL.DDP5.1.Atmos.H.264-FLUX", "DD+ 5.1 Atmos", "", "en"},
+		{"Movie.2019.1080p.BluRay.DTS-HD.MA.7.1.x264-GRP", "DTS-HD MA 7.1", "", "en"},
+		{"Movie.2019.2160p.UHD.BluRay.TrueHD.Atmos.7.1.HEVC-GRP", "TrueHD 7.1 Atmos", "", "en"},
+		{"Pelicula 2020 [BluRay 1080p][AC3 5.1 Castellano][Sub Esp]", "AC3 5.1", "es", "es"},
+		{"Serie 1x05 VOSE", "", "es", "en"},
+		{"Movie.2020.1080p.WEBRip.AAC2.0.x264.MSubs-GRP", "AAC 2.0", "multi", "en"},
+		{"Film.2021.VOSTFR.1080p.WEB", "", "fr", "en"},
+		{"Show.S01E01.720p.HDTV.x264.ESub", "", "en", "en"},
+	} {
+		cl := Clean(c.in)
+		p := core.Parsed{}
+		Common(c.in, &p)
+		if a := Audio(cl); a != c.audio {
+			t.Errorf("%s: audio %q, want %q", c.in, a, c.audio)
+		}
+		if p.Subs != c.subs || p.Lang != c.lang {
+			t.Errorf("%s: subs %q lang %q, want %q %q", c.in, p.Subs, p.Lang, c.subs, c.lang)
+		}
 	}
 }

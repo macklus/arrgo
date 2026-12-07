@@ -41,6 +41,15 @@ func (s *Server) componentRoutes(g *echo.Group) {
 		})
 	}
 	g.GET("/sources/:id/items", s.sourceItems)
+	g.POST("/sources/:id/loadall", func(c *echo.Context) error {
+		if s.B == nil || s.B.Indexer == nil {
+			return s.redirect(c, "/settings/sources", "The indexer is not running.")
+		}
+		if err := s.B.Indexer.LoadAll(c.Request().Context(), paramInt(c, "id")); err != nil {
+			return s.redirect(c, "/settings/sources", "Load all: "+err.Error())
+		}
+		return s.redirect(c, "/settings/sources", "Loading everything the source already has, in the background. The item count updates while it runs.")
+	})
 	g.GET("/general", s.generalPage)
 	g.POST("/general", s.generalSave)
 	g.POST("/backup", s.backupNow)
@@ -56,7 +65,8 @@ func (s *Server) componentsPage(c *echo.Context, seg, table, title string) error
 		statuses = map[int64]views.SourceStatus{}
 		counts := s.B.Index.CountBySource(c.Request().Context())
 		for _, st := range s.B.Indexer.Statuses() {
-			statuses[st.ID] = views.SourceStatus{LastOK: st.LastOK, LastError: st.LastError, NextPoll: st.NextPoll, Items: counts[st.ID], Polling: st.Polling}
+			statuses[st.ID] = views.SourceStatus{LastOK: st.LastOK, LastError: st.LastError, NextPoll: st.NextPoll, Items: counts[st.ID], Polling: st.Polling,
+				CanLoad: st.CanLoad, Loading: st.Loading, Loaded: st.Loaded}
 		}
 	}
 	return render(c, http.StatusOK, views.Components(s.settingsPage(c, title), seg, comps, registry.SpecsFor(table), statuses))
@@ -283,7 +293,8 @@ func (s *Server) sourceItems(c *echo.Context) error {
 	if s.B != nil && s.B.Indexer != nil {
 		for _, ps := range s.B.Indexer.Statuses() {
 			if ps.ID == id {
-				st = views.SourceStatus{LastOK: ps.LastOK, LastError: ps.LastError, NextPoll: ps.NextPoll, Polling: ps.Polling}
+				st = views.SourceStatus{LastOK: ps.LastOK, LastError: ps.LastError, NextPoll: ps.NextPoll, Polling: ps.Polling,
+					CanLoad: ps.CanLoad, Loading: ps.Loading, Loaded: ps.Loaded}
 			}
 		}
 		st.Items = s.B.Index.CountBySource(c.Request().Context())[id]

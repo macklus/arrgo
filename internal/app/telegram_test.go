@@ -104,7 +104,7 @@ func TestPrivateTelegramChannel(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
-	if p := get("/available?source=1"); !strings.Contains(p, "Paprika.2006.1080p.BluRay.x264-GRP") || !strings.Contains(p, "friends · 1") {
+	if p := get("/available?source=1"); !strings.Contains(p, "Paprika.2006.1080p.BluRay.x264-GRP") || !strings.Contains(p, "friends (1)") {
 		t.Fatalf("available: %s", p)
 	}
 	if p := get("/available?kind=tv"); strings.Contains(p, "Paprika.2006") {
@@ -115,6 +115,12 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	}
 	if p := get("/available?source=99"); strings.Contains(p, "Paprika.2006") {
 		t.Fatal("the source filter does not filter")
+	}
+	if p := get("/available?quality=Bluray-1080p&codec=x264"); !strings.Contains(p, "Paprika.2006") || !strings.Contains(p, `<option value="Bluray-1080p" selected>`) {
+		t.Fatalf("column filters: %s", p)
+	}
+	if p := get("/available?codec=-"); strings.Contains(p, "Paprika.2006") {
+		t.Fatal("codec None lists an x264 release")
 	}
 	// The Items cell of the sources page, reloaded by htmx while the source polls.
 	if resp, err := w.c.Get(srv.URL + "/settings/sources/1/items"); err != nil {
@@ -147,6 +153,21 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	}
 	if a.Index.CountBySource(ctx)[1] != 2 {
 		t.Fatal("push update did not trigger a poll")
+	}
+	// Load all re-reads the whole history from the first message.
+	if p := get("/settings/sources"); !strings.Contains(p, "/settings/sources/1/loadall") || !strings.Contains(p, "can take a long time") {
+		t.Fatalf("no Load all: %s", p)
+	}
+	w.post("/settings/sources/1/loadall", url.Values{})
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := a.Indexer.Statuses(); len(st) == 1 && !st[0].Loading && st[0].Loaded > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if st := a.Indexer.Statuses(); st[0].Loading || st[0].Loaded != 2 {
+		t.Fatalf("load all: %+v", st[0])
 	}
 	// Logging out goes back to step 1, with the api_id suggested again.
 	w.post("/settings/telegram/logout", url.Values{})

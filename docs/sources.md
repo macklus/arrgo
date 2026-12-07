@@ -10,12 +10,24 @@ Manage sources in **Settings → Sources** (admin). Each row shows the number of
 last successful poll, the last error and the next poll; **Poll now** polls at once. While a source
 polls, its item count shows "polling…" and refreshes every 5 seconds.
 
+**Load all** (Telegram channels, Torznab and Newznab indexers) reads everything the source already had
+before you added it: the whole history of a channel from its first message, or every page of an
+indexer (`offset`, 100 per page, until a page is empty or repeats). It asks for confirmation because it
+can take a long time and the provider may rate-limit arrgo: FloodWait and Retry-After are waited out
+and the load goes on by itself, also after a restart (the progress is saved). The Items cell shows
+"loading all… N read" meanwhile. RSS feeds only offer their latest entries, so they have no Load all.
+
 ## Available
 
 **Available** (main menu, every user) lists what the sources have indexed, newest first, 100 per
-page: the parsed title, the raw release name, quality, size, source and when arrgo first saw it.
-Filter by source (the pills show each source's item count), by kind (movies, TV, music, books) and by
-title (full-text). Filters combine and are kept in the address, so a filtered view can be bookmarked.
+page. The column headers are the filters: release (title, full-text), type, quality, video codec,
+audio, language, subtitles and source (with its item count); choosing a value applies it at once and
+**None** lists the items where that column is empty. Filters combine and are kept in the address, so a
+filtered view can be bookmarked; **Clear filters** resets them.
+
+Movies show their title and year. Episodes show the episode, not the series: `S01E02 · Episode title`
+when the series is in your library (the title comes from its metadata), otherwise `S01E02`,
+`Episode 12` (absolute numbering) or `Season 3` for packs. The raw release name is under each row.
 
 ## Torznab (Jackett, Prowlarr) and Newznab
 

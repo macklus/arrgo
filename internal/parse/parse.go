@@ -15,7 +15,7 @@ import (
 
 // Version is stored with every indexed item; bump it when parsing changes so the
 // index is re-parsed on start-up.
-const Version = 4
+const Version = 5
 
 var (
 	reSep      = regexp.MustCompile(`[._]+`)
@@ -161,6 +161,85 @@ func Language(t string) string {
 	return "en"
 }
 
+var audioWords = []struct {
+	re    *regexp.Regexp
+	audio string
+}{
+	{regexp.MustCompile(`(?i)\btrue-?hd\b`), "TrueHD"},
+	{regexp.MustCompile(`(?i)\bdts-?hd[\s.-]?ma\b|\bdts-?ma\b`), "DTS-HD MA"},
+	{regexp.MustCompile(`(?i)\bdts-?x\b`), "DTS:X"},
+	{regexp.MustCompile(`(?i)\bdts-?hd\b`), "DTS-HD"},
+	{regexp.MustCompile(`(?i)\bdts\b`), "DTS"},
+	{regexp.MustCompile(`(?i)\b(?:ddp|e-?ac-?3|eac3)\d?\b|\bdd\+`), "DD+"},
+	{regexp.MustCompile(`(?i)\b(?:dd|ac-?3|dolby(?:[\s.]digital)?)\d?\b`), "AC3"},
+	{regexp.MustCompile(`(?i)\baac\d?\b`), "AAC"},
+	{regexp.MustCompile(`(?i)\bflac\b`), "FLAC"},
+	{regexp.MustCompile(`(?i)\bopus\b`), "Opus"},
+	{regexp.MustCompile(`(?i)\bmp3\b`), "MP3"},
+	{regexp.MustCompile(`(?i)\bpcm|lpcm\b`), "PCM"},
+}
+
+var reAtmos = regexp.MustCompile(`(?i)\batmos\b`)
+
+var reChannels = regexp.MustCompile(`(?i)(?:\b|[a-z+])([1-9])[\s.]([01])(?:\b|ch)`)
+
+// Audio returns the audio codec of a release with its channels and Atmos when named:
+// "DD+ 5.1 Atmos", "DTS-HD MA 7.1", "AAC 2.0". Atmos alone counts as DD+ (streaming
+// releases). "" if nothing is said.
+func Audio(t string) string {
+	a := ""
+	for _, w := range audioWords {
+		if w.re.MatchString(t) {
+			a = w.audio
+			break
+		}
+	}
+	atmos := reAtmos.MatchString(t)
+	if a == "" && atmos {
+		a = "DD+"
+	}
+	if a == "" {
+		return ""
+	}
+	if m := reChannels.FindStringSubmatch(t); m != nil {
+		a += " " + m[1] + "." + m[2]
+	}
+	if atmos && (strings.HasPrefix(a, "DD+") || strings.HasPrefix(a, "TrueHD")) {
+		a += " Atmos"
+	}
+	return a
+}
+
+var subWords = []struct {
+	re   *regexp.Regexp
+	subs string
+}{
+	{regexp.MustCompile(`(?i)\b(?:multi[\s.-]?subs?|msubs?|multisub)\b`), "multi"},
+	{regexp.MustCompile(`(?i)\b(?:vose|v\.o\.s\.e|subs?[\s.-]?(?:esp|spa|es|español|espanol|castellano|spanish)|subtitulad[oa]s?|subt[ií]tulos?[\s.-]?(?:en[\s.-])?(?:español|espanol|castellano)?)\b`), "es"},
+	{regexp.MustCompile(`(?i)\b(?:vostfr|subfrench|stfr)\b`), "fr"},
+	{regexp.MustCompile(`(?i)\b(?:esubs?|subs?[\s.-]?(?:eng|en|english))\b`), "en"},
+	{regexp.MustCompile(`(?i)\b(?:subs?|subbed|hardsubs?|softsubs?|subtitles?|vostf?)\b`), "yes"},
+}
+
+// Subtitles returns the language of the subtitles a release announces ("multi", a code,
+// "yes" when the language is not said, "" when none are named).
+func Subtitles(t string) string {
+	for _, w := range subWords {
+		if w.re.MatchString(t) {
+			return w.subs
+		}
+	}
+	return ""
+}
+
+// withoutSubs blanks the subtitle words of a title.
+func withoutSubs(t string) string {
+	for _, w := range subWords {
+		t = w.re.ReplaceAllString(t, " ")
+	}
+	return t
+}
+
 // Group returns the release group after the last dash ("" if none).
 func Group(raw string) string {
 	t := strings.TrimSpace(reExt.ReplaceAllString(raw, ""))
@@ -174,7 +253,7 @@ func Group(raw string) string {
 		return ""
 	}
 	g := strings.Trim(m[1], ".")
-	if Resolution(g) > 0 || strings.ContainsAny(g, " ") || len(g) > 20 {
+	if _, err := strconv.Atoi(g); err == nil || Resolution(g) > 0 || strings.ContainsAny(g, " ") || len(g) > 20 {
 		return ""
 	}
 	return g
@@ -187,7 +266,10 @@ func Proper(t string) bool { return reProper.MatchString(t) }
 func Common(raw string, p *core.Parsed) {
 	c := Clean(raw)
 	p.Codec = Codec(c)
-	p.Lang = Language(c)
+	p.Audio = Audio(c)
+	p.Subs = Subtitles(c)
+	p.Lang = Language(withoutSubs(c)) // "Sub Esp" names the subtitles, not the audio
+
 	p.Group = Group(raw)
 	p.Proper = Proper(c)
 }

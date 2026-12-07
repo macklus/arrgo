@@ -72,6 +72,18 @@ func TestAddSeriesFromTheWeb(t *testing.T) {
 	if wanted, _ = a.Repo.Jobs(ctx, 0, core.StateWanted); len(wanted) != 3 {
 		t.Fatalf("after monitoring season 2: %d jobs", len(wanted))
 	}
+	// Available shows the episode, with its title, instead of the series name.
+	a.Index.UpsertParsed(ctx, []core.Item{{SourceID: 1, GUID: "d102", Title: "Dark.S01E02.1080p.WEB-DL.x264-GRP", Ref: "magnet:?d",
+		Parsed: core.Parsed{Kind: core.KindTV, Title: "Dark", Season: 1, Episode: 2, Episodes: []int{2}}}}, 1)
+	if resp, err := w.c.Get(srv.URL + "/available"); err != nil {
+		t.Fatal(err)
+	} else {
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if !strings.Contains(string(b), "S01E02 · Lies") {
+			t.Fatalf("available episode: %s", b)
+		}
+	}
 	resp, err := w.c.Get(srv.URL + loc)
 	if err != nil {
 		t.Fatal(err)

@@ -63,7 +63,9 @@ type Parsed struct {
 	Author     string // books
 	Quality    string
 	Codec      string
+	Audio      string // audio codec and channels: "DTS-HD MA 5.1", "AAC 2.0"
 	Lang       string
+	Subs       string // subtitles: a language code, "multi", or "yes" when the language is unknown
 	Group      string
 	Proper     bool
 }

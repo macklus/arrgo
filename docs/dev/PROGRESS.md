@@ -408,6 +408,20 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 2. Click a source pill, then **Movies**: both filters apply (see the address); type a title and **Filter**.
 3. With more than 100 items, **Older** / **Newer** page through.
 
+## After iteration 11 — Load all, Available filters, audio and subtitles
+
+- [x] **Load all** next to Poll now for Telegram and Torznab/Newznab sources: paged backfill with confirmation, FloodWait/Retry-After waits, progress saved across restarts (`TestLoadAllPagesThroughTheBacklog`, `TestLoadAllResumesAfterRestart`, `TestPrivateTelegramChannel`)
+- [x] Available: column headers are the filters (title, type, quality, video, audio, language, subtitles, source); episodes show `SxxEyy · title` from the library (`TestAddSeriesFromTheWeb`)
+- [x] Parser: audio and subtitles (index columns `audio`, `subs`, parser version 5), rules `telegram-handle`, `nxnn-leading`, `title-number`, numeric groups rejected (`TestAudioSubtitlesAndLanguage`, `TestTVNames`)
+
+### How to test (Load all and Available)
+
+1. **Settings → Sources**: a Telegram channel shows **Load all** next to **Poll now**; press it and accept the warning. The Items cell shows "loading all… N read" and grows every 5 s; it ends by itself.
+2. Restart arrgo (`make restart`) in the middle of a Load all: it continues from where it was (log `load all started`).
+3. **Available**: pick a value in the Quality, Audio, Subtitles... headers: the list filters at once and the address keeps the filters. **Clear filters** resets them.
+4. Add a series to the library and have an episode release of it indexed: its row reads `S01E02 · <episode title>`.
+5. Names like `Bola de Dan - 01`, `34x12 Los Simpson @La_Comunidad` and `Magi Sinbad no Bouken 12` show as episodes (check in **Settings → Parsing → Test a name**).
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

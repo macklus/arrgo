@@ -302,6 +302,34 @@ func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, 
 	return out, strconv.FormatInt(newest, 10), nil
 }
 
+// backfillPage is the page size of Backfill.
+const backfillPage = 100
+
+// Backfill pages through everything the indexer returns for an empty search, newest
+// first; the token is the offset. Indexers that ignore offsets repeat the first page:
+// the indexer manager stops when a page brings nothing new.
+func (s *Source) Backfill(ctx context.Context, token string) ([]core.Item, string, error) {
+	off, _ := strconv.Atoi(token)
+	v := url.Values{"t": {"search"}, "extended": {"1"}, "limit": {strconv.Itoa(backfillPage)}, "offset": {strconv.Itoa(off)}}
+	if c := s.cats(); c != "" {
+		v.Set("cat", c)
+	}
+	body, err := s.get(ctx, v)
+	if err != nil {
+		return nil, token, err
+	}
+	items, err := ParseRSS(body, s.ID, s.Usenet)
+	if err != nil {
+		return nil, token, err
+	}
+	if len(items) == 0 {
+		return nil, "", nil
+	}
+	return items, strconv.Itoa(off + len(items)), nil
+}
+
+var _ core.Backfiller = (*Source)(nil)
+
 func has(params []string, p string) bool {
 	for _, v := range params {
 		if strings.TrimSpace(v) == p {

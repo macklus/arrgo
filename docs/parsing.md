@@ -12,12 +12,18 @@ Both use the same rules: regular expressions stored in the database (`parse_rule
 
 1. The extension is dropped (`.mkv`, `.mp4`, `.avi`, ...).
 2. **clean** rules remove noise: site tags (`[ www.site.com ] - `), tracker tags (`[eztv]`),
-   edition words (`Director's Cut`, `Extended`, `Remastered`...).
+   edition words (`Director's Cut`, `Extended`, `Remastered`...), Telegram handles (`@La_Comunidad`).
 3. Dots and underscores become spaces: `Show.Name.S01E02` → `Show Name S01E02`.
 4. **tv** rules are tried in priority order (lowest first); the first that gives a valid
    episode, season, air date or absolute number wins. For movies, **movie** rules are tried the
    same way, with brackets opened (`Dune (2021) [1080p]` → `Dune 2021 1080p`).
-5. Quality, codec, language, group and PROPER/REPACK are read from the whole name.
+5. Quality, video codec, audio, language, subtitles, group and PROPER/REPACK are read from the
+   whole name:
+   - audio: `TrueHD`, `DTS-HD MA`, `DTS:X`, `DTS`, `DD+` (DDP, E-AC3), `AC3` (DD), `AAC`, `FLAC`,
+     `Opus`, `MP3`, `PCM`, with channels (`5.1`, `7.1`) and Atmos: `DD+ 5.1 Atmos`;
+   - subtitles: `multi` (MultiSub, MSubs), `es` (VOSE, Sub Esp, Subtitulado), `fr` (VOSTFR), `en`
+     (ESub, Subs Eng), `yes` when the language is not said (Subs, Subbed, Hardsub);
+   - the language ignores subtitle words: `VOSE` or `Sub Esp` do not make the audio Spanish.
 
 The title is the text before the match unless the rule captures a `title` group. A year
 next to a series title (`Show (2019) S01E01`) is kept apart from the title.
@@ -38,13 +44,14 @@ lacks the season or the title, the nearest folders (up to three) supply them.
 
 | Name | Kind | Reads |
 | --- | --- | --- |
-| site-prefix, site-anywhere, torrent-site-tag, edition | clean | removed before parsing |
+| site-prefix, site-anywhere, torrent-site-tag, telegram-handle, edition | clean | removed before parsing |
 | anime-season | tv | `[SubsPlease] Oshi no Ko S2 - 05 (1080p)` |
 | anime-absolute | tv | `[SubsPlease] One Piece - 1093 (1080p)` |
 | sxxeyy | tv | `S01E02`, `s1e2`, `S01.E02`, `S01E01E02`, `S01E01-E03` |
 | sxx-episode-word | tv | `S01 Ep 02` |
 | season-episode-words | tv | `Season 1 Episode 2`, `Temporada 1 Capitulo 3`, `T02E05`, `Staffel 3 Folge 4`, `Saison 1 Episode 7`, `Capitulos 1 al 3` |
 | nxnn | tv | `1x02`, `1x02-1x03`, `1x02x03` |
+| nxnn-leading | tv | `34x12 Los Simpson` (the episode code first, the title after it) |
 | cap-code | tv | Spanish trackers: `[Cap.101]` (S01E01), `[Cap.1012]` (S10E12), `[Cap.101_103]` |
 | daily-ymd, daily-dmy | tv | `2024.01.15`, `15-01-2024` |
 | part-of | tv | `2of11`, `Part 3 of 6` (season 1) |
@@ -52,7 +59,8 @@ lacks the season or the title, the nearest folders (up to three) supply them.
 | season-words | tv | `Season 2`, `Temporada 3 Completa` (pack) |
 | season-pack | tv | `S02` (pack) |
 | episode-word | tv | `Episode 5`, `Ep 12`, `Capitulo 3` (season 1 or the folder's) |
-| anime-bare | tv | `Show Name - 05 (1080p)` |
+| anime-bare | tv | `Show Name - 05 (1080p)`, `Bola de Dan - 01` |
+| title-number | tv | `Magi Sinbad no Bouken 12`, `Show 05 [1080p]` (a title without digits and a 2–3 digit episode at the end, as absolute number) |
 | code-before-tags | tv | `Show.Name.102.HDTV` (S01E02, only before a quality tag) |
 | file-number | tv | `01 - Pilot.mkv` (only as a file inside a folder) |
 | title-year | movie | `Dune.Part.Two.2024.1080p...`, `2001 A Space Odyssey 1968` (the last year wins) |

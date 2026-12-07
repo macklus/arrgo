@@ -34,6 +34,11 @@ func TestTVNames(t *testing.T) {
 		air      string
 		rule     string
 	}{
+		// Telegram uploads
+		{in: "Bola de Dan - 01", title: "Bola de Dan", absolute: 1, rule: "anime-bare"},
+		{in: "34x12 Los Simpson @La_Comunidad", title: "Los Simpson", season: 34, episodes: []int{12}, rule: "nxnn-leading"},
+		{in: "Magi Sinbad no Bouken 12", title: "Magi Sinbad no Bouken", absolute: 12, rule: "title-number"},
+		{in: "Magi Sinbad no Bouken 12 [1080p].mkv", title: "Magi Sinbad no Bouken", absolute: 12, rule: "title-number"},
 		// Scene / P2P
 		{in: "Show.Name.S01E02.1080p.WEB-DL.x264-GRP.mkv", title: "Show Name", season: 1, episodes: []int{2}, rule: "sxxeyy"},
 		{in: "Show Name - S01E02 - Episode Title [WEBDL-1080p].mkv", title: "Show Name", season: 1, episodes: []int{2}, rule: "sxxeyy"},

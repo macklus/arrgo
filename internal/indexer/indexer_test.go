@@ -3,9 +3,12 @@ package indexer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -150,5 +153,93 @@ func TestBacklogPollsAgainSoonAndShowsPolling(t *testing.T) {
 	m.PollNow(0)
 	if st := m.Statuses(); !st[0].Polling {
 		t.Fatal("PollNow does not show the source as polling")
+	}
+}
+
+// pagedSource has 250 old items, served 100 per Backfill page, and a rate limit on the
+// second page.
+type pagedSource struct {
+	fakeSource
+	limited bool
+	tokens  []string
+}
+
+func (s *pagedSource) Backfill(ctx context.Context, token string) ([]core.Item, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokens = append(s.tokens, token)
+	off, _ := strconv.Atoi(token)
+	if off == 100 && !s.limited {
+		s.limited = true
+		return nil, token, &core.RetryAfterError{After: 10 * time.Millisecond, Err: errors.New("429")}
+	}
+	var out []core.Item
+	for i := off; i < min(off+100, 250); i++ {
+		out = append(out, core.Item{GUID: fmt.Sprintf("old-%d", i), Title: fmt.Sprintf("Old.Movie.%d.2001.1080p.WEB-DL-GRP", i), Ref: "magnet:?x"})
+	}
+	if off+100 >= 250 {
+		return out, "", nil
+	}
+	return out, strconv.Itoa(off + 100), nil
+}
+
+func TestLoadAllPagesThroughTheBacklog(t *testing.T) {
+	old := BacklogPause
+	BacklogPause = time.Millisecond
+	defer func() { BacklogPause = old }()
+	src := &pagedSource{}
+	m, _ := setup(t, &src.fakeSource)
+	m.OnNew = nil
+	m.Factories["fake"] = func(store.Component) (core.Source, error) { return src, nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	if st := m.Statuses(); !st[0].CanLoad {
+		t.Fatal("a Backfiller can load all")
+	}
+	if err := m.LoadAll(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && m.Statuses()[0].Loading {
+		time.Sleep(5 * time.Millisecond)
+	}
+	st := m.Statuses()[0]
+	if st.Loading || st.Loaded != 250 || st.LastError != "" {
+		t.Fatalf("status %+v", st)
+	}
+	if n := m.Index.CountBySource(ctx)[1]; n != 250 {
+		t.Fatalf("stored %d", n)
+	}
+	if v := m.App.Setting(ctx, backfillKey(1), ""); v != "" {
+		t.Fatalf("progress left behind: %q", v)
+	}
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	if strings.Join(src.tokens, ",") != ",100,100,200" {
+		t.Fatalf("tokens %v", src.tokens)
+	}
+}
+
+func TestLoadAllResumesAfterRestart(t *testing.T) {
+	old := BacklogPause
+	BacklogPause = time.Millisecond
+	defer func() { BacklogPause = old }()
+	src := &pagedSource{limited: true}
+	m, _ := setup(t, &src.fakeSource)
+	m.OnNew = nil
+	m.Factories["fake"] = func(store.Component) (core.Source, error) { return src, nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.App.SetSetting(ctx, backfillKey(1), "t:200")
+	m.Start(ctx)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && m.Index.CountBySource(ctx)[1] < 50 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	if len(src.tokens) == 0 || src.tokens[0] != "200" {
+		t.Fatalf("did not resume: %v", src.tokens)
 	}
 }

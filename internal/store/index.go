@@ -38,13 +38,14 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 		end := min(start+batchSize, len(items))
 		err := x.Tx(ctx, func(tx *sql.Tx) error {
 			stmt, err := tx.PrepareContext(ctx, `INSERT INTO items(source_id, guid, title, title_norm, size, published_at, source_ref,
-				kind, year, season, episode, quality, codec, lang, grp, parsed_ver, seeders, info_url, proper, extra_json, seen_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+				kind, year, season, episode, quality, codec, lang, grp, parsed_ver, seeders, info_url, proper, extra_json, audio, subs, seen_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
 				ON CONFLICT(source_id, guid) DO UPDATE SET title = excluded.title, title_norm = excluded.title_norm,
 					size = excluded.size, source_ref = excluded.source_ref, kind = excluded.kind, year = excluded.year,
 					season = excluded.season, episode = excluded.episode, quality = excluded.quality, codec = excluded.codec,
 					lang = excluded.lang, grp = excluded.grp, parsed_ver = excluded.parsed_ver, seeders = excluded.seeders,
-					info_url = excluded.info_url, proper = excluded.proper, extra_json = excluded.extra_json`)
+					info_url = excluded.info_url, proper = excluded.proper, extra_json = excluded.extra_json,
+					audio = excluded.audio, subs = excluded.subs`)
 			if err != nil {
 				return err
 			}
@@ -59,7 +60,7 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 				}
 				if _, err := stmt.ExecContext(ctx, it.SourceID, it.GUID, it.Title, textnorm.Title(p.Title), it.Size, pub, string(it.Ref),
 					string(p.Kind), p.Year, p.Season, p.Episode, p.Quality, p.Codec, p.Lang, p.Group, parsedVer,
-					it.Seeders, it.InfoURL, p.Proper, string(ex)); err != nil {
+					it.Seeders, it.InfoURL, p.Proper, string(ex), p.Audio, p.Subs); err != nil {
 					return fmt.Errorf("upsert item %s: %w", it.GUID, err)
 				}
 			}
@@ -79,7 +80,7 @@ func (x Index) Upsert(ctx context.Context, items []core.Item) error {
 
 const itemCols = `id, source_id, guid, title, coalesce(size, 0), coalesce(published_at, 0), source_ref, coalesce(kind, ''),
 	coalesce(year, 0), coalesce(season, 0), coalesce(episode, 0), coalesce(quality, ''), coalesce(codec, ''), coalesce(lang, ''),
-	coalesce(grp, ''), seeders, info_url, proper, extra_json, seen_at`
+	coalesce(grp, ''), seeders, info_url, proper, extra_json, seen_at, audio, subs`
 
 // IndexedItem is an item plus the time arrgo first saw it.
 type IndexedItem struct {
@@ -93,7 +94,7 @@ func scanItem(sc interface{ Scan(...any) error }) (IndexedItem, error) {
 	var ex string
 	p := &it.Parsed
 	err := sc.Scan(&it.ID, &it.SourceID, &it.GUID, &it.Title, &it.Size, &pub, &it.Ref, &p.Kind, &p.Year, &p.Season, &p.Episode,
-		&p.Quality, &p.Codec, &p.Lang, &p.Group, &it.Seeders, &it.InfoURL, &p.Proper, &ex, &seen)
+		&p.Quality, &p.Codec, &p.Lang, &p.Group, &it.Seeders, &it.InfoURL, &p.Proper, &ex, &seen, &p.Audio, &p.Subs)
 	if err != nil {
 		return it, err
 	}
@@ -258,8 +259,39 @@ type ItemFilter struct {
 	SourceID int64
 	Kind     core.MediaKind
 	Text     string // full-text over titles
-	Limit    int
-	Offset   int
+	// Exact values of the parsed columns (as Facets returns them).
+	Quality, Codec, Audio, Lang, Subs string
+	Limit                             int
+	Offset                            int
+}
+
+// facetCols are the item columns the Available page filters on.
+var facetCols = []string{"quality", "codec", "audio", "lang", "subs"}
+
+// Facets returns the distinct values of the filterable columns, most common first.
+func (x Index) Facets(ctx context.Context) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, col := range facetCols {
+		rows, err := x.R.QueryContext(ctx, `SELECT coalesce(`+col+`, '') AS v FROM items GROUP BY v ORDER BY count(*) DESC LIMIT 60`)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if v != "" {
+				out[col] = append(out[col], v)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // Browse lists items, newest first (by arrival), for the Available page.
@@ -273,6 +305,16 @@ func (x Index) Browse(ctx context.Context, f ItemFilter) ([]IndexedItem, error) 
 	if f.Kind != "" {
 		q += ` AND kind = ?`
 		args = append(args, f.Kind)
+	}
+	for col, v := range map[string]string{"quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs} {
+		switch v {
+		case "":
+		case "-": // "none": the column is empty
+			q += ` AND coalesce(` + col + `, '') = ''`
+		default:
+			q += ` AND ` + col + ` = ?`
+			args = append(args, v)
+		}
 	}
 	if f.Text != "" {
 		fts := textnorm.FTSQuery(textnorm.Title(f.Text))
