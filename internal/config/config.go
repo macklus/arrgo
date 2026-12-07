@@ -148,6 +148,12 @@ type Config struct {
 	Metadata struct {
 		FeedSyncMin int `yaml:"feed_sync_minutes"` // how often metadata pack feeds are checked
 	} `yaml:"metadata"`
+
+	// Catalog holds the defaults of the local catalogs (Settings → Connectors → Media
+	// providers); the dump URLs are the metanode ones.
+	Catalog struct {
+		IMDbMinVotes int `yaml:"imdb_min_votes"` // titles with fewer IMDb votes are left out
+	} `yaml:"catalog"`
 }
 
 // Defaults returns the configuration used when a key is missing.
@@ -178,6 +184,7 @@ func Defaults() Config {
 	c.Metanode.OpenLibrary.MaxChanges = 2000
 	c.Metanode.IMDb.MinVotes = 1000
 	c.Metadata.FeedSyncMin = 360
+	c.Catalog.IMDbMinVotes = 1
 	return c
 }
 

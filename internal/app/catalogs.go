@@ -1,0 +1,240 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/metanode"
+	"github.com/macklus/arrgo/internal/web/views"
+)
+
+// Local catalogs: a normal instance can download a provider's complete catalog into its
+// meta-<provider>.db (the same sources a metanode runs, without publishing packs), so
+// titles resolve locally. The first indexing is started by hand; after that the catalog
+// is kept current on the provider's schedule.
+
+// catalogDef describes a provider of the Media providers tab.
+type catalogDef struct {
+	Provider string
+	Label    string
+	Kinds    []core.MediaKind
+	About    string
+	Download string        // what the first indexing downloads
+	Disk     string        // estimated database size
+	Every    time.Duration // how often an enabled catalog is updated
+	NeedsKey bool          // the download needs the provider's API key
+}
+
+var catalogDefs = []catalogDef{
+	{Provider: "imdb", Label: "IMDb", Kinds: []core.MediaKind{core.KindMovie, core.KindTV},
+		About:    "Every movie and series with their episodes and votes, from IMDb's public datasets, with TMDB ids from Wikidata. No key needed.",
+		Download: "about 800 MB, read as it downloads (nothing is kept)", Disk: "1 to 2 GB (fewer with a higher minimum of votes)",
+		Every: 24 * time.Hour},
+	{Provider: "tmdb", Label: "TMDB", Kinds: []core.MediaKind{core.KindMovie, core.KindTV},
+		About:    "Movies and series above a popularity threshold, with their full TMDB details (one API call per title: hours for the first indexing). Needs your own TMDB key.",
+		Download: "the daily ID lists (30 MB) and one API call per title", Disk: "0.5 to 1 GB",
+		Every: 24 * time.Hour, NeedsKey: true},
+	{Provider: "musicbrainz", Label: "MusicBrainz", Kinds: []core.MediaKind{core.KindMusic},
+		About:    "Albums and EPs (release groups) with their artists, from MusicBrainz' JSON dumps, published twice a week. No key needed.",
+		Download: "about 1.2 GB, read as it downloads", Disk: "about 1 GB",
+		Every: 72 * time.Hour},
+	{Provider: "openlibrary", Label: "Open Library", Kinds: []core.MediaKind{core.KindBook},
+		About:    "Books (works) and authors from Open Library's monthly dumps, then its daily changes. No key needed.",
+		Download: "about 4.7 GB, read as it downloads", Disk: "1 to 3 GB (more without the cover filter)",
+		Every: 24 * time.Hour},
+}
+
+// Settings of the catalogs.
+const (
+	settingCatalogPrefix = "catalog."
+)
+
+func catalogKey(prov, name string) string { return settingCatalogPrefix + prov + "." + name }
+
+// catalogRunner tracks the catalog syncs in progress.
+type catalogRunner struct {
+	mu      sync.Mutex
+	running map[string]time.Time
+}
+
+// CatalogEnabled reports whether the local catalog of a provider is enabled.
+func (a *App) CatalogEnabled(prov string) bool {
+	return a.Repo.Setting(context.Background(), catalogKey(prov, "enabled"), "") == "true"
+}
+
+// catalogSource builds the source of a provider with the catalog options set in the web
+// (defaults from config.yaml).
+func (a *App) catalogSource(prov string) metanode.Source {
+	ctx := context.Background()
+	src := a.metaSource(prov, a.OpenLibrary)
+	num := func(name string, def int) int {
+		if n, err := strconv.Atoi(a.Repo.Setting(ctx, catalogKey(prov, name), "")); err == nil && n >= 0 {
+			return n
+		}
+		return def
+	}
+	switch s := src.(type) {
+	case *metanode.IMDbSource:
+		s.MinVotes = num("min_votes", a.Cfg.Catalog.IMDbMinVotes)
+	case *metanode.TMDBSource:
+		if v, err := strconv.ParseFloat(a.Repo.Setting(ctx, catalogKey(prov, "min_popularity"), ""), 64); err == nil && v >= 0 {
+			s.MinPopularity = v
+		}
+	case *metanode.OpenLibrarySource:
+		if v := a.Repo.Setting(ctx, catalogKey(prov, "require_cover"), ""); v != "" {
+			s.RequireCover = v == "true"
+		}
+	}
+	return src
+}
+
+// StartCatalog runs a sync of a provider's catalog in the background: the first full
+// indexing, or an update. It fails when one is already running or the catalog is off.
+func (a *App) StartCatalog(prov string) error {
+	def, ok := catalogDef{}, false
+	for _, d := range catalogDefs {
+		if d.Provider == prov {
+			def, ok = d, true
+		}
+	}
+	if !ok || a.MetaDBs[prov] == nil {
+		return fmt.Errorf("unknown provider %q", prov)
+	}
+	if !a.CatalogEnabled(prov) {
+		return errors.New("enable the catalog first")
+	}
+	if def.NeedsKey {
+		if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
+			return errors.New("the TMDB catalog needs your own TMDB key (the shared key is not for bulk downloads)")
+		}
+	}
+	a.catalogs.mu.Lock()
+	if a.catalogs.running == nil {
+		a.catalogs.running = map[string]time.Time{}
+	}
+	if _, busy := a.catalogs.running[prov]; busy {
+		a.catalogs.mu.Unlock()
+		return errors.New("it is already running")
+	}
+	a.catalogs.running[prov] = time.Now()
+	a.catalogs.mu.Unlock()
+	go func() {
+		defer func() {
+			a.catalogs.mu.Lock()
+			delete(a.catalogs.running, prov)
+			a.catalogs.mu.Unlock()
+		}()
+		ctx := a.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		a.Log.Info("catalog sync started", "provider", prov)
+		n := &metanode.Node{Source: a.catalogSource(prov), DB: a.MetaDBs[prov], Log: a.Log}
+		err := n.Sync(ctx)
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+			a.Log.Warn("catalog sync failed", "provider", prov, "err", err)
+		}
+		_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), msg)
+	}()
+	return nil
+}
+
+// catalogLoop keeps the enabled catalogs that finished their first indexing up to date.
+func (a *App) catalogLoop(ctx context.Context) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		for _, d := range catalogDefs {
+			db := a.MetaDBs[d.Provider]
+			if db == nil || !a.CatalogEnabled(d.Provider) {
+				continue
+			}
+			last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
+			if last > 0 && time.Since(time.Unix(last, 0)) >= d.Every && a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") == "" {
+				_ = a.StartCatalog(d.Provider)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// CatalogInfo is the Media providers tab.
+func (a *App) CatalogInfo(ctx context.Context) views.Providers {
+	out := views.Providers{FreeBytes: freeBytes(a.Cfg.ConfigDir), TMDBKeySource: func() string { _, s := a.tmdbKey(); return s }(),
+		TMDBKeySet: a.Repo.Setting(ctx, SettingTMDBKey, "") != ""}
+	a.catalogs.mu.Lock()
+	running := map[string]time.Time{}
+	for k, v := range a.catalogs.running {
+		running[k] = v
+	}
+	a.catalogs.mu.Unlock()
+	for _, d := range catalogDefs {
+		c := views.Catalog{Provider: d.Provider, Label: d.Label, About: d.About, Download: d.Download, Disk: d.Disk,
+			NeedsKey: d.NeedsKey, Enabled: a.CatalogEnabled(d.Provider), Error: a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "")}
+		var kinds []string
+		for _, k := range d.Kinds {
+			kinds = append(kinds, string(k))
+		}
+		c.Kinds = strings.Join(kinds, ", ")
+		if since, ok := running[d.Provider]; ok {
+			c.Running, c.Since = true, since
+		}
+		if db := a.MetaDBs[d.Provider]; db != nil {
+			if last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64); last > 0 {
+				c.LastSync = time.Unix(last, 0)
+			}
+			for _, n := range db.Count(ctx) {
+				c.Items += n
+			}
+		}
+		if st, err := os.Stat(a.Cfg.MetaPath(d.Provider)); err == nil {
+			c.SizeBytes = st.Size()
+		}
+		switch d.Provider {
+		case "imdb":
+			c.Options = []views.CatalogOption{{Name: "min_votes", Label: "Minimum IMDb votes", Type: "number",
+				Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_votes"), strconv.Itoa(a.Cfg.Catalog.IMDbMinVotes)),
+				Help:  "Titles with fewer votes are left out. 1 keeps almost everything; 1000 only well-known titles."}}
+		case "tmdb":
+			c.Options = []views.CatalogOption{{Name: "min_popularity", Label: "Minimum TMDB popularity", Type: "number",
+				Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_popularity"), fmt.Sprint(a.Cfg.Metanode.TMDB.MinPopularity)),
+				Help:  "Each title costs one API call: a lower value downloads many more titles."}}
+		case "openlibrary":
+			c.Options = []views.CatalogOption{{Name: "require_cover", Label: "Only books with a cover", Type: "checkbox",
+				Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "require_cover"), strconv.FormatBool(a.Cfg.Metanode.OpenLibrary.RequireCover)),
+				Help:  "Open Library has about 40 million works; most without a cover are stubs. Off: much bigger database."}}
+		}
+		out.Catalogs = append(out.Catalogs, c)
+	}
+	return out
+}
+
+// SaveCatalog stores the options of a provider's catalog and whether it is enabled.
+func (a *App) SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error {
+	for _, d := range catalogDefs {
+		if d.Provider != prov {
+			continue
+		}
+		for k, v := range opts {
+			if err := a.Repo.SetSetting(ctx, catalogKey(prov, k), strings.TrimSpace(v)); err != nil {
+				return err
+			}
+		}
+		_ = a.Repo.SetSetting(ctx, catalogKey(prov, "error"), "")
+		return a.Repo.SetSetting(ctx, catalogKey(prov, "enabled"), strconv.FormatBool(enabled))
+	}
+	return fmt.Errorf("unknown provider %q", prov)
+}

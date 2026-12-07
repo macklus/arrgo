@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// The user's own key wins over config.yaml, which wins over the key built into the release.
+// The user's own key wins over config.yaml, which wins over the key built into the release;
+// the shared key needs a local movies/TV catalog.
 func TestTMDBKeyPrecedence(t *testing.T) {
 	old := DefaultTMDBKey
 	DefaultTMDBKey = "builtin-key"
@@ -26,6 +27,10 @@ func TestTMDBKeyPrecedence(t *testing.T) {
 		if k, src := a.tmdbKey(); k != wantKey || src != wantSrc {
 			t.Fatalf("key %q from %q, want %q from %q", k, src, wantKey, wantSrc)
 		}
+	}
+	check("", "") // no local catalog: the shared key is not used
+	if err := a.SaveCatalog(ctx, "imdb", true, nil); err != nil {
+		t.Fatal(err)
 	}
 	check("builtin-key", TMDBKeyBuiltin)
 	if !a.TMDB.Configured() {

@@ -445,6 +445,19 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 2. A movie such as `Movie.Title.2010.EXTENDED.1080p.BluRay.x264-GRP`: Rule `radarr …`, group GRP, quality Bluray-1080p.
 3. Open *Sonarr and Radarr rules*, disable one: the index is parsed again (log `parse rules`).
 
+## After iteration 11 — Connectors: media providers and local catalogs
+
+- [x] Settings → Connectors with tabs Sources and Media providers
+- [x] Local catalogs per provider (IMDb, TMDB, MusicBrainz, Open Library) on normal instances: enable, filters, disk estimates and free space, **Start first indexing** in the background, status refreshed every 5 s, automatic updates afterwards (`TestLocalCatalogFirstIndexing`)
+- [x] TMDB key moved to Media providers; the shared key needs a local movies/TV catalog; the TMDB catalog needs the user's own key (`TestTMDBKeyPrecedence`)
+
+### How to test (media providers)
+
+1. **Settings → Connectors → Media providers**: free space shown; with no key, "No TMDB key in use".
+2. Enable **IMDb** (minimum votes 1000 for a quick test), **Save**, **Start first indexing**: "Indexing since…", the number of titles grows; at the end "Indexed" and **Update now**. The TMDB box now says it uses the shared key (release builds).
+3. **Movies → Add**: titles are found without a TMDB key of your own.
+4. Enable **TMDB** without your own key and start it: refused, it asks for your own key.
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

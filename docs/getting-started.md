@@ -68,22 +68,22 @@ Your own key avoids depending on the shared one (which TMDB could rate-limit or 
 3. The form asks for an application: **Type of use** "Personal", **Application name** "arrgo",
    **Application URL** `http://localhost:7878` (or the address of your arrgo), **Application summary**
    "Personal media library manager", and your contact details. Personal keys are approved at once.
-4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → General → TMDB**
-   (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`). To go back to the shared key, tick **Remove the stored
-   key**.
+4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → Connectors → Media
+   providers → TMDB key** (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`). To go back to the shared key, tick
+   **Remove my key**.
 
-Order of precedence: the key in **Settings → General**, then `tmdb.api_key` in config.yaml or
+Order of precedence: the key in **Settings → Connectors → Media providers**, then `tmdb.api_key` in config.yaml or
 `ARRGO_TMDB_API_KEY`, then the key built into the release.
 
 ## First movie end to end
 
 You need three things configured once (all in **Settings**, admin only):
 
-1. **General → TMDB key.** The published images include arrgo's own TMDB key, so movies and TV work
-   without setting anything (**Settings → General** says "Using arrgo's shared TMDB key"). You can
-   use your own key instead: it always takes precedence over the shared one (see below). Builds from
-   source have no shared key: without any key you can still add movies by hand (title + year), but
-   you get no posters, alternative titles or runtimes.
+1. **Connectors → Media providers.** Either enable the **IMDb** catalog and start its first indexing
+   (no key needed; the published images then use arrgo's shared TMDB key for details), or enter your own
+   TMDB key there (see below), which always takes precedence. Without a local catalog the shared key is
+   not used. Without any key you can still add movies by hand (title + year), but you get no posters,
+   alternative titles or runtimes. See [media providers](catalogs.md).
 2. **Sources → Torznab.** Point arrgo at your indexers, e.g. Jackett's aggregate feed
    `http://jackett:9117/api/v2.0/indexers/all/results/torznab/` with Jackett's API key. Use **Test**
    before saving. See [sources](sources.md).

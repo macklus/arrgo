@@ -1,0 +1,151 @@
+package views
+
+import (
+	"fmt"
+	"time"
+)
+
+// Providers is the Media providers tab of Settings → Connectors.
+type Providers struct {
+	Catalogs      []Catalog
+	FreeBytes     int64  // free space where /config lives (0 = unknown)
+	TMDBKeySource string // settings | config | builtin | ""
+	TMDBKeySet    bool   // a key is stored in the settings
+}
+
+// Catalog is one provider's local catalog.
+type Catalog struct {
+	Provider, Label, Kinds, About string
+	Download, Disk                string // estimates shown before the first indexing
+	NeedsKey                      bool
+	Enabled, Running              bool
+	Since, LastSync               time.Time
+	Items                         int
+	SizeBytes                     int64
+	Error                         string
+	Options                       []CatalogOption
+}
+
+// CatalogOption is a setting of a catalog (filters of the first indexing).
+type CatalogOption struct {
+	Name, Label, Type, Value, Help string
+}
+
+// Indexed reports a catalog that finished its first indexing.
+func (c Catalog) Indexed() bool { return !c.LastSync.IsZero() }
+
+templ ProvidersPage(p Page, d Providers) {
+	@layout(p) {
+		<p>
+			Metadata providers know every movie, series, album and book. arrgo can download a provider's whole
+			catalog to this server, so the titles found in your sources are recognised locally, without asking
+			the provider each time. Turn on the catalogs you want, then start their first indexing: it runs in
+			the background and the catalog is kept up to date by itself afterwards.
+		</p>
+		<p role="note">
+			<strong>Disk space.</strong> The catalogs are stored in <code>/config/meta-*.db</code>. With all of
+			them enabled, plan for roughly 4 to 6 GB; the downloads are read as they arrive and are not kept.
+			if d.FreeBytes > 0 {
+				Free space there now: <strong>{ humanSize(d.FreeBytes) }</strong>.
+			}
+		</p>
+		@tmdbKeyBox(p, d)
+		for _, c := range d.Catalogs {
+			@catalogCard(p, c)
+		}
+	}
+}
+
+templ tmdbKeyBox(p Page, d Providers) {
+	<section class="box" style="padding: 16px" id="tmdb-key">
+		<h2>TMDB key</h2>
+		<p>
+			switch d.TMDBKeySource {
+				case "settings":
+					Using your own TMDB key.
+				case "config":
+					Using your own TMDB key from config.yaml or ARRGO_TMDB_API_KEY.
+				case "builtin":
+					Using arrgo's shared TMDB key, because a local movies and TV catalog is enabled: titles are
+					found locally and TMDB is only asked for the details of what you add or open.
+				default:
+					No TMDB key in use. arrgo's shared key only works with a local movies and TV catalog (IMDb
+					or TMDB) enabled below; without one, every search goes to TMDB and needs your own free key
+					(<a href="https://www.themoviedb.org/settings/api" rel="noopener noreferrer" target="_blank">themoviedb.org</a>,
+					see the getting started guide).
+			}
+		</p>
+		<form method="post" action="/settings/providers/tmdb-key">
+			@csrfField(p)
+			<p><label>Your API key (v3) or read access token (v4) <input type="password" name="tmdb_api_key" autocomplete="off"/></label></p>
+			if d.TMDBKeySet {
+				<p><label><input type="checkbox" name="clear_tmdb"/> Remove my key</label></p>
+			}
+			<p><button type="submit">Save key</button></p>
+		</form>
+	</section>
+}
+
+templ catalogCard(p Page, c Catalog) {
+	<section class="box" style="padding: 16px" id={ "catalog-" + c.Provider }>
+		<h2>{ c.Label } <small class="hint">{ c.Kinds }</small></h2>
+		<p>{ c.About }</p>
+		<p class="hint">First indexing: downloads { c.Download }; database { c.Disk }.</p>
+		<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider) }>
+			@csrfField(p)
+			<p><label><input type="checkbox" name="enabled" checked?={ c.Enabled }/> Download this catalog</label></p>
+			for _, o := range c.Options {
+				if o.Type == "checkbox" {
+					<p><label><input type="checkbox" name={ "opt_" + o.Name } checked?={ o.Value == "true" }/> { o.Label }</label><br/><small class="hint">{ o.Help }</small></p>
+				} else {
+					<p><label>{ o.Label } <input type={ o.Type } name={ "opt_" + o.Name } value={ o.Value } min="0" step="any"/></label><br/><small class="hint">{ o.Help }</small></p>
+				}
+			}
+			<p><button type="submit">Save</button></p>
+		</form>
+		@CatalogStatus(p, c)
+	</section>
+}
+
+// CatalogStatus is the state of a catalog; it reloads itself while an indexing runs.
+templ CatalogStatus(p Page, c Catalog) {
+	<div id={ "catalog-status-" + c.Provider }
+		if c.Running {
+			hx-get={ "/settings/providers/" + c.Provider + "/status" }
+			hx-trigger="every 5s"
+			hx-swap="outerHTML"
+		}
+	>
+		<p>
+			if c.Running {
+				<span class="st st-dl" role="status">Indexing since { c.Since.Format("15:04") }…</span>
+			} else if c.Indexed() {
+				<span class="st st-ok">Indexed</span> last update { c.LastSync.Format(time.DateTime) }
+			} else if c.Enabled {
+				<span class="st st-off">Not indexed yet</span>
+			}
+			if c.Items > 0 || c.Running {
+				{ fmt.Sprintf(" · %d titles", c.Items) }
+			}
+			if c.SizeBytes > 0 {
+				{ " · " + humanSize(c.SizeBytes) + " on disk" }
+			}
+		</p>
+		if c.Error != "" {
+			<p role="alert">Last run failed: { c.Error }</p>
+		}
+		if c.Enabled && !c.Running {
+			<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/start") }
+				data-confirm={ "Start indexing " + c.Label + "? It downloads " + c.Download + " and needs " + c.Disk + " of disk. It runs in the background and can take from minutes to hours; the provider may slow it down." }>
+				@csrfField(p)
+				<button type="submit" class="primary">
+					if c.Indexed() {
+						Update now
+					} else {
+						Start first indexing
+					}
+				</button>
+			</form>
+		}
+	</div>
+}

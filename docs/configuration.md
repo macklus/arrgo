@@ -31,7 +31,8 @@ Booleans accept `true/false/1/0`.
 | `config_dir` | `/config` | State folder: databases, Telegram sessions, keys, packs, backups, logs. |
 | `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |
 | `solver.url` | empty | FlareSolverr-compatible API used for Cloudflare challenges (trawl: `http://trawl:8191/v1`). |
-| `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → General** takes precedence; without either, release builds use arrgo's shared key. |
+| `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → Connectors → Media providers** takes precedence; without either, release builds use arrgo's shared key when a local movies/TV catalog is enabled. |
+| `catalog.imdb_min_votes` | `1` | Default minimum of IMDb votes of the local IMDb catalog (editable per catalog in Media providers). See [media providers](catalogs.md). |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |

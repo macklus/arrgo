@@ -34,7 +34,7 @@ Telegram's flood limits (see below).
 
 ## 3. Add channels
 
-**Settings → Sources → Telegram channel**, with one of:
+**Settings → Connectors → Sources → Telegram channel**, with one of:
 
 | Channel | Example |
 | --- | --- |
@@ -73,5 +73,5 @@ archives are unpacked by the normal pipeline.
 ## FloodWait
 
 Telegram answers `FLOOD_WAIT_X` when an account makes too many requests. arrgo waits exactly the
-time Telegram asks: the poller of the channel backs off (shown in **Settings → Sources**), a
+time Telegram asks: the poller of the channel backs off (shown in **Settings → Connectors → Sources**), a
 history walk keeps what it already read and continues later, and downloads wait and resume.

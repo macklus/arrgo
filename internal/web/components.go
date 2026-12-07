@@ -247,13 +247,6 @@ func (s *Server) generalPage(c *echo.Context) error {
 
 func (s *Server) generalSave(c *echo.Context) error {
 	ctx := c.Request().Context()
-	if formBool(c, "clear_tmdb") {
-		_ = s.App.SetSetting(ctx, settingTMDBKey, "")
-	} else if k := strings.TrimSpace(c.FormValue("tmdb_api_key")); k != "" {
-		if err := s.App.SetSetting(ctx, settingTMDBKey, k); err != nil {
-			return err
-		}
-	}
 	nfo := ""
 	if formBool(c, "write_nfo") {
 		nfo = "true"

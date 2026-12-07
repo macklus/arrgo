@@ -65,6 +65,7 @@ Only features that work today are listed here.
 - Tags with library filters; recycle bin with retention.
 - Import lists (TMDB lists, TMDB popular, plain id lists) and an exclusion list.
 - Calendar page and iCal feed of air and release dates.
+- Settings → Connectors: Sources and Media providers tabs. Local catalogs of IMDb, TMDB, MusicBrainz and Open Library downloaded on demand (first indexing in the background, then kept up to date), with disk estimates and free space.
 - Available page: everything the sources have indexed, with filters in the column headers (title, type, quality, video, audio, language, subtitles, source) and episode titles for series in the library.
 - Load all: read the whole existing content of a Telegram channel or an indexer, resumable and rate-limit aware.
 - Kodi `.nfo` files on import (optional).
@@ -93,7 +94,7 @@ Only features that work today are listed here.
 
 ### Distribution
 
-- Release images include arrgo's own TMDB key: movies and TV work out of the box; your own key always takes precedence.
+- Release images include arrgo's own TMDB key, used with a local movies/TV catalog; your own key always takes precedence.
 - Multi-arch Docker image (amd64, arm64) published to `ghcr.io/macklus/arrgo` on every GitHub release (version, minor, major and `latest` tags), after `make check`.
 
 ### Configuration

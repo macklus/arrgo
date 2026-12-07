@@ -92,7 +92,7 @@ func New(o Options) *Server {
 		{Href: "/settings/general", Title: "General"},
 		{Href: "/settings/profiles", Title: "Quality profiles"},
 		{Href: "/settings/roots", Title: "Root folders"},
-		{Href: "/settings/sources", Title: "Sources"},
+		{Href: "/settings/sources", Title: "Connectors"},
 		{Href: "/settings/clients", Title: "Download clients"},
 		{Href: "/settings/mediaservers", Title: "Media servers"},
 		{Href: "/settings/lists", Title: "Import lists"},
@@ -183,6 +183,7 @@ func New(o Options) *Server {
 	s.componentRoutes(admin)
 	s.systemRoutes(admin, apiAuth)
 	s.telegramRoutes(admin)
+	s.providerRoutes(admin)
 	s.packRoutes(admin)
 	s.calendarRoutes(app, apiAuth)
 	apiAuth.GET("/newznab/api", s.newznab)

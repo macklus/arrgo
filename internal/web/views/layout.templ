@@ -258,8 +258,14 @@ templ pageNav(p Page) {
 			if p.Can("admin") && p.Path != "/settings" {
 				<nav class="pills" aria-label="Settings sections">
 					for _, s := range SettingsSections {
-						<a href={ templ.SafeURL(s.Href) } { current(under(p.Path, s.Href))... }>{ s.Title }</a>
+						<a href={ templ.SafeURL(s.Href) } { current(under(p.Path, s.Href) || s.Href == "/settings/sources" && under(p.Path, "/settings/providers"))... }>{ s.Title }</a>
 					}
+				</nav>
+			}
+			if under(p.Path, "/settings/sources") || under(p.Path, "/settings/providers") {
+				<nav class="subnav" aria-label="Connectors">
+					<a href="/settings/sources" { current(under(p.Path, "/settings/sources"))... }>Sources</a>
+					<a href="/settings/providers" { current(under(p.Path, "/settings/providers"))... }>Media providers</a>
 				</nav>
 			}
 	}

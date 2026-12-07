@@ -34,7 +34,7 @@
 | "download not found at ..." | The client reports a path arrgo cannot see: set the client's save path or a remote path mapping so both see `/data/...`. |
 | Imports copy instead of hardlinking | Downloads and media are on different filesystems: mount one `/data` with both inside. |
 | The media server does not show new files | Check **Settings → Media servers → Test**, its path mapping, and that the server's library includes the folder. |
-| Source errors in **Settings → Sources** | Use **Test** on the source; arrgo backs off after errors (1 min doubling up to 6 h). |
+| Source errors in **Settings → Connectors → Sources** | Use **Test** on the source; arrgo backs off after errors (1 min doubling up to 6 h). |
 | Files show up as unmapped | Name the folder `Title (Year)` (best: `Title (Year) {tmdb-ID}`) and scan again, or assign them in **Library → Unmapped files**. |
 | An existing movie was added with the wrong title | Without a TMDB key items are created from folder names; set the key and use folders with `{tmdb-ID}`. |
 | "ffprobe not found" in the log | Real qualities are not verified; the official image includes ffmpeg. |

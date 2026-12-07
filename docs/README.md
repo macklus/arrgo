@@ -12,6 +12,7 @@ Internal working files (design, brief, progress, decisions) live in [`dev/`](dev
 | [Quality profiles](quality-profiles.md) | Min, max, cutoff, upgrades, size limits, delay |
 | [Name parsing](parsing.md) | How release and file names are read, builtin rules, adding your own regular expressions |
 | [Sources](sources.md) | Torznab/Newznab, RSS, Cloudflare and trawl |
+| [Media providers](catalogs.md) | Local catalogs of IMDb, TMDB, MusicBrainz and Open Library; TMDB key |
 | [Telegram](telegram.md) | Account login, public and private channels, FloodWait, index packs |
 | [Download clients](download-clients.md) | qBittorrent, SABnzbd/NZBGet, Telegram, direct HTTP |
 | [Media servers](media-servers.md) | Plex, Jellyfin, Emby, Kodi |

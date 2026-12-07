@@ -94,6 +94,10 @@ type App struct {
 	Feeds    *metanode.Subscriber
 	Lists    *importlist.Runner
 	Web      *web.Server
+
+	OpenLibrary *openlibrary.Client
+	ctx         context.Context // of Start: background work started from the web
+	catalogs    catalogRunner
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -172,6 +176,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	}
 	a.MetaTMDB = a.MetaDBs["tmdb"]
 	mb, ol := musicbrainz.New(cfg.MusicBrainz.URL, a.Cache), openlibrary.New(cfg.OpenLibrary.URL, a.Cache)
+	a.OpenLibrary = ol
 	// Per kind, local packs first, then the live API; IMDb packs serve movies and series
 	// when TMDB has no key and no packs.
 	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
@@ -275,7 +280,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
-			Index: a.Index, TMDBConfigured: a.MetadataReady, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Backup: a.BackupNow, Scanner: a.Scanner,
+			Index: a.Index, TMDBConfigured: a.MetadataReady, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Catalogs: a, Backup: a.BackupNow, Scanner: a.Scanner,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
 			Telegram: func() telegram.API { return a.TG },
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
@@ -347,6 +352,7 @@ func (a *App) metaPackInfo(ctx context.Context) *views.MetaPackInfo {
 // Start launches the background loops (pollers, engine, maintenance) without the HTTP server.
 // In metanode mode only the provider sync, the backups and the sessions cleanup run.
 func (a *App) Start(ctx context.Context) {
+	a.ctx = ctx
 	if len(a.Nodes) > 0 {
 		for _, n := range a.Nodes {
 			go n.Run(ctx, time.Duration(a.Cfg.Metanode.IntervalMin)*time.Minute)
@@ -357,6 +363,7 @@ func (a *App) Start(ctx context.Context) {
 	}
 	go a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
 	go a.Lists.Run(ctx, time.Hour)
+	go a.catalogLoop(ctx)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)
 	}
