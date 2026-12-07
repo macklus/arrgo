@@ -88,6 +88,9 @@ Only features that work today are listed here.
 - Local metadata answers cross ids (`imdb:tt…` in the TMDB mirror, `tmdb:…` in the IMDb mirror) and `Artist - Album` / `Author - Title` searches.
 - Signed index packs (`tar.zst`, ed25519) of Telegram channels: full or delta export, posting to the channel with `#arrgo-index`, import by upload, URL or channel detection; trust on first use per publisher, impersonation refused, MTProto sampling before merging, cursor jump.
 
+### Distribution
+- Multi-arch Docker image (amd64, arm64) published to `ghcr.io/macklus/arrgo` on every GitHub release (version, minor, major and `latest` tags), after `make check`.
+
 ### Configuration
 - `config.yaml` with `ARRGO_*` environment overrides for every scalar key.
 

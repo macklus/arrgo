@@ -83,3 +83,20 @@ internal/integration integration tests (build tag integration)
 - `context.Context` on everything that does I/O; errors wrapped with `%w`.
 - Never edit an applied migration: add `internal/store/migrations/<db>/NNNN_*.sql`.
 - UI: semantic HTML + HTMX styled by the design stylesheet `arrgo.css` (kept as delivered), `app.css` (additions) and `arrgo.js`. See [dev/design](dev/design/README.md). A `logo.svg` in `internal/web/views/static/` replaces the text logo.
+
+## Releases and the Docker image
+
+`.github/workflows/release-image.yml` runs when a GitHub release is **published**:
+
+1. `make check` on the release tag.
+2. `deploy/Dockerfile` built for `linux/amd64` and `linux/arm64` (Go cross-compiles; QEMU only runs
+   the `apk add` of the final stage) with `VERSION` set to the tag (`arrgo -version` prints it).
+3. Pushed to `ghcr.io/<owner>/<repo>` with the tags `X.Y.Z`, `X.Y`, `X` and `latest`; a
+   pre-release (`vX.Y.Z-rc.1`, or marked as pre-release) only gets `X.Y.Z-rc.1`.
+
+To release: create a tag `vX.Y.Z` (semver, `v` optional) and publish a release for it on GitHub
+(**Releases → Draft a new release**, or `gh release create vX.Y.Z --generate-notes`). To rebuild an
+existing release, run the workflow by hand from **Actions → Release image → Run workflow** with its
+tag. The workflow uses the repository's `GITHUB_TOKEN` (permission `packages: write`): no secrets to
+add. The first push creates the package as private: make it public in **Packages → arrgo → Package
+settings → Change visibility** if others should pull it without logging in.

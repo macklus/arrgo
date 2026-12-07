@@ -7,13 +7,23 @@
 
 ## Install with Docker
 
+Every release publishes a multi-arch image (`linux/amd64`, `linux/arm64`) to GitHub Container
+Registry: `ghcr.io/macklus/arrgo`, tagged with the version (`1.2.3`, `1.2`, `1`) and `latest`
+(pre-releases only get their own tag).
+
+```sh
+docker run -d --name arrgo -p 7878:7878 -v ./config:/config -v /mnt/nas/data:/data ghcr.io/macklus/arrgo:latest
+```
+
 `deploy/docker-compose.prod.yml` is a ready example with arrgo, trawl and qBittorrent:
 
 ```sh
 git clone https://github.com/macklus/arrgo && cd arrgo/deploy
 mkdir -p config && cp ../config.example.yaml config/config.yaml   # optional: defaults work
-docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml up -d
 ```
+
+To build the image from the checkout instead, use the commented `build:` line of that file.
 
 arrgo listens on port 7878. Every setting can also be given as an `ARRGO_*` variable
 (see [configuration](configuration.md)).
