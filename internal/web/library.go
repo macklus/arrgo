@@ -47,6 +47,11 @@ type Backend struct {
 	SyncLists      func(ctx context.Context) (int, error)
 	// ParseRulesChanged reloads the name parser rules after an edit.
 	ParseRulesChanged func(ctx context.Context) error
+	// AfterSetup scans the library folders chosen at setup (and renames them to the library
+	// language when that is forced for existing items).
+	AfterSetup func(ctx context.Context)
+	// ApplyLanguage names the existing library in the library language (runs in the background).
+	ApplyLanguage func(ctx context.Context)
 }
 
 // HealthChecker is what the web needs from the health checks.

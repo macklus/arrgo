@@ -28,7 +28,12 @@ func Fake(t testing.TB, calls *int) *httptest.Server {
 			io.WriteString(w, `{"results":[{"id":438631,"title":"Dune","original_title":"Dune","release_date":"2021-09-15","poster_path":"/p.jpg"}]}`)
 		case "/movie/438631":
 			io.WriteString(w, `{"id":438631,"title":"Dune","release_date":"2021-09-15","runtime":155,"imdb_id":"tt1160419","status":"Released",
-				"alternative_titles":{"titles":[{"title":"Duna"}]}}`)
+				"alternative_titles":{"titles":[{"title":"Duna"}]},
+				"translations":{"translations":[{"iso_3166_1":"MX","iso_639_1":"es","data":{"title":"Duna (MX)","overview":"Sinopsis MX"}},
+					{"iso_3166_1":"ES","iso_639_1":"es","data":{"title":"Dune (ES)","overview":"Sinopsis"}},
+					{"iso_3166_1":"FR","iso_639_1":"fr","data":{"title":"","overview":"Résumé"}}]}}`)
+		case "/movie/438631/translations":
+			io.WriteString(w, `{"translations":[{"iso_3166_1":"ES","iso_639_1":"es","data":{"title":"Dune (ES)"}}]}`)
 		case "/search/tv":
 			io.WriteString(w, `{"results":[{"id":1399,"name":"Show","first_air_date":"2011-04-17"}]}`)
 		case "/tv/1399":
@@ -96,5 +101,35 @@ func TestNotConfigured(t *testing.T) {
 	c := &Client{Key: func() string { return "" }}
 	if _, err := c.Lookup(context.Background(), core.Query{Kind: core.KindMovie, Text: "x"}); err == nil {
 		t.Fatal("no key must fail")
+	}
+}
+
+// The library language puts the translated title apart: the provider title stays (releases
+// are named like that) and becomes an alternative to match.
+func TestLocalTitle(t *testing.T) {
+	srv := Fake(t, nil)
+	defer srv.Close()
+	ctx := context.Background()
+	lang := "es-ES"
+	c := &Client{BaseURL: srv.URL, Key: func() string { return "k" }, Language: func() string { return lang }}
+	e, err := c.Get(ctx, core.KindMovie, "438631")
+	if err != nil || e.Title != "Dune" || e.Extra["local_title"] != "Dune (ES)" || e.Overview != "Sinopsis" || e.Extra["local_language"] != "es-ES" {
+		t.Fatalf("es-ES: %+v %v", e, err)
+	}
+	lang = "es" // no region: any Spanish translation
+	if e, _ := c.Get(ctx, core.KindMovie, "438631"); e.Extra["local_title"] == "" {
+		t.Fatal("es without region")
+	}
+	lang = "fr-FR" // a translation without title keeps the original
+	if e, _ := c.Get(ctx, core.KindMovie, "438631"); e.Extra["local_title"] != "" || e.Overview != "Résumé" {
+		t.Fatalf("fr: %+v", e)
+	}
+	lang = ""
+	if e, _ := c.Get(ctx, core.KindMovie, "438631"); e.Extra["local_title"] != "" {
+		t.Fatal("no language, no local title")
+	}
+	lang = "es-ES"
+	if title, err := c.LocalTitle(ctx, core.KindMovie, "438631"); err != nil || title != "Dune (ES)" {
+		t.Fatalf("LocalTitle %q %v", title, err)
 	}
 }

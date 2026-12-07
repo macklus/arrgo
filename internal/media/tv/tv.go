@@ -93,7 +93,7 @@ func (Handler) Query(ep core.Entity, parent *core.Entity) core.Query {
 
 // Folder: "Show Name (2019) {tvdb-123}".
 func (Handler) Folder(e core.Entity) string {
-	name := media.SafeName(e.Title)
+	name := media.SafeName(media.NameTitle(e))
 	if e.Year > 0 {
 		name += fmt.Sprintf(" (%d)", e.Year)
 	}
@@ -109,7 +109,7 @@ func (Handler) MediaFile(name string, size int64) bool { return media.IsVideo(na
 // daily "Show - 2024-01-15 - Title", anime adds the absolute number).
 func EpisodeFileName(series core.Entity, eps []core.Entity, q string) string {
 	first, last := eps[0], eps[len(eps)-1]
-	name := media.SafeName(series.Title)
+	name := media.SafeName(media.NameTitle(series))
 	switch seriesType(series) {
 	case "daily":
 		if d := first.Extra["air_date"]; d != "" {

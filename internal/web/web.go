@@ -150,6 +150,8 @@ func New(o Options) *Server {
 	ui.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
 	ui.GET("/setup", s.setupForm)
 	ui.POST("/setup", s.setupSubmit)
+	ui.GET("/setup/language", s.setupLanguageForm)
+	ui.POST("/setup/language", s.setupLanguageSubmit)
 	ui.GET("/setup/library", s.setupLibraryForm)
 	ui.POST("/setup/library", s.setupLibrarySubmit)
 	ui.GET("/login", s.loginForm)

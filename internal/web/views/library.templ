@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/store"
 )
 
@@ -53,7 +54,7 @@ type AddForm struct {
 
 // EntityTitle renders "Title (Year)" or "Artist - Album (Year)".
 func EntityTitle(e core.Entity) string {
-	t := e.Title
+	t := media.NameTitle(e)
 	if a := e.Extra["artist"]; a != "" {
 		t = a + " - " + t
 	} else if a := e.Extra["author"]; a != "" {
@@ -208,7 +209,7 @@ templ Library(p Page, kind, seg string, rows []EntityRow, f LibraryFilter) {
 									@thumb(r.Entity.ImageRefs["poster"], kind == "music")
 								</td>
 								<td>
-									<a href={ templ.SafeURL(r.URL) } style="font-weight: 600">{ r.Entity.Title }</a>
+									<a href={ templ.SafeURL(r.URL) } style="font-weight: 600">{ media.NameTitle(r.Entity) }</a>
 									if subtitle(r.Entity) != "" {
 										<br/><small>{ subtitle(r.Entity) }</small>
 									}
@@ -232,7 +233,7 @@ templ Library(p Page, kind, seg string, rows []EntityRow, f LibraryFilter) {
 					<figure class="poster">
 						@art(r.URL, r.Entity.ImageRefs["poster"], r.Status, noArt(kind))
 						<figcaption>
-							<a href={ templ.SafeURL(r.URL) } title={ EntityTitle(r.Entity) }>{ r.Entity.Title }</a>
+							<a href={ templ.SafeURL(r.URL) } title={ EntityTitle(r.Entity) }>{ media.NameTitle(r.Entity) }</a>
 							if subtitle(r.Entity) != "" {
 								<small>{ subtitle(r.Entity) }</small>
 							}

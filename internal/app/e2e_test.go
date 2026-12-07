@@ -140,6 +140,7 @@ func (w *webClient) setup() {
 		form url.Values
 	}{
 		{"/setup", url.Values{"require_login": {"on"}, "username": {"admin"}, "password": {"admin password"}, "confirm": {"admin password"}}},
+		{"/setup/language", url.Values{"language": {""}, "force_language": {"new"}}},
 		{"/setup/library", url.Values{"skip": {"1"}}},
 	} {
 		step.form.Set("_csrf", tok)

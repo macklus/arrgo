@@ -221,7 +221,10 @@ const (
 func (s *Server) generalPage(c *echo.Context) error {
 	ctx := c.Request().Context()
 	g := views.General{TMDBKeySet: s.App.Setting(ctx, settingTMDBKey, "") != "", WriteNFO: s.App.Setting(ctx, settingWriteNFO, "") == "true",
-		UnpackPasswords: s.App.Setting(ctx, settingUnpackPasswords, "")}
+		UnpackPasswords: s.App.Setting(ctx, settingUnpackPasswords, ""), Language: s.languageForm(ctx)}
+	if g.Language.Force == "" {
+		g.Language.Force = views.ForceNew
+	}
 	if s.B != nil && s.B.TMDBConfigured != nil {
 		g.TMDBConfigured = s.B.TMDBConfigured()
 	}
@@ -246,6 +249,17 @@ func (s *Server) generalSave(c *echo.Context) error {
 	}
 	if err := s.App.SetSetting(ctx, settingUnpackPasswords, strings.Join(strings.Fields(c.FormValue("unpack_passwords")), "\n")); err != nil {
 		return err
+	}
+	before := s.languageForm(ctx)
+	if c.FormValue("language") != "" || c.FormValue("force_language") != "" {
+		if err := s.saveLanguage(c); err != nil {
+			return err
+		}
+	}
+	after := s.languageForm(ctx)
+	if after.Force == views.ForceAll && after.Language != "" && before != after && s.B != nil && s.B.ApplyLanguage != nil {
+		go s.B.ApplyLanguage(context.WithoutCancel(ctx))
+		return s.redirect(c, "/settings/general", "Saved. Your existing library is being renamed to the library language in the background: refresh Plex or Jellyfin once it ends.")
 	}
 	return s.redirect(c, "/settings/general", "Saved.")
 }

@@ -17,14 +17,20 @@ import (
 // Access modes and setup steps, kept in the settings table.
 const (
 	SettingAuthMode  = "auth.mode"  // users | open
-	SettingSetupStep = "setup.step" // access | library | done
+	SettingSetupStep = "setup.step" // access | language | library | done
+
+	// SettingLanguage is the library language (TMDB code, e.g. es-ES; "" = provider default).
+	SettingLanguage = "metadata.language"
+	// SettingForceLanguage forces folder and file names to that language: all | new.
+	SettingForceLanguage = "library.force_language"
 
 	AuthUsers = "users" // a login is required; one administrator, other users are not admins
 	AuthOpen  = "open"  // no login: whoever reaches arrgo is the administrator
 
-	stepAccess  = "access"
-	stepLibrary = "library"
-	stepDone    = "done"
+	stepAccess   = "access"
+	stepLanguage = "language"
+	stepLibrary  = "library"
+	stepDone     = "done"
 )
 
 // openUser is who browses arrgo when login is off.
@@ -57,6 +63,8 @@ func setupPath(step string) string {
 	switch step {
 	case stepAccess:
 		return "/setup"
+	case stepLanguage:
+		return "/setup/language"
 	case stepLibrary:
 		return "/setup/library"
 	}
@@ -82,11 +90,11 @@ func (s *Server) setupSubmit(c *echo.Context) error {
 		if err := s.App.SetSetting(ctx, SettingAuthMode, AuthOpen); err != nil {
 			return err
 		}
-		if err := s.App.SetSetting(ctx, SettingSetupStep, stepLibrary); err != nil {
+		if err := s.App.SetSetting(ctx, SettingSetupStep, stepLanguage); err != nil {
 			return err
 		}
 		s.Log.Info("setup: open access, no login")
-		return c.Redirect(http.StatusSeeOther, setupPath(stepLibrary))
+		return c.Redirect(http.StatusSeeOther, setupPath(stepLanguage))
 	}
 	pw := c.FormValue("password")
 	switch {
@@ -111,14 +119,67 @@ func (s *Server) setupSubmit(c *echo.Context) error {
 	if err := s.App.SetSetting(ctx, SettingAuthMode, AuthUsers); err != nil {
 		return err
 	}
-	if err := s.App.SetSetting(ctx, SettingSetupStep, stepLibrary); err != nil {
+	if err := s.App.SetSetting(ctx, SettingSetupStep, stepLanguage); err != nil {
 		return err
 	}
 	s.Log.Info("setup: administrator created", "user", f.Username)
-	return s.startSessionTo(c, id, setupPath(stepLibrary))
+	return s.startSessionTo(c, id, setupPath(stepLanguage))
 }
 
-// --- step 2: library folders ---
+// --- step 2: library language ---
+
+func (s *Server) setupLanguageForm(c *echo.Context) error {
+	if ok, err := s.setupAdmin(c, stepLanguage); !ok {
+		return err
+	}
+	f := s.languageForm(c.Request().Context())
+	if f.Force == "" {
+		f.Force = views.ForceNew
+	}
+	return render(c, http.StatusOK, views.SetupLanguage(s.page(c, "Library language"), f))
+}
+
+func (s *Server) setupLanguageSubmit(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if ok, err := s.setupAdmin(c, stepLanguage); !ok {
+		return err
+	}
+	if err := s.saveLanguage(c); err != nil {
+		return err
+	}
+	if err := s.App.SetSetting(ctx, SettingSetupStep, stepLibrary); err != nil {
+		return err
+	}
+	return c.Redirect(http.StatusSeeOther, setupPath(stepLibrary))
+}
+
+// languageForm reads the stored language choice.
+func (s *Server) languageForm(ctx context.Context) views.LanguageForm {
+	return views.LanguageForm{Language: s.App.Setting(ctx, SettingLanguage, ""), Force: s.App.Setting(ctx, SettingForceLanguage, "")}
+}
+
+// saveLanguage stores the language fields of a form (setup or Settings → General).
+func (s *Server) saveLanguage(c *echo.Context) error {
+	ctx := c.Request().Context()
+	lang := strings.TrimSpace(c.FormValue("language"))
+	known := lang == ""
+	for _, l := range views.Languages {
+		known = known || l.Code == lang
+	}
+	if !known {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown language")
+	}
+	force := c.FormValue("force_language")
+	if force != views.ForceAll {
+		force = views.ForceNew
+	}
+	if err := s.App.SetSetting(ctx, SettingLanguage, lang); err != nil {
+		return err
+	}
+	return s.App.SetSetting(ctx, SettingForceLanguage, force)
+}
+
+// --- step 3: library folders ---
 
 var setupKinds = []struct {
 	Kind  core.MediaKind
@@ -131,11 +192,11 @@ var setupKinds = []struct {
 	{core.KindBook, "Books", "Author / book folders"},
 }
 
-// setupAdmin lets the library step through: anyone in open mode, the administrator with
+// setupAdmin lets steps after the first through: anyone in open mode, the administrator with
 // a login otherwise.
-func (s *Server) setupAdmin(c *echo.Context) (bool, error) {
+func (s *Server) setupAdmin(c *echo.Context, step string) (bool, error) {
 	ctx := c.Request().Context()
-	if s.setupStep(ctx) != stepLibrary {
+	if s.setupStep(ctx) != step {
 		return false, c.Redirect(http.StatusSeeOther, setupPath(s.setupStep(ctx)))
 	}
 	if s.authMode(ctx) == AuthOpen {
@@ -149,7 +210,7 @@ func (s *Server) setupAdmin(c *echo.Context) (bool, error) {
 }
 
 func (s *Server) setupLibraryForm(c *echo.Context) error {
-	if ok, err := s.setupAdmin(c); !ok {
+	if ok, err := s.setupAdmin(c, stepLibrary); !ok {
 		return err
 	}
 	roots, _ := s.App.RootFolders(c.Request().Context(), "")
@@ -169,7 +230,7 @@ func (s *Server) setupLibraryForm(c *echo.Context) error {
 
 func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 	ctx := c.Request().Context()
-	if ok, err := s.setupAdmin(c); !ok {
+	if ok, err := s.setupAdmin(c, stepLibrary); !ok {
 		return err
 	}
 	if c.FormValue("skip") == "" {
@@ -218,10 +279,13 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 		if err := s.App.SetSetting(ctx, "scan.monitor_found", boolText(f.Monitor)); err != nil {
 			return err
 		}
-		if s.B != nil && s.B.Scanner != nil && len(save) > 0 {
-			sc := s.B.Scanner
-			go sc.ScanAll(context.WithoutCancel(ctx))
-			s.flash(c, "Setup complete: your library folders are being scanned (see Settings → Library tools).")
+		if s.B != nil && s.B.AfterSetup != nil && len(save) > 0 {
+			go s.B.AfterSetup(context.WithoutCancel(ctx))
+			msg := "Setup complete: your library folders are being scanned (see Settings → Library tools)."
+			if s.languageForm(ctx).Force == views.ForceAll {
+				msg += " Existing files are then renamed to the library language: refresh Plex or Jellyfin once it ends."
+			}
+			s.flash(c, msg)
 		}
 	}
 	if err := s.App.SetSetting(ctx, SettingSetupStep, stepDone); err != nil {

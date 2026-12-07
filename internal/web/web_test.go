@@ -137,11 +137,25 @@ func TestSetupLoginHome(t *testing.T) {
 	}
 	login.Set("confirm", "correct horse battery")
 	resp, _ := b.post("/setup", login)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/library" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/language" {
 		t.Fatalf("setup: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if a.Setting(context.Background(), SettingAuthMode, "") != AuthUsers {
 		t.Fatal("login mode not stored")
+	}
+	// Step 2: the library language and what to force to it.
+	if resp, body := b.get("/setup/language"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Force my library to be in this language") ||
+		!strings.Contains(body, "Plex or Jellyfin") {
+		t.Fatalf("language step: %d", resp.StatusCode)
+	}
+	if resp, _ := b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {"xx-XX"}}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown language accepted: %d", resp.StatusCode)
+	}
+	if resp, _ := b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {"es-ES"}, "force_language": {"all"}}); resp.Header.Get("Location") != "/setup/library" {
+		t.Fatalf("language → %q", resp.Header.Get("Location"))
+	}
+	if a.Setting(context.Background(), SettingLanguage, "") != "es-ES" || a.Setting(context.Background(), SettingForceLanguage, "") != "all" {
+		t.Fatal("language settings not stored")
 	}
 	// Step 2 until finished: the rest of the app waits.
 	if resp, _ := b.get("/"); resp.Header.Get("Location") != "/setup/library" {
@@ -194,9 +208,10 @@ func TestSetupOpenAccess(t *testing.T) {
 	ts, a := testServer(t)
 	b := newBrowser(t, ts.URL)
 	tok := b.csrf("/setup")
-	if resp, _ := b.post("/setup", url.Values{"_csrf": {tok}, "username": {"ignored"}}); resp.Header.Get("Location") != "/setup/library" {
+	if resp, _ := b.post("/setup", url.Values{"_csrf": {tok}, "username": {"ignored"}}); resp.Header.Get("Location") != "/setup/language" {
 		t.Fatalf("open setup → %q", resp.Header.Get("Location"))
 	}
+	b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {""}, "force_language": {"new"}})
 	if n, _ := a.CountUsers(context.Background()); n != 0 {
 		t.Fatal("no user is created in open mode")
 	}

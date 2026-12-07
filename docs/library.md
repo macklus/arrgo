@@ -126,3 +126,22 @@ in **Settings → Exclusion list** (add one by ticking **Exclude from import lis
 
 **Settings → General → Kodi** writes `movie.nfo`, `tvshow.nfo` and one `.nfo` per episode on import,
 with the TMDB/IMDb/TVDB ids. Off by default.
+
+## Library language
+
+**Settings → General → Library language** (also asked by the setup) chooses the language of the
+library and whether names are forced to it. Stored in the database (`metadata.language`,
+`library.force_language`).
+
+- Titles: arrgo keeps each movie's and series' provider title (releases are named like that, so
+  searches use it) and stores the TMDB translation apart. The translated title is shown in the web,
+  used to name folders and files when forced, and also matches releases named in that language.
+  Overviews come in that language when TMDB has them.
+- **Force … for what I have and what is new**: after the first scan (and whenever the language or
+  this option changes, and when later scans find new folders) existing movies and series are
+  renamed to the translated title, like **Organize** does. These bulk renames do not notify media
+  servers: pause the automatic scanning of Plex or Jellyfin while it runs and refresh their library
+  once at the end. The log says `library language applied` with the number of files renamed.
+- **Force … only for what is new**: items added from then on (search, requests, import lists) get
+  folders and files in that language; what is already there keeps its names.
+- Without a translation the original title is kept. Music and books are not translated.

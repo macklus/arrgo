@@ -367,10 +367,12 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 - [x] One administrator: other users are users or viewers (`TestSingleAdministrator`)
 - [x] Docs: getting started, users and API, README, DECISIONS
 
+- [x] Setup step 2: library language and "force my library to be in this language" (existing and new / only new) with the Plex/Jellyfin warning; also in Settings → General (`TestLocalTitle`, `TestLibraryLanguage`)
+
 ### How to test (setup)
 
 1. `make clean` (removes the volumes) then `make up`; open `http://localhost:7878`: the setup opens.
-2. Leave **Require a login** ticked, enter an administrator and continue; in step 2 keep the `/data/media/...` folders and **Finish and scan library**: Home opens, the user menu shows the admin with **Log out**.
+2. Leave **Require a login** ticked, enter an administrator and continue. Step 2: choose a language and **For what I have and what is new**: the warning about Plex/Jellyfin appears. Step 3: keep the `/data/media/...` folders and **Finish and scan library**: Home opens, the user menu shows the admin with **Log out**. With a TMDB key and movie folders like `Heat (1995) {tmdb-949}`, they are renamed to the translated title (log: `library language applied`).
 3. **Settings → Users**: the role list offers only user and viewer; **Turn off login**: a private window opens arrgo without logging in and the user menu says "Login is off".
 4. **Turn on login** again: it asks to log in as the administrator.
 5. Repeat 1 leaving the box unticked: no login is ever asked.

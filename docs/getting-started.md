@@ -20,14 +20,21 @@ arrgo listens on port 7878. Every setting can also be given as an `ARRGO_*` vari
 
 ## First run: the setup
 
-On the first start every page leads to the setup, two steps:
+On the first start every page leads to the setup, three steps:
 
 1. **Access.** Tick **Require a login** to protect arrgo: enter the administrator's username and a
    password of at least 10 characters (twice). This is the only administrator; users you add later
    are users or viewers. Leave it unticked to open arrgo without any login: whoever reaches it has
    full access, so do that only on a trusted network. Either choice can be changed later in
    **Settings → Users → Access**.
-2. **Your current library.** The folders of your existing movies, series, music and books, as
+2. **Library language.** The language of titles and overviews of movies and series (from TMDB's
+   translations), and **Force my library to be in this language**: *for what I have and what is
+   new* renames your existing folders and files after the first scan and names new items in that
+   language; *only for what is new* leaves what you have untouched. With the first option, turn off
+   the automatic scanning of Plex or Jellyfin (or stop them) before finishing the setup and refresh
+   the library from them once the rename ends: otherwise they rescan every renamed folder several
+   times. See [library language](library.md#library-language).
+3. **Your current library.** The folders of your existing movies, series, music and books, as
    arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
    writable; leave one empty to skip that kind. **Monitor everything found** makes the items found on
    disk monitored (searched for missing parts and upgrades). **Finish and scan library** saves them

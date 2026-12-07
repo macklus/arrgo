@@ -120,6 +120,16 @@ func (e *Engine) OrganizePlan(ctx context.Context, topID int64) ([]Rename, error
 
 // Organize applies OrganizePlan. Files only move inside their root folder.
 func (e *Engine) Organize(ctx context.Context, topID int64) (int, error) {
+	return e.organize(ctx, topID, true)
+}
+
+// OrganizeQuiet is Organize without media server notifications: for renaming a whole
+// library, refreshed once from the media server afterwards.
+func (e *Engine) OrganizeQuiet(ctx context.Context, topID int64) (int, error) {
+	return e.organize(ctx, topID, false)
+}
+
+func (e *Engine) organize(ctx context.Context, topID int64, notify bool) (int, error) {
 	plan, err := e.OrganizePlan(ctx, topID)
 	if err != nil {
 		return 0, err
@@ -149,7 +159,7 @@ func (e *Engine) Organize(ctx context.Context, topID int64) (int, error) {
 		removeEmptyDirs(filepath.Dir(r.From), root.Path)
 		_ = e.App.AddHistory(ctx, r.File.EntityID, "renamed", filepath.Base(r.To), map[string]string{"from": r.From})
 		done++
-		if e.Media != nil {
+		if notify && e.Media != nil {
 			e.Media.Queue(r.To)
 		}
 	}

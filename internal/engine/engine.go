@@ -50,6 +50,8 @@ type Prober interface {
 
 // Engine is the workflow orchestrator.
 type Engine struct {
+	// NameNew may set Extra["name_title"] on items being added (library language).
+	NameNew  func(e *core.Entity)
 	App      store.App
 	Index    store.Index
 	Kinds    media.Registry
@@ -199,6 +201,12 @@ func (e *Engine) Add(ctx context.Context, ent core.Entity, search bool) (int64, 
 		if existing, err := e.App.EntityByProviderID(ctx, ent.Kind, prov, pid); err == nil {
 			return existing.ID, fmt.Errorf("%s is already in the library", existing.Title)
 		}
+	}
+	if e.NameNew != nil {
+		if ent.Extra == nil {
+			ent.Extra = map[string]string{}
+		}
+		e.NameNew(&ent)
 	}
 	if ent.Path == "" {
 		ent.Path = h.Folder(ent)

@@ -25,6 +25,7 @@ type SourceStatus struct {
 
 // General is the data of the general settings page.
 type General struct {
+	Language        LanguageForm
 	TMDBKeySet      bool
 	TMDBConfigured  bool
 	UnpackPasswords string
@@ -360,6 +361,10 @@ templ GeneralSettings(p Page, g General) {
 				if g.TMDBKeySet {
 					<p><label><input type="checkbox" name="clear_tmdb"/> Remove the stored key</label></p>
 				}
+			</fieldset>
+			<fieldset id="language">
+				<legend>Library language</legend>
+				@languageFields(g.Language)
 			</fieldset>
 			<fieldset>
 				<legend>Kodi</legend>

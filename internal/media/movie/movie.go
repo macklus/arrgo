@@ -42,7 +42,7 @@ func (Handler) Query(e core.Entity, _ *core.Entity) core.Query {
 
 // Folder: "Dune (2021) {tmdb-438631}".
 func (Handler) Folder(e core.Entity) string {
-	name := media.SafeName(e.Title)
+	name := media.SafeName(media.NameTitle(e))
 	if e.Year > 0 {
 		name += fmt.Sprintf(" (%d)", e.Year)
 	}
@@ -64,7 +64,7 @@ func (h Handler) Plan(e core.Entity, _ *core.Entity, _ []core.Entity, files []st
 	if folder == "" {
 		folder = h.Folder(e)
 	}
-	name := media.SafeName(e.Title)
+	name := media.SafeName(media.NameTitle(e))
 	if e.Year > 0 {
 		name += fmt.Sprintf(" (%d)", e.Year)
 	}

@@ -163,7 +163,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			return k
 		}
 		return cfg.TMDB.APIKey
-	}}
+	}, Language: func() string { return a.Repo.Setting(context.Background(), web.SettingLanguage, "") }}
 	a.MetaDBs = map[string]*metadb.DB{}
 	for prov, kinds := range map[string][]core.MediaKind{"tmdb": {core.KindMovie, core.KindTV}, "imdb": {core.KindMovie, core.KindTV},
 		"musicbrainz": {core.KindMusic}, "openlibrary": {core.KindBook}} {
@@ -207,6 +207,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
 		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir, Meta: a.Meta,
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
+	a.Engine.NameNew = a.nameNew
 	a.Engine.WriteNFO = func() bool { return a.Repo.Setting(context.Background(), "write_nfo", "") == "true" }
 	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log}
 	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log}
@@ -228,6 +229,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 				if err := a.Engine.EnsureJobs(ctx, id); err != nil {
 					log.Debug("ensure jobs after scan", "entity_id", id, "err", err)
 				}
+			}
+			// With the language forced for existing items, what scans find is renamed too.
+			if _, force := a.libraryLanguage(ctx); force == views.ForceAll {
+				go func() {
+					if _, err := a.ApplyLanguage(context.WithoutCancel(ctx), ids); err != nil {
+						log.Warn("library language", "err", err)
+					}
+				}()
 			}
 		}}
 	if a.Engine.Probe != nil {
@@ -274,7 +283,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
 			Packs:    a.Packs, MetaPacks: a.metaPackInfo, SyncFeeds: func(ctx context.Context) (int, error) { return a.Feeds.Sync(ctx) },
 			SyncLists:         func(ctx context.Context) (int, error) { return a.Lists.SyncAll(ctx, true) },
-			ParseRulesChanged: a.parseRulesChanged},
+			ParseRulesChanged: a.parseRulesChanged,
+			AfterSetup:        a.afterSetup,
+			ApplyLanguage: func(ctx context.Context) {
+				if _, err := a.ApplyLanguage(ctx, nil); err != nil {
+					log.Warn("library language", "err", err)
+				}
+			}},
 	})
 	if len(a.Nodes) > 0 {
 		// Friends download the published metadata packs from here, without logging in.

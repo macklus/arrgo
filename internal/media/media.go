@@ -69,10 +69,20 @@ func AltTitles(e core.Entity) []string {
 	}
 	add(e.Title)
 	add(e.Extra["original_title"])
+	add(e.Extra["local_title"]) // releases named in the library language match too
 	for _, t := range strings.Split(e.Extra["alt_titles"], "|") {
 		add(t)
 	}
 	return out
+}
+
+// NameTitle is the title folders and files are named after: the library-language title
+// when the item is forced to it (Extra["name_title"]), the provider title otherwise.
+func NameTitle(e core.Entity) string {
+	if t := strings.TrimSpace(e.Extra["name_title"]); t != "" {
+		return t
+	}
+	return e.Title
 }
 
 // Video and audio extensions.

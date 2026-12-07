@@ -46,14 +46,60 @@ templ setupSteps(step int) {
 	<div class="steps" aria-hidden="true">
 		<span class="on"></span>
 		<span class={ templ.KV("on", step >= 2) }></span>
+		<span class={ templ.KV("on", step >= 3) }></span>
 	</div>
+}
+
+// languageFields are the library language choice: the language and what to force to it.
+templ languageFields(f LanguageForm) {
+	<label>
+		Library language
+		<select name="language">
+			<option value="" selected?={ f.Language == "" }>Provider default (original titles)</option>
+			for _, l := range Languages {
+				<option value={ l.Code } selected?={ l.Code == f.Language }>{ l.Native } — { l.English }</option>
+			}
+		</select>
+		<span class="hint">Titles and overviews of movies and series come in this language when TMDB has a translation; otherwise the original title is kept. Releases are still found by any of their titles.</span>
+	</label>
+	<fieldset>
+		<legend>Force my library to be in this language</legend>
+		<small>Folders and files are named with the title in this language.</small>
+		<label>
+			<input type="radio" name="force_language" value="all" checked?={ f.Force == ForceAll } onchange="document.getElementById('force-all-note').hidden=!this.checked"/>
+			<span>For what I have and what is new<br/><small>Existing folders and files are renamed after the first scan; new items are named in this language.</small></span>
+		</label>
+		<label>
+			<input type="radio" name="force_language" value="new" checked?={ f.Force != ForceAll } onchange="document.getElementById('force-all-note').hidden=this.checked"/>
+			<span>Only for what is new<br/><small>What you already have keeps its names.</small></span>
+		</label>
+		<p role="alert" id="force-all-note" hidden?={ f.Force != ForceAll }>
+			Before the first scan, turn off the automatic scanning of Plex or Jellyfin (or stop them) while arrgo renames your existing files, and refresh the library from Plex or Jellyfin once at the end. Otherwise they rescan every renamed folder, several times.
+		</p>
+	</fieldset>
+}
+
+templ SetupLanguage(p Page, f LanguageForm) {
+	@authLayout(p, true) {
+		@setupSteps(2)
+		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
+			<small>Step 2 of 3</small>
+			<h1>Library language</h1>
+			<small>You can change it later in Settings › General.</small>
+		</div>
+		<form method="post" action="/setup/language">
+			@csrfField(p)
+			@languageFields(f)
+			<button type="submit" class="primary">Continue</button>
+		</form>
+	}
 }
 
 templ SetupAccess(p Page, f SetupAccessForm) {
 	@authLayout(p, false) {
 		@setupSteps(1)
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
-			<small>Step 1 of 2</small>
+			<small>Step 1 of 3</small>
 			<h1>Welcome to arrgo</h1>
 			<small>Choose who can open arrgo. You can change it later in Settings › Users.</small>
 		</div>
@@ -80,9 +126,9 @@ templ SetupAccess(p Page, f SetupAccessForm) {
 
 templ SetupLibrary(p Page, f SetupLibraryForm) {
 	@authLayout(p, true) {
-		@setupSteps(2)
+		@setupSteps(3)
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
-			<small>Step 2 of 2</small>
+			<small>Step 3 of 3</small>
 			<h1>Your current library</h1>
 			<small>Point arrgo at the folders you already have. It scans and matches what is there; nothing is moved or renamed. Leave a folder empty to skip that kind.</small>
 		</div>

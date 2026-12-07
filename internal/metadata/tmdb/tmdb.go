@@ -30,6 +30,10 @@ type Client struct {
 	Cache   metadata.Cache // nil = no cache
 	// Called is incremented on every real API call (tests and metanode statistics).
 	Called func()
+	// Language is the library language ("es-ES", "fr"...; "" = none). Titles stay in the
+	// provider's default language (releases are named like that); the translation goes to
+	// Extra["local_title"] and the overview.
+	Language func() string
 }
 
 var _ core.MetadataProvider = (*Client)(nil)
@@ -210,11 +214,90 @@ func (c *Client) findIMDb(ctx context.Context, kind core.MediaKind, imdb string)
 	return out, nil
 }
 
+// translations is TMDB's list of translated titles and overviews.
+type translations struct {
+	Translations []struct {
+		Country  string `json:"iso_3166_1"`
+		Language string `json:"iso_639_1"`
+		Data     struct {
+			Title    string `json:"title"`
+			Name     string `json:"name"`
+			Overview string `json:"overview"`
+		} `json:"data"`
+	} `json:"translations"`
+}
+
+// pick returns the title and overview for lang ("es-ES" exact, else any "es").
+func (t translations) pick(lang string) (title, overview string) {
+	l, region, _ := strings.Cut(lang, "-")
+	best := -1
+	for i, tr := range t.Translations {
+		if !strings.EqualFold(tr.Language, l) {
+			continue
+		}
+		if best < 0 || region != "" && strings.EqualFold(tr.Country, region) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return "", ""
+	}
+	d := t.Translations[best].Data
+	title = d.Title
+	if title == "" {
+		title = d.Name
+	}
+	return strings.TrimSpace(title), strings.TrimSpace(d.Overview)
+}
+
+func (c *Client) language() string {
+	if c.Language == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Language())
+}
+
+// localize sets the translated title and overview of the configured language.
+func (c *Client) localize(e *core.Entity, t translations) {
+	lang := c.language()
+	if lang == "" {
+		return
+	}
+	title, overview := t.pick(lang)
+	if title != "" {
+		e.Extra["local_title"] = title
+		e.Extra["local_language"] = lang
+	}
+	if overview != "" {
+		e.Overview = overview
+	}
+}
+
+// LocalTitle returns the title of a movie or series in the configured language ("" when
+// there is no translation or no language).
+func (c *Client) LocalTitle(ctx context.Context, kind core.MediaKind, id string) (string, error) {
+	lang := c.language()
+	if lang == "" {
+		return "", nil
+	}
+	path := "/movie/"
+	if kind == core.KindTV {
+		path = "/tv/"
+	}
+	var t translations
+	if err := c.get(ctx, path+url.PathEscape(id)+"/translations", nil, 7*24*time.Hour, &t); err != nil {
+		return "", err
+	}
+	title, _ := t.pick(lang)
+	return title, nil
+}
+
 type movieDetails struct {
 	searchResult
-	Runtime           int    `json:"runtime"`
-	Status            string `json:"status"`
-	IMDbID            string `json:"imdb_id"`
+	Translations      translations `json:"translations"`
+	Runtime           int          `json:"runtime"`
+	Status            string       `json:"status"`
+	IMDbID            string       `json:"imdb_id"`
 	AlternativeTitles struct {
 		Titles []struct {
 			Title string `json:"title"`
@@ -224,9 +307,10 @@ type movieDetails struct {
 
 type tvDetails struct {
 	searchResult
-	Status      string `json:"status"`
-	EpisodeRun  []int  `json:"episode_run_time"`
-	ExternalIDs struct {
+	Translations translations `json:"translations"`
+	Status       string       `json:"status"`
+	EpisodeRun   []int        `json:"episode_run_time"`
+	ExternalIDs  struct {
 		IMDbID string `json:"imdb_id"`
 		TVDBID int64  `json:"tvdb_id"`
 	} `json:"external_ids"`
@@ -260,10 +344,11 @@ func (c *Client) Get(ctx context.Context, kind core.MediaKind, id string) (*core
 		return c.getTV(ctx, id)
 	}
 	var d movieDetails
-	if err := c.get(ctx, "/movie/"+url.PathEscape(id), url.Values{"append_to_response": {"alternative_titles"}}, 7*24*time.Hour, &d); err != nil {
+	if err := c.get(ctx, "/movie/"+url.PathEscape(id), url.Values{"append_to_response": {"alternative_titles,translations"}}, 7*24*time.Hour, &d); err != nil {
 		return nil, err
 	}
 	e := d.entity(core.KindMovie)
+	c.localize(&e, d.Translations)
 	if d.IMDbID != "" {
 		e.IDs["imdb"] = d.IMDbID
 	}
@@ -284,10 +369,11 @@ func (c *Client) Get(ctx context.Context, kind core.MediaKind, id string) (*core
 
 func (c *Client) getTV(ctx context.Context, id string) (*core.Entity, error) {
 	var d tvDetails
-	if err := c.get(ctx, "/tv/"+url.PathEscape(id), url.Values{"append_to_response": {"external_ids,alternative_titles"}}, 24*time.Hour, &d); err != nil {
+	if err := c.get(ctx, "/tv/"+url.PathEscape(id), url.Values{"append_to_response": {"external_ids,alternative_titles,translations"}}, 24*time.Hour, &d); err != nil {
 		return nil, err
 	}
 	e := d.entity(core.KindTV)
+	c.localize(&e, d.Translations)
 	if d.ExternalIDs.IMDbID != "" {
 		e.IDs["imdb"] = d.ExternalIDs.IMDbID
 	}
