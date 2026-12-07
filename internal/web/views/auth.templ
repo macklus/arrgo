@@ -1,31 +1,39 @@
 package views
 
-templ authForm(p Page, action, errMsg, button, pwAutocomplete string) {
-	@layout(p) {
+templ authForm(p Page, action, errMsg, button, pwAutocomplete, hint string) {
+	@authLayout(p, false) {
+		<div style="display: flex; flex-direction: column; gap: 4px; text-align: center">
+			<h1>{ p.Title }</h1>
+			<small>{ hint }</small>
+		</div>
 		if errMsg != "" {
 			<p role="alert">{ errMsg }</p>
 		}
 		<form method="post" action={ templ.SafeURL(action) }>
 			@csrfField(p)
-			<p><label>Username <input name="username" autocomplete="username" required/></label></p>
-			<p><label>Password <input name="password" type="password" autocomplete={ pwAutocomplete } required/></label></p>
-			<p><button type="submit">{ button }</button></p>
+			<label>Username <input name="username" autocomplete="username" required/></label>
+			<label>Password <input name="password" type="password" autocomplete={ pwAutocomplete } required/></label>
+			<button type="submit" class="primary">{ button }</button>
 		</form>
 	}
 }
 
 templ Login(p Page, errMsg string) {
-	@authForm(p, "/login", errMsg, "Log in", "current-password")
+	@authForm(p, "/login", errMsg, "Log in", "current-password", "Use your arrgo account")
 }
 
 templ Setup(p Page, errMsg string) {
-	@authForm(p, "/setup", errMsg, "Create", "new-password")
+	@authForm(p, "/setup", errMsg, "Create", "new-password", "Create the administrator account")
 }
 
 templ Home(p Page) {
 	@layout(p) {
-		<section id="dashboard" hx-get="/ui/dashboard" hx-trigger="load">
-			<p>Welcome to arrgo.</p>
-		</section>
+		<div id="dashboard" hx-get="/ui/dashboard" hx-trigger="load, every 60s" style="display: flex; flex-direction: column; gap: 20px">
+			<div class="stats">
+				for range 6 {
+					<div class="stat"><span class="skel" style="height: 32px; width: 60px"></span><span class="skel" style="height: 14px; width: 90px"></span></div>
+				}
+			</div>
+		</div>
 	}
 }

@@ -1,0 +1,27 @@
+# UI design
+
+The visual design was delivered as a package (stylesheet + prototype screens) and is
+integrated into the templ views.
+
+| File | Role |
+| --- | --- |
+| `internal/web/views/static/arrgo.css` | The design's stylesheet, **unchanged** (source of truth for tokens, element styles and the documented classes). Replace it as a whole when the design is updated. |
+| `internal/web/views/static/app.css` | Small additions for server-rendered pages: one form per action (inline forms), filter groups built from links, `[hidden]`, bare tables. |
+| `internal/web/views/static/arrgo.js` | Theme switch (Light / Dark / System, stored in the browser), `/` to focus the search, dropdown menus, keyboard navigation of live search results, `data-confirm`. |
+| `internal/web/views/static/logo.svg` | Optional. When present it replaces the "arrgo" text in the header and the login card (40 px high). |
+| `screens-reference/*.dc.html` | The prototype screens (markup reference; sample data is invented). |
+
+## How the views use it
+
+- Layout (`layout.templ`): `.hdr` header with brand, search (`.search-wrap`, live results in
+  `.dd` through htmx `/ui/search`), theme switch and user menu; `.nav` main menu with
+  `aria-current`; `.subnav` for Activity (Queue, Wanted, History, Blocklist) and `.pills` for the
+  Settings sections; `.ftr` footer. Login and setup use `body.auth` + `.auth-card`.
+- Statuses: `StatusClass` in `ui.templ` maps library and job states to `st-ok/miss/dl/upg/off`.
+- Libraries: `.posters` grid (`.square` for music) or a list (`?view=list`), `table.stack` turns
+  tables into cards on phones (secondary cells carry `data-label`).
+- Pages keep semantic HTML: the stylesheet styles elements first.
+
+Prototype features not implemented yet: the three-step setup with language and folder picker,
+the initial scan progress page, a per-account default page, week view of the calendar, drag to
+reorder qualities and custom format scores.

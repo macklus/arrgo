@@ -33,97 +33,52 @@ type General struct {
 
 templ Queue(p Page, rows []QueueRow) {
 	@layout(p) {
-		<section id="queue" hx-get="/ui/queue" hx-trigger="every 3s" hx-swap="innerHTML">
+		<div class="toolbar">
+			<span class="live">Auto-refresh every 3 s</span>
+		</div>
+		<div id="queue" class="box" hx-get="/ui/queue" hx-trigger="every 3s" hx-swap="innerHTML">
 			@QueueTable(p, rows)
-		</section>
+		</div>
 	}
 }
 
 templ QueueTable(p Page, rows []QueueRow) {
-	<table>
-		<thead><tr><th>Title</th><th>Release</th><th>State</th><th>Progress</th><th>Client</th><th>Message</th><th>Remove</th></tr></thead>
-		<tbody>
-			for _, r := range rows {
-				<tr>
-					<td><a href={ templ.SafeURL(r.URL) }>{ r.Title }</a></td>
-					<td>{ r.Job.Release.Title }</td>
-					<td>{ string(r.Job.State) }</td>
-					<td><progress max="100" value={ fmt.Sprintf("%.0f", r.Job.Progress) }>{ fmt.Sprintf("%.0f%%", r.Job.Progress) }</progress> { fmt.Sprintf("%.0f%%", r.Job.Progress) }</td>
-					<td>{ r.Job.Client }</td>
-					<td>{ r.Job.Error }</td>
-					<td>
-						if p.Can("admin") {
-							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/queue/%d/remove", r.Job.ID)) }>
-								@csrfField(p)
-								<label><input type="checkbox" name="block"/> blocklist</label>
-								<button type="submit">Remove</button>
-							</form>
-						}
-					</td>
-				</tr>
-			}
-		</tbody>
-	</table>
 	if len(rows) == 0 {
-		<p>The queue is empty.</p>
-	}
-}
-
-templ Wanted(p Page, rows []QueueRow) {
-	@layout(p) {
-		if p.Can("user") {
-			<form method="post" action="/wanted/search">
-				@csrfField(p)
-				<button type="submit">Search all</button>
-			</form>
-		}
-		<table>
-			<thead><tr><th>Title</th><th>Attempts</th><th>Last result</th><th>Waiting until</th></tr></thead>
+		<p style="padding: 16px">The queue is empty.</p>
+	} else {
+		<table class="stack">
+			<thead><tr><th scope="col">Title</th><th scope="col">Release</th><th scope="col">Status</th><th scope="col" style="width: 200px">Progress</th><th scope="col">Client</th><th scope="col">Message</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
 			<tbody>
 				for _, r := range rows {
 					<tr>
-						<td><a href={ templ.SafeURL(r.URL) }>{ r.Title }</a></td>
-						<td>{ fmt.Sprint(r.Job.Attempts) }</td>
-						<td>{ r.Job.Error }</td>
-						<td>{ when(r.Job.WaitUntil) }</td>
-					</tr>
-				}
-			</tbody>
-		</table>
-		if len(rows) == 0 {
-			<p>Nothing is wanted.</p>
-		}
-	}
-}
-
-templ History(p Page, h []store.HistoryEntry, page int) {
-	@layout(p) {
-		@historyTable(h)
-		<nav aria-label="Pages">
-			if page > 1 {
-				<a href={ templ.SafeURL(fmt.Sprintf("/history?page=%d", page-1)) }>Newer</a>
-			}
-			if len(h) == 100 {
-				<a href={ templ.SafeURL(fmt.Sprintf("/history?page=%d", page+1)) }>Older</a>
-			}
-		</nav>
-	}
-}
-
-templ Blocklist(p Page, b []store.BlockEntry) {
-	@layout(p) {
-		<table>
-			<thead><tr><th>When</th><th>Release</th><th>Reason</th><th>Remove</th></tr></thead>
-			<tbody>
-				for _, e := range b {
-					<tr>
-						<td>{ when(e.At) }</td>
-						<td>{ e.Title }</td>
-						<td>{ e.Reason }</td>
+						<td><a href={ templ.SafeURL(r.URL) } style="font-weight: 600">{ r.Title }</a></td>
+						<td class="full" style="max-width: 280px"><code>{ r.Job.Release.Title }</code>
+							if r.Job.Release.Parsed.Quality != "" {
+								<br/><small>{ r.Job.Release.Parsed.Quality }</small>
+							}
+						</td>
 						<td>
+							@statusBadge(string(r.Job.State))
+						</td>
+						<td class="full">
+							<div style="display: flex; flex-direction: column; gap: 5px">
+								<progress max="100" value={ fmt.Sprintf("%.0f", r.Job.Progress) } aria-label={ fmt.Sprintf("%.0f percent", r.Job.Progress) }></progress>
+								<small>{ fmt.Sprintf("%.0f%%", r.Job.Progress) }</small>
+							</div>
+						</td>
+						<td data-label="Client">{ r.Job.Client }</td>
+						<td data-label="Message">
+							if r.Job.Error != "" {
+								<span class="err">{ r.Job.Error }</span>
+							} else {
+								<small>—</small>
+							}
+						</td>
+						<td class="full" style="text-align: right">
 							if p.Can("admin") {
-								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/blocklist/%d/delete", e.ID)) }>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/queue/%d/remove", r.Job.ID)) }>
 									@csrfField(p)
+									<label><input type="checkbox" name="block"/> blocklist</label>
 									<button type="submit">Remove</button>
 								</form>
 							}
@@ -132,15 +87,104 @@ templ Blocklist(p Page, b []store.BlockEntry) {
 				}
 			</tbody>
 		</table>
-		if len(b) == 0 {
-			<p>The blocklist is empty.</p>
+	}
+}
+
+templ Wanted(p Page, rows []QueueRow) {
+	@layout(p) {
+		if p.Can("user") {
+			<div class="toolbar">
+				<small>{ fmt.Sprintf("%d items missing and monitored", len(rows)) }</small>
+				<form method="post" action="/wanted/search">
+					@csrfField(p)
+					<button type="submit" class="primary">
+						@iconSearch("15")
+						Search all
+					</button>
+				</form>
+			</div>
 		}
+		<div class="box">
+			if len(rows) == 0 {
+				<p style="padding: 16px">Nothing is wanted.</p>
+			} else {
+				<table class="stack">
+					<thead><tr><th scope="col">Title</th><th scope="col">Attempts</th><th scope="col">Last result</th><th scope="col">Waiting until</th></tr></thead>
+					<tbody>
+						for _, r := range rows {
+							<tr>
+								<td class="full"><a href={ templ.SafeURL(r.URL) } style="font-weight: 600">{ r.Title }</a></td>
+								<td data-label="Attempts">{ fmt.Sprint(r.Job.Attempts) }</td>
+								<td data-label="Last result"><small>{ r.Job.Error }</small></td>
+								<td data-label="Waiting until"><small>{ when(r.Job.WaitUntil) }</small></td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
+	}
+}
+
+templ History(p Page, h []store.HistoryEntry, page int) {
+	@layout(p) {
+		<div class="box">
+			@historyTable(h)
+		</div>
+		<nav aria-label="Pages" class="toolbar">
+			if page > 1 {
+				<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/history?page=%d", page-1)) }>Newer</a>
+			}
+			if len(h) == 100 {
+				<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/history?page=%d", page+1)) }>Older</a>
+			}
+		</nav>
+	}
+}
+
+templ Blocklist(p Page, b []store.BlockEntry) {
+	@layout(p) {
+		<div class="box">
+			if len(b) == 0 {
+				<p style="padding: 16px">The blocklist is empty.</p>
+			} else {
+				<table class="stack">
+					<thead><tr><th scope="col">When</th><th scope="col">Release</th><th scope="col">Reason</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+					<tbody>
+						for _, e := range b {
+							<tr>
+								<td data-label="When"><small>{ when(e.At) }</small></td>
+								<td class="full"><code>{ e.Title }</code></td>
+								<td data-label="Reason">{ e.Reason }</td>
+								<td class="full" style="text-align: right">
+									if p.Can("admin") {
+										<form method="post" action={ templ.SafeURL(fmt.Sprintf("/blocklist/%d/delete", e.ID)) }>
+											@csrfField(p)
+											<button type="submit">Remove</button>
+										</form>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
 	}
 }
 
 templ Components(p Page, seg string, comps []store.Component, specs []registry.Spec, st map[int64]SourceStatus) {
 	@layout(p) {
 		@backToSettings()
+		<section>
+			<h2>Add</h2>
+			<div class="pills">
+				for _, s := range specs {
+					<a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/new?type=%s", seg, s.Type)) }>+ { s.Label }</a>
+				}
+			</div>
+		</section>
+		<div class="box">
 		<table>
 			<thead>
 				<tr>
@@ -156,7 +200,13 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 					<tr>
 						<td><a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/%d", seg, c.ID)) }>{ c.Name }</a></td>
 						<td>{ c.Type }</td>
-						<td>{ yesNo(c.Enabled) }</td>
+						<td>
+							if c.Enabled {
+								<span class="st st-ok">Enabled</span>
+							} else {
+								<span class="st st-off">Disabled</span>
+							}
+						</td>
 						if seg == "sources" {
 							<td>{ fmt.Sprint(st[c.ID].Items) }</td>
 							<td>{ when(st[c.ID].LastOK) }</td>
@@ -179,18 +229,16 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 				}
 			</tbody>
 		</table>
+		</div>
+		if len(comps) == 0 {
+			<p class="hint">Nothing configured yet: add one above.</p>
+		}
 		if seg == "lists" {
 			<form method="post" action="/settings/lists/sync">
 				@csrfField(p)
 				<p><button type="submit">Sync every list now</button></p>
 			</form>
 		}
-		<h2>Add</h2>
-		<ul>
-			for _, s := range specs {
-				<li><a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/new?type=%s", seg, s.Type)) }>{ s.Label }</a></li>
-			}
-		</ul>
 	}
 }
 

@@ -11,6 +11,7 @@ package web
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -88,22 +89,24 @@ func New(o Options) *Server {
 	}
 	s := &Server{E: echo.New(), Sessions: sm, App: o.App, Events: o.Events, Limiter: o.Limiter, Log: o.Log, Version: o.Version, B: o.Backend}
 	s.settingsSections = []views.Link{
-		{Href: "/settings/general", Title: "General (metadata keys)"},
+		{Href: "/settings/general", Title: "General"},
 		{Href: "/settings/profiles", Title: "Quality profiles"},
 		{Href: "/settings/roots", Title: "Root folders"},
-		{Href: "/settings/sources", Title: "Sources (indexers)"},
+		{Href: "/settings/sources", Title: "Sources"},
 		{Href: "/settings/clients", Title: "Download clients"},
 		{Href: "/settings/mediaservers", Title: "Media servers"},
 		{Href: "/settings/lists", Title: "Import lists"},
-		{Href: "/settings/exclusions", Title: "Exclusion list"},
-		{Href: "/settings/parsing", Title: "Parsing (name rules)"},
-		{Href: "/settings/telegram", Title: "Telegram account"},
+		{Href: "/settings/exclusions", Title: "Exclusions"},
+		{Href: "/settings/parsing", Title: "Parsing"},
+		{Href: "/settings/telegram", Title: "Telegram"},
 		{Href: "/settings/packs", Title: "Packs"},
 		{Href: "/settings/notifiers", Title: "Notifications"},
 		{Href: "/settings/health", Title: "Health"},
 		{Href: "/settings/backups", Title: "Backups"},
 		{Href: "/settings/users", Title: "Users"},
+		{Href: "/library", Title: "Library tools"},
 	}
+	views.SettingsSections = s.settingsSections
 	e := s.E
 	// Honour X-Forwarded-For only from loopback and private networks (a local reverse proxy).
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
@@ -143,7 +146,8 @@ func New(o Options) *Server {
 			return echo.NewHTTPError(http.StatusForbidden, "invalid or missing CSRF token")
 		},
 	}))
-	ui.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(views.Static))))
+	staticFS, _ := fs.Sub(views.Static, "static")
+	ui.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
 	ui.GET("/setup", s.setupForm)
 	ui.POST("/setup", s.setupSubmit)
 	ui.GET("/login", s.loginForm)
@@ -153,6 +157,8 @@ func New(o Options) *Server {
 	app := ui.Group("", s.requireUser(auth.RoleViewer))
 	app.GET("/", s.home)
 	app.GET("/events", s.sse)
+	app.GET("/search", s.search)
+	app.GET("/ui/search", s.searchLive)
 	app.GET("/account", s.account)
 	app.POST("/account/password", s.accountPassword)
 	app.POST("/account/tokens", s.tokenCreate)
@@ -202,7 +208,7 @@ func csrfToken(c *echo.Context) string {
 
 // page builds the common data every full page needs.
 func (s *Server) page(c *echo.Context, title string) views.Page {
-	p := views.Page{Title: title, CSRF: csrfToken(c), Version: s.Version}
+	p := views.Page{Title: title, CSRF: csrfToken(c), Version: s.Version, Path: c.Request().URL.Path}
 	if u, ok := c.Get(ctxUser).(store.User); ok {
 		p.User, p.Role = u.Username, u.Role
 	}

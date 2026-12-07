@@ -11,6 +11,7 @@ with Telegram as a native source.
 Only features that work today are listed here.
 
 ### Web and users
+- Designed interface: header with a global search (library and new titles of every kind, live results with keyboard navigation, `/` to focus), main menu, light/dark/system theme, poster grids or lists, month calendar, mobile layout.
 - First-run `/setup` that creates the administrator.
 - Login/logout with server-side sessions stored in SQLite, CSRF protection on every form.
 - Roles `admin`, `user` and `viewer`.

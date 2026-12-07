@@ -1,0 +1,49 @@
+/* arrgo — additions to arrgo.css for the server-rendered pages.
+   arrgo.css is the design's file and stays untouched; this file adapts it to forms
+   posted to the server (one form per action) and to links used as filters. */
+
+/* The hidden attribute wins over the display of classes (.menu, .dd). */
+[hidden] { display: none !important; }
+
+/* The header search is a form: keep it in one row. */
+form.search { flex-direction: row; gap: 10px; }
+
+/* Action forms sit inline: in table cells, item actions, menus and toolbars. */
+td form, .acts form, .menu form, .toolbar form, form.inline, .dd-row form { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.menu form { display: flex; }
+.menu form button { width: 100%; }
+td > form + form { margin-left: 4px; }
+
+/* Filter groups built from links (GET) instead of buttons. */
+.seg a { min-height: 32px; padding: 4px 12px; border-radius: var(--radius); color: var(--text-2); font-weight: 550; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.seg a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.seg a[aria-current="page"] { background: var(--surface-3); color: var(--text); }
+
+/* The page title row also holds the count next to it. */
+.page-head { justify-content: flex-start; align-items: baseline; }
+
+/* Old-style paragraphs around form controls keep the form rhythm. */
+form > p { display: flex; flex-direction: column; gap: 6px; }
+form > p:has(> button) { flex-direction: row; gap: 8px; }
+
+/* Icon buttons drawn with links. */
+a.ib { display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: var(--radius); }
+
+/* Lists from the old pages. */
+main > ul, section > ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+ul.plain { padding-left: 0; }
+
+/* Tables placed straight in the page (settings lists) get the card look of .box. */
+main > table, main > form > table { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+main > table th, main > form > table th { background: var(--surface); }
+section > table { border-collapse: collapse; }
+/* Settings cards on the index reuse .stat. */
+.stats .stat .stat-l + small { margin-top: 2px; }
+
+/* Phones: year and status of a poster wrap instead of overlapping. */
+@media (max-width: 640px) {
+  .poster .meta { flex-wrap: wrap; gap: 2px 8px; }
+}
+
+/* The login/setup card is a <main>: it must not stretch like the page main. */
+main.auth-card { flex: none; padding: 28px; margin: 0; }

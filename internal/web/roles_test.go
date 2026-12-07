@@ -63,7 +63,7 @@ func TestRolesSeeOnlyWhatTheyMay(t *testing.T) {
 	alice2, _ := a.UserByName(context.Background(), "alice")
 	a.UpdateUser(context.Background(), alice2.ID, "viewer", false)
 	_, body = alice.get("/account")
-	if !strings.Contains(body, "(viewer)") {
+	if !strings.Contains(body, "User menu: alice, Viewer") {
 		t.Fatal("role change should apply at once")
 	}
 	a.UpdateUser(context.Background(), alice2.ID, "viewer", true)

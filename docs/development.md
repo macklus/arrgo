@@ -82,4 +82,4 @@ internal/integration integration tests (build tag integration)
 
 - `context.Context` on everything that does I/O; errors wrapped with `%w`.
 - Never edit an applied migration: add `internal/store/migrations/<db>/NNNN_*.sql`.
-- No CSS or design: semantic HTML and HTMX only.
+- UI: semantic HTML + HTMX styled by the design stylesheet `arrgo.css` (kept as delivered), `app.css` (additions) and `arrgo.js`. See [dev/design](dev/design/README.md). A `logo.svg` in `internal/web/views/static/` replaces the text logo.

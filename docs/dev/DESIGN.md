@@ -20,7 +20,7 @@ A Go web application, a single binary, that replaces Sonarr, Radarr, Lidarr, Rea
 | Language | Go 1.24+, `CGO_ENABLED=0` |
 | Web | Echo v5 (`github.com/labstack/echo/v5`), handlers `func(c *echo.Context) error` |
 | Sessions | `github.com/alexedwards/scs/v2`, own store on `app.db` (`internal/web/sessionstore.go`) |
-| Views | templ (`github.com/a-h/templ`) + HTMX; SSE for live data. **No CSS or design** for now |
+| Views | templ (`github.com/a-h/templ`) + HTMX; SSE for live data. Design: `static/arrgo.css` (see `docs/dev/design/`) |
 | SQLite | `modernc.org/sqlite` (no cgo), WAL, one writer per DB |
 | Config | YAML (`gopkg.in/yaml.v3`) in `/config/config.yaml` |
 | Passwords | argon2id (`golang.org/x/crypto/argon2`) |

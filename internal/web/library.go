@@ -75,6 +75,7 @@ func (s *Server) libraryRoutes(viewer, user, admin *echo.Group) {
 		admin.POST(base+"/add", func(c *echo.Context) error { return s.addSubmit(c, k) })
 		admin.POST(base+"/:id/grab", func(c *echo.Context) error { return s.grab(c, k) })
 		admin.POST(base+"/:id/edit", func(c *echo.Context) error { return s.editEntity(c, k) })
+		admin.POST(base+"/:id/monitor", func(c *echo.Context) error { return s.toggleMonitor(c, k) })
 		admin.POST(base+"/:id/delete", func(c *echo.Context) error { return s.deleteEntity(c, k) })
 	}
 }
@@ -139,7 +140,10 @@ func (s *Server) libraryList(c *echo.Context, k core.MediaKind) error {
 		}
 		rows = kept
 	}
-	return render(c, http.StatusOK, views.Library(p, string(k), kindPaths[k], rows, c.QueryParam("q"), filter))
+	p.Sub = fmt.Sprintf("%d shown", len(rows))
+	lf := views.LibraryFilter{Query: c.QueryParam("q"), Filter: filter, Tag: c.QueryParam("tag"), List: c.QueryParam("view") == "list",
+		Back: c.Request().URL.RequestURI()}
+	return render(c, http.StatusOK, views.Library(p, string(k), kindPaths[k], rows, lf))
 }
 
 func (s *Server) entityRow(ctx context.Context, e core.Entity) views.EntityRow {
@@ -243,6 +247,15 @@ func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
 			}
 			row.Key = lookupKey(r)
 			f.Results = append(f.Results, row)
+		}
+		// Coming from the header search with one result chosen: show only that one.
+		if key := c.QueryParam("key"); key != "" {
+			for _, r := range f.Results {
+				if r.Key == key {
+					f.Results = []views.LookupRow{r}
+					break
+				}
+			}
 		}
 	}
 	return render(c, http.StatusOK, views.Add(p, f))
@@ -449,6 +462,31 @@ func (s *Server) editEntity(c *echo.Context, k core.MediaKind) error {
 		_ = s.B.Engine.EnsureJobs(ctx, e.ID)
 	}
 	return s.redirect(c, entityURL(e), "Saved.")
+}
+
+// toggleMonitor flips the monitored flag from the library grid and goes back to it.
+func (s *Server) toggleMonitor(c *echo.Context, k core.MediaKind) error {
+	ctx := c.Request().Context()
+	e, err := s.loadEntity(c, k)
+	if err != nil {
+		return err
+	}
+	e.Monitored = !e.Monitored
+	if _, err := s.App.SaveEntity(ctx, e); err != nil {
+		return err
+	}
+	msg := views.EntityTitle(e) + " is no longer monitored."
+	if e.Monitored {
+		msg = views.EntityTitle(e) + " is monitored."
+		if s.B != nil && s.B.Engine != nil {
+			_ = s.B.Engine.EnsureJobs(ctx, e.ID)
+		}
+	}
+	back := c.FormValue("back")
+	if !strings.HasPrefix(back, "/"+kindPaths[k]) {
+		back = "/" + kindPaths[k]
+	}
+	return s.redirect(c, back, msg)
 }
 
 func (s *Server) deleteEntity(c *echo.Context, k core.MediaKind) error {

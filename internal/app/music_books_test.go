@@ -144,7 +144,7 @@ func TestAlbumAndBookEndToEnd(t *testing.T) {
 	if files, _ := a.Repo.FilesForEntity(ctx, al.ID); len(files) != 2 {
 		t.Fatalf("album files %d", len(files))
 	}
-	if p := w.page("/music"); !strings.Contains(p, "Radiohead - OK Computer (1997)") || !strings.Contains(p, "downloaded") {
+	if p := w.page("/music"); !strings.Contains(p, "Radiohead - OK Computer (1997)") || !strings.Contains(p, "Downloaded") {
 		t.Fatalf("music page: %s", p)
 	}
 }

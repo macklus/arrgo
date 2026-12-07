@@ -33,7 +33,8 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 		for _, key := range []string{"release_date", "digital_release"} {
 			if d, ok := in(m.Extra[key]); ok {
 				out = append(out, views.CalendarEntry{Date: d, Title: views.EntityTitle(m), What: strings.ReplaceAll(key, "_", " "),
-					URL: entityURL(m), HasFile: s.App.HasFile(ctx, m.ID), UID: fmt.Sprintf("arrgo-%d-%s", m.ID, key)})
+					URL: entityURL(m), HasFile: s.App.HasFile(ctx, m.ID), UID: fmt.Sprintf("arrgo-%d-%s", m.ID, key),
+					Kind: string(m.Kind), Image: m.ImageRefs["poster"]})
 			}
 		}
 	}
@@ -43,7 +44,8 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 		for _, ep := range eps {
 			if d, ok := in(ep.Extra["air_date"]); ok {
 				out = append(out, views.CalendarEntry{Date: d, Title: views.ChildTitle(sr, ep), What: "airs", URL: entityURL(sr),
-					HasFile: s.App.HasFile(ctx, ep.ID), Monitored: ep.Monitored, UID: fmt.Sprintf("arrgo-%d", ep.ID)})
+					HasFile: s.App.HasFile(ctx, ep.ID), Monitored: ep.Monitored, UID: fmt.Sprintf("arrgo-%d", ep.ID),
+					Kind: string(sr.Kind), Image: sr.ImageRefs["poster"]})
 			}
 		}
 	}
@@ -59,8 +61,20 @@ func calendarRange(c *echo.Context) (time.Time, time.Time) {
 }
 
 func (s *Server) calendarPage(c *echo.Context) error {
-	from, to := calendarRange(c)
-	return render(c, http.StatusOK, views.Calendar(s.settingsPage(c, "Calendar"), s.calendar(c.Request().Context(), from, to)))
+	today := nowFunc().UTC().Truncate(24 * time.Hour)
+	v := views.CalendarView{Today: today, Agenda: c.QueryParam("view") == "agenda"}
+	if v.Agenda {
+		from, to := calendarRange(c)
+		v.Entries = s.calendar(c.Request().Context(), from, to)
+	} else {
+		v.Month = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+		if m, err := time.Parse("2006-01", c.QueryParam("month")); err == nil {
+			v.Month = m
+		}
+		// The grid shows whole weeks around the month.
+		v.Entries = s.calendar(c.Request().Context(), v.Month.AddDate(0, 0, -7), v.Month.AddDate(0, 1, 7))
+	}
+	return render(c, http.StatusOK, views.Calendar(s.settingsPage(c, "Calendar"), v))
 }
 
 func (s *Server) apiCalendar(c *echo.Context) error {

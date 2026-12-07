@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>arrgo — Search dropdown</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#4aa3ff}a:hover{color:#7dbcff}
+.t-dark{--bg:#121519;--surface:#1a1e24;--surface-2:#222730;--surface-3:#2b313b;--border:#2c333d;--border-strong:#3d4552;--text:#e7e9ec;--text-2:#b4bcc6;--text-3:#8f98a5;--accent:#4aa3ff;--accent-strong:#7dbcff;--on-accent:#0b1220;--ok:#3fbf7f;--miss:#f0645c;--dl:#4aa3ff;--upg:#f0a742;--off:#8f98a5;--focus:#7dbcff;--shadow:0 16px 40px rgba(0,0,0,.5);color-scheme:dark}
+.t-light{--bg:#f4f5f7;--surface:#ffffff;--surface-2:#f1f3f6;--surface-3:#e4e8ee;--border:#dde1e7;--border-strong:#c3c9d2;--text:#16191d;--text-2:#3f4753;--text-3:#5d6573;--accent:#1d64c9;--accent-strong:#164f9f;--on-accent:#ffffff;--ok:#18794e;--miss:#c4322a;--dl:#1d64c9;--upg:#9a5700;--off:#5d6573;--focus:#1d64c9;--shadow:0 16px 40px rgba(16,24,40,.16);color-scheme:light}
+.app{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+.app *{box-sizing:border-box}
+.app a{color:var(--accent);text-decoration:none}
+.app a:hover{color:var(--accent-strong);text-decoration:underline}
+.app h1{font-size:22px;line-height:1.25;margin:0;font-weight:650;letter-spacing:-0.01em}
+.app h2{font-size:15px;line-height:1.3;margin:0;font-weight:600}
+.app p{margin:0}
+.app ul{margin:0;padding:0;list-style:none}
+.app main{flex:1;width:100%;max-width:1360px;margin:0 auto;padding:24px 32px 40px;display:flex;flex-direction:column;gap:20px}
+.app input{font:inherit;font-weight:400;color:var(--text);background:var(--bg);border:1px solid var(--border-strong);border-radius:7px;padding:7px 10px;min-height:36px}
+.app button{font:inherit;font-size:13px;font-weight:600;border-radius:7px;padding:7px 14px;min-height:36px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.app button:hover{background:var(--surface-3)}
+.app :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.app small{color:var(--text-3);font-size:12px;font-weight:400}
+.app kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:3px 6px;color:var(--text-3)}
+.hdr{background:var(--surface);border-bottom:1px solid var(--border);position:relative;z-index:5}
+.hdr-top{max-width:1360px;margin:0 auto;padding:12px 32px;display:flex;align-items:center;gap:24px}
+.brand{height:40px;width:112px;flex:none;border:1.5px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;letter-spacing:-.02em;color:var(--text)!important;text-decoration:none!important}
+.search-wrap{flex:1;max-width:760px;margin:0 auto;position:relative}
+.search{display:flex;align-items:center;gap:10px;height:44px;padding:0 8px 0 14px;background:var(--bg);border:1px solid var(--accent);border-radius:10px;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+.search input{flex:1;border:0;background:transparent;min-height:0;padding:0;font-size:15px;outline:none;min-width:0}
+.search svg{color:var(--text-3);flex:none}
+.clear{min-height:28px!important;width:28px;padding:0!important;background:transparent!important;border-color:transparent!important;color:var(--text-3)!important}
+.user{background:transparent!important;border-color:transparent!important;gap:10px!important;padding:4px 6px!important}
+.theme-sel{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--bg);flex:none}
+.theme-sel button{min-height:32px!important;width:32px;padding:0!important;background:transparent!important;border:1px solid transparent!important;color:var(--text-3)!important;border-radius:7px!important;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.theme-sel button:hover{color:var(--text)!important}
+.theme-sel button[aria-pressed=true]{background:var(--surface-3)!important;color:var(--text)!important}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--surface-3);color:var(--text-2);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.nav{max-width:1360px;margin:0 auto;padding:0 20px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.nav a{color:var(--text-2)!important;text-decoration:none!important;padding:10px 12px 11px;font-weight:550;font-size:14px;border-bottom:2px solid transparent;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.nav a[aria-current=page]{color:var(--text)!important;border-bottom-color:var(--accent)}
+.ftr{border-top:1px solid var(--border);padding:14px 32px;text-align:center;font-size:12px;color:var(--text-3)}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.st-ok{color:var(--ok)}.st-miss{color:var(--miss)}.st-dl{color:var(--dl)}.st-upg{color:var(--upg)}.st-off{color:var(--off)}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:2px;color:var(--text)!important;text-decoration:none!important}
+.stat-n{font-size:28px;line-height:1.15;font-weight:650;font-variant-numeric:tabular-nums}
+.stat-l{font-size:13px;color:var(--text-2);font-weight:550}
+.dd{position:absolute;top:calc(100% + 8px);left:0;right:0;background:var(--surface);border:1px solid var(--border-strong);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;text-align:left}
+.tabs{display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--border);overflow-x:auto}
+.tabs button{min-height:30px;padding:4px 10px;background:transparent;border-color:transparent;color:var(--text-2);font-weight:550;border-radius:6px}
+.tabs button[aria-selected=true]{background:var(--surface-3);color:var(--text)}
+.tabs button span{color:var(--text-3);font-weight:500;font-size:12px}
+.grp{padding:10px 8px 6px}
+.grp-h{display:flex;align-items:baseline;justify-content:space-between;padding:0 8px 6px;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
+.grp-h small{text-transform:none;letter-spacing:0}
+.row{display:flex;align-items:center;gap:12px;padding:6px 8px;border-radius:8px;color:var(--text)!important;text-decoration:none!important}
+.row:hover,.row.hl{background:var(--surface-2)}
+.row .th{width:32px;border-radius:4px;flex:none}
+.row .tt{display:flex;flex-direction:column;flex:1;min-width:0}
+.row strong{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.add{min-height:30px!important;padding:4px 12px!important}
+.dd-f{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--border);background:var(--surface-2);font-size:13px}
+.scrim{position:absolute;inset:0;background:color-mix(in srgb,var(--bg) 55%,transparent);z-index:2}
+.app .acts .more-btn{display:none}
+@media (max-width:640px){
+.hdr-top{flex-wrap:wrap;padding:10px 12px 10px 16px;gap:10px}
+.brand{width:96px!important;height:36px!important}
+.search,.search-wrap{order:3;flex-basis:100%;max-width:none;margin:0}
+.search kbd{display:none}
+.theme-sel{margin-left:auto}
+.theme-sel button{width:40px!important;min-height:40px!important}
+.user{padding:2px!important}
+.user > span:not(.avatar),.user > svg{display:none!important}
+.nav{padding:0 6px}
+.nav a{padding:10px 10px 11px}
+.app main{padding:16px 16px 28px;gap:16px}
+.app h1{font-size:20px}
+.app section{padding:14px}
+.app summary{flex-wrap:wrap}
+.app [style*="justify-content: space-between"]{flex-wrap:wrap}
+.hero-poster{width:120px!important}
+.posters{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:16px 10px!important}
+.art{font-size:12px!important;padding:8px 7px 10px!important}
+.acts .ib:not(.mon-btn):not(.more-btn){display:none}
+.acts .ib{width:40px;min-height:40px!important}
+.app .acts .more-btn{display:inline-flex}
+table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+table.stack thead{position:absolute;left:-9999px}
+table.stack tr{border-bottom:1px solid var(--border);padding:12px 4px;display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+table.stack tr:last-child{border-bottom:0}
+table.stack td{padding:0!important;border:0!important;max-width:none!important;text-align:left!important;width:auto}
+table.stack td[data-label]{display:flex;justify-content:space-between;gap:12px;grid-column:1 / -1}
+table.stack td[data-label]::before{content:attr(data-label);color:var(--text-3);font-size:12px;flex:none}
+table.stack td.full{grid-column:1 / -1}
+table.stack tbody tr:hover td{background:transparent}
+.dd-f > span{display:none}
+.actions{flex-wrap:wrap}
+.types{grid-template-columns:1fr!important}
+.card{padding:20px!important}
+.ftr{padding:14px 16px}
+}
+</style>
+</helmet>
+<div class="app {{themeClass}}">
+<header class="hdr">
+<div class="hdr-top">
+<a class="brand" href="Main.dc.html" aria-label="arrgo — go to Home">arrgo</a>
+<div class="search-wrap">
+<form class="search" role="search">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input type="search" aria-label="Search movies, series, music, books" placeholder="Search movies, series, music, books..." defaultValue="harbor" aria-expanded="true" aria-controls="live-results">
+<button type="button" class="clear" aria-label="Clear search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+</form>
+<div class="dd" id="live-results" role="listbox" aria-label="Search results">
+<div class="tabs" role="tablist" aria-label="Filter by type">
+<sc-for list="{{tabs}}" as="tb" hint-placeholder-count="5">
+<button type="button" role="tab" aria-selected="{{tb.sel}}" onClick="{{tb.pick}}">{{tb.label}} <span>{{tb.n}}</span></button>
+</sc-for>
+</div>
+<div class="grp">
+<div class="grp-h"><span>In your library</span><small>{{libCount}}</small></div>
+<sc-if value="{{libEmpty}}" hint-placeholder-val="{{ false }}"><p style="padding: 6px 8px 8px; font-size: 13px; color: var(--text-3)">Nothing in your library matches.</p></sc-if>
+<sc-for list="{{lib}}" as="it" hint-placeholder-count="4">
+<a class="row {{it.hl}}" href="{{it.href}}" role="option">
+<span class="th" style="background: {{it.c}}; height: {{it.h}}px"></span>
+<span class="tt"><strong>{{it.t}}</strong><small>{{it.meta}}</small></span>
+<span class="st {{it.sc}}">{{it.st}}</span>
+</a>
+</sc-for>
+</div>
+<div class="grp" style="border-top: 1px solid var(--border)">
+<div class="grp-h"><span>Add new</span><small>TMDB · MusicBrainz · Open Library</small></div>
+<sc-if value="{{newEmpty}}" hint-placeholder-val="{{ false }}"><p style="padding: 6px 8px 8px; font-size: 13px; color: var(--text-3)">No new matches.</p></sc-if>
+<sc-for list="{{fresh}}" as="it" hint-placeholder-count="5">
+<div class="row" role="option">
+<span class="th" style="background: {{it.c}}; height: {{it.h}}px"></span>
+<span class="tt"><strong>{{it.t}}</strong><small>{{it.meta}}</small></span>
+<button type="button" class="add" aria-label="Add {{it.t}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add</button>
+</div>
+</sc-for>
+</div>
+<div class="dd-f">
+<a href="SearchResults.dc.html" style="font-weight: 600">See all results for “harbor”</a>
+<span style="display: flex; gap: 12px; align-items: center"><small><kbd>↵</kbd> all results</small><small><kbd>↑</kbd> <kbd>↓</kbd> move</small><small><kbd>Esc</kbd> close</small></span>
+</div>
+</div>
+</div>
+<div class="theme-sel" role="group" aria-label="Theme"><button type="button" aria-pressed="{{isLight}}" onClick="{{setLight}}" aria-label="Light theme" title="Light"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><button type="button" aria-pressed="{{isDark}}" onClick="{{setDark}}" aria-label="Dark theme" title="Dark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg></button><button type="button" aria-pressed="{{isSystem}}" onClick="{{setSystem}}" aria-label="Match system theme" title="System"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button></div>
+<button type="button" class="user" aria-haspopup="menu" aria-label="User menu: admin, Admin"><span class="avatar" aria-hidden="true">AD</span><span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.2"><span>admin</span><small>Admin</small></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+</div>
+<nav class="nav" aria-label="Main">
+<a href="Main.dc.html" aria-current="page">Home</a>
+<a href="Movies.dc.html">Movies</a>
+<a href="Series.dc.html">TV</a>
+<a href="Music.dc.html">Music</a>
+<a href="Books.dc.html">Books</a>
+<a href="Queue.dc.html">Activity</a>
+<a href="Requests.dc.html">Requests</a>
+<a href="Calendar.dc.html">Calendar</a>
+<a href="Settings.dc.html">Settings</a>
+</nav>
+</header>
+<main style="position: relative">
+<div class="scrim" aria-hidden="true"></div>
+<h1>Home</h1>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px">
+<div class="stat"><span class="stat-n">412</span><span class="stat-l">Movies</span></div>
+<div class="stat"><span class="stat-n">87</span><span class="stat-l">Series</span></div>
+<div class="stat"><span class="stat-n">1,204</span><span class="stat-l">Albums</span></div>
+<div class="stat"><span class="stat-n">316</span><span class="stat-l">Books</span></div>
+<div class="stat"><span class="stat-n">23</span><span class="stat-l">Wanted</span></div>
+<div class="stat"><span class="stat-n">4</span><span class="stat-l">In queue</span></div>
+</div>
+<div style="height: 420px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border)"></div>
+</main>
+<footer class="ftr">arrgo v[VERSION]</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","system"],"default":"dark"},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+themeVals(def) {
+const mode = (this.state && this.state.mode) || this.props.theme || def;
+const sysLight = mode === 'system' && typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+const light = mode === 'light' || sysLight;
+return {
+themeClass: light ? 't-light' : 't-dark',
+isLight: mode === 'light', isDark: mode === 'dark', isSystem: mode === 'system',
+setLight: () => this.setState({ mode: 'light' }), setDark: () => this.setState({ mode: 'dark' }), setSystem: () => this.setState({ mode: 'system' })
+};
+}
+renderVals() {
+const tab = (this.state && this.state.tab) || 'all';
+const LIB = [
+{ t: 'Harbor Lights', type: 'movie', meta: 'Movie · 2019', st: 'Downloaded', sc: 'st-ok', c: '#2c3e50', h: 48, href: 'Movies.dc.html' },
+{ t: 'Harbor Lights 2: Undertow', type: 'movie', meta: 'Movie · 2024 · WEBDL-720p', st: 'Upgrade available', sc: 'st-upg', c: '#3b4a6b', h: 48, href: 'Movies.dc.html' },
+{ t: 'The Harbor', type: 'tv', meta: 'Series · 2021– · 2 seasons', st: '3 missing', sc: 'st-miss', c: '#2f5a52', h: 48, href: 'Series.dc.html' },
+{ t: 'Harbor Songs', type: 'music', meta: 'Album · Wren Alder · 2018', st: 'Downloading 41%', sc: 'st-dl', c: '#6b4a2f', h: 32, href: '#' }
+];
+const NEW = [
+{ t: 'Harbor Master', type: 'tv', meta: 'Series · 2023 · TMDB', c: '#4b3f72', h: 48 },
+{ t: 'Harbor of Glass', type: 'movie', meta: 'Movie · 2016 · TMDB', c: '#6a2f3a', h: 48 },
+{ t: 'Harbor Nights', type: 'music', meta: 'Album · The Lantern Club · 2022', c: '#355c3a', h: 32 },
+{ t: 'The Harbor Keeper', type: 'book', meta: 'Book · Ines Calloway · 2014', c: '#5a3d55', h: 48 },
+{ t: 'A Harbor in Winter', type: 'book', meta: 'Book · Tomás Reyna · 2020', c: '#3d5566', h: 48 }
+];
+const by = (xs) => tab === 'all' ? xs : xs.filter((x) => x.type === tab);
+const all = LIB.concat(NEW);
+const count = (k) => k === 'all' ? all.length : all.filter((x) => x.type === k).length;
+const tabs = [['all', 'All'], ['movie', 'Movies'], ['tv', 'TV'], ['music', 'Music'], ['book', 'Books']].map(([k, label]) => ({
+label, n: String(count(k)), sel: tab === k, pick: () => this.setState({ tab: k })
+}));
+const lib = by(LIB).map((x, i) => ({ ...x, hl: i === 0 ? 'hl' : '' }));
+const fresh = by(NEW);
+return {
+...this.themeVals('dark'),
+tabs, lib, fresh,
+libCount: lib.length + ' found', libEmpty: lib.length === 0, newEmpty: fresh.length === 0
+};
+}
+}
+</script>
+</body>
+</html>

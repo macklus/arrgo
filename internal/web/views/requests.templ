@@ -25,23 +25,26 @@ type RequestForm struct {
 
 templ Requests(p Page, rows []RequestRow, status string, roots []store.RootFolder, profiles []store.Profile) {
 	@layout(p) {
-		if p.Can("user") {
-			<p>
-				New request:
-				<a href="/requests/new?kind=movie">movie</a>,
-				<a href="/requests/new?kind=tv">series</a>,
-				<a href="/requests/new?kind=music">album</a>,
-				<a href="/requests/new?kind=book">book</a>
-			</p>
-		}
-		<nav aria-label="Request status">
-			<a href="/requests">all</a> ·
-			<a href="/requests?status=pending">pending</a> ·
-			<a href="/requests?status=approved">approved</a> ·
-			<a href="/requests?status=available">available</a> ·
-			<a href="/requests?status=declined">declined</a>
-		</nav>
-		<table>
+		<div class="toolbar">
+			<nav class="seg" aria-label="Request status">
+				<a href="/requests" { current(status == "")... }>All</a>
+				<a href="/requests?status=pending" { current(status == "pending")... }>Pending</a>
+				<a href="/requests?status=approved" { current(status == "approved")... }>Approved</a>
+				<a href="/requests?status=available" { current(status == "available")... }>Available</a>
+				<a href="/requests?status=declined" { current(status == "declined")... }>Declined</a>
+			</nav>
+			if p.Can("user") {
+				<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+					<small>New request:</small>
+					<a class="btn primary" href="/requests/new?kind=movie">movie</a>
+					<a class="btn" href="/requests/new?kind=tv">series</a>
+					<a class="btn" href="/requests/new?kind=music">album</a>
+					<a class="btn" href="/requests/new?kind=book">book</a>
+				</div>
+			}
+		</div>
+		<div class="box">
+		<table class="stack">
 			<thead><tr><th>Requested</th><th>Kind</th><th>By</th><th>When</th><th>Status</th><th>Actions</th></tr></thead>
 			<tbody>
 				for _, r := range rows {
@@ -53,11 +56,11 @@ templ Requests(p Page, rows []RequestRow, status string, roots []store.RootFolde
 								{ requestTitle(r.Request) }
 							}
 						</td>
-						<td>{ string(r.Request.Kind) }</td>
-						<td>{ r.Request.Username }</td>
-						<td>{ when(r.Request.CreatedAt) }</td>
+						<td data-label="Kind">{ string(r.Request.Kind) }</td>
+						<td data-label="By">{ r.Request.Username }</td>
+						<td data-label="When"><small>{ when(r.Request.CreatedAt) }</small></td>
 						<td>
-							{ r.Request.Status }
+							@statusBadge(r.Request.Status)
 							if r.Request.DecidedBy != "" {
 								<br/><small>by { r.Request.DecidedBy }</small>
 							}
@@ -113,8 +116,9 @@ templ Requests(p Page, rows []RequestRow, status string, roots []store.RootFolde
 			</tbody>
 		</table>
 		if len(rows) == 0 {
-			<p>No requests.</p>
+			<p style="padding: 16px">No requests.</p>
 		}
+		</div>
 	}
 }
 

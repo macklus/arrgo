@@ -1,0 +1,79 @@
+package views
+
+import "strings"
+
+// Shared pieces of the design: status badges, thumbnails, posters, icons.
+
+// StatusClass maps a library or job status to its badge colour (see arrgo.css section 8).
+func StatusClass(status string) string {
+	s := strings.ToLower(status)
+	switch {
+	case s == "downloaded", s == "available", s == "imported", s == "approved":
+		return "st-ok"
+	case s == "missing", s == "failed", s == "declined", strings.Contains(s, "error"):
+		return "st-miss"
+	case s == "unmonitored", s == "wanted", s == "pending", s == "":
+		return "st-off"
+	case s == "upgradable", s == "stalled", s == "delayed", s == "partial":
+		return "st-upg"
+	case strings.Contains(s, " of "):
+		// "3 of 10 episodes"
+		var have, all int
+		if n, _ := fmtSscan(s, &have, &all); n == 2 && have == all && all > 0 {
+			return "st-ok"
+		}
+		return "st-upg"
+	}
+	return "st-dl" // grabbed, downloading, importing, searching...
+}
+
+// barClass is the colour of the strip under a poster.
+func barClass(status string) string { return "bar " + strings.TrimPrefix(StatusClass(status), "st-") }
+
+func statusText(status string) string {
+	if status == "" {
+		return "Unknown"
+	}
+	return strings.ToUpper(status[:1]) + status[1:]
+}
+
+templ statusBadge(status string) {
+	<span class={ "st", StatusClass(status) }>{ statusText(status) }</span>
+}
+
+// thumb is a small poster in lists; square for albums.
+templ thumb(src string, square bool) {
+	if src != "" {
+		<img class={ "thumb", templ.KV("square", square) } src={ src } alt="" loading="lazy"/>
+	} else {
+		<span class={ "thumb", templ.KV("square", square) } aria-hidden="true"></span>
+	}
+}
+
+templ noImageIcon() {
+	<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="m21 16-5-5-9 9"></path></svg>
+}
+
+// art is a poster or cover linking to its page, with the status strip.
+templ art(href, src, status, missing string) {
+	if src != "" {
+		<a class="art" href={ templ.SafeURL(href) }>
+			<img src={ src } alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg');this.remove()"/>
+			<span class={ barClass(status) }></span>
+		</a>
+	} else {
+		<a class="art noimg" href={ templ.SafeURL(href) }>
+			@noImageIcon()
+			<span>{ missing }</span>
+			<span class={ barClass(status) }></span>
+		</a>
+	}
+}
+
+templ iconSearch(size string) {
+	<svg width={ size } height={ size } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+}
+
+templ iconPlus() {
+	<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+}

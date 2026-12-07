@@ -131,7 +131,7 @@ func TestSetupLoginHome(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
 		t.Fatalf("setup: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if resp, body := b.get("/"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Signed in as") {
+	if resp, body := b.get("/"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "User menu: admin, Admin") {
 		t.Fatalf("home after setup: %d", resp.StatusCode)
 	}
 	// /setup is closed once a user exists.
@@ -215,5 +215,20 @@ func TestAPIToken(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("health: %d", resp.StatusCode)
+	}
+}
+
+// The stylesheet and scripts are served from the binary.
+func TestStaticAssets(t *testing.T) {
+	ts, _ := testServer(t)
+	for path, ctype := range map[string]string{"/static/arrgo.css": "text/css", "/static/app.css": "text/css", "/static/arrgo.js": "javascript"} {
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), ctype) {
+			t.Errorf("%s: %d %s", path, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
 	}
 }

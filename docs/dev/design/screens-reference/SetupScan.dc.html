@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>arrgo — Scanning your library</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1d64c9}a:hover{color:#164f9f}
+.t-dark{--bg:#121519;--surface:#1a1e24;--surface-2:#222730;--surface-3:#2b313b;--border:#2c333d;--border-strong:#3d4552;--text:#e7e9ec;--text-2:#b4bcc6;--text-3:#8f98a5;--accent:#4aa3ff;--accent-strong:#7dbcff;--on-accent:#0b1220;--ok:#3fbf7f;--miss:#f0645c;--dl:#4aa3ff;--upg:#f0a742;--off:#8f98a5;--focus:#7dbcff;--shadow:0 16px 40px rgba(0,0,0,.45);color-scheme:dark}
+.t-light{--bg:#f4f5f7;--surface:#ffffff;--surface-2:#f1f3f6;--surface-3:#e4e8ee;--border:#dde1e7;--border-strong:#c3c9d2;--text:#16191d;--text-2:#3f4753;--text-3:#5d6573;--accent:#1d64c9;--accent-strong:#164f9f;--on-accent:#ffffff;--ok:#18794e;--miss:#c4322a;--dl:#1d64c9;--upg:#9a5700;--off:#5d6573;--focus:#1d64c9;--shadow:0 16px 40px rgba(16,24,40,.12);color-scheme:light}
+.app{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:40px 16px}
+.app *{box-sizing:border-box}
+.app a{color:var(--accent);text-decoration:none}
+.app a:hover{color:var(--accent-strong);text-decoration:underline}
+.app h1{font-size:20px;line-height:1.25;margin:0;font-weight:650}
+.app h2{font-size:12px;margin:0;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
+.app p{margin:0}
+.app ul{margin:0;padding:0;list-style:none}
+.app label{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:13px;font-weight:500}
+.app input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent);margin:2px 0 0;flex:none}
+.app button,.app .btn{font:inherit;font-size:14px;font-weight:600;border-radius:7px;padding:9px 14px;min-height:42px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text)!important;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;text-decoration:none!important}
+.app button:hover,.app .btn:hover{background:var(--surface-3)}
+.app .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)!important}
+.app :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.app small{color:var(--text-3);font-size:12px;font-weight:400}
+.app code{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text-2);word-break:break-all}
+.app progress{appearance:none;-webkit-appearance:none;width:100%;height:8px;border:0;border-radius:4px;background:var(--surface-3);overflow:hidden;display:block}
+.app progress::-webkit-progress-bar{background:var(--surface-3);border-radius:4px}
+.app progress::-webkit-progress-value{background:var(--accent);border-radius:4px;transition:width .5s}
+.app progress::-moz-progress-bar{background:var(--accent)}
+.app progress.sm{height:5px}
+.app progress.done::-webkit-progress-value{background:var(--ok)}
+.app progress.done::-moz-progress-bar{background:var(--ok)}
+.theme-sel{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--bg);flex:none}
+.theme-sel button{min-height:32px!important;width:32px;padding:0!important;background:transparent!important;border:1px solid transparent!important;color:var(--text-3)!important;border-radius:7px!important}
+.theme-sel button:hover{color:var(--text)!important}
+.theme-sel button[aria-pressed=true]{background:var(--surface-3)!important;color:var(--text)!important}
+.card{width:100%;max-width:720px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:22px;box-shadow:var(--shadow)}
+.brand{height:40px;width:112px;border:1.5px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;letter-spacing:-.02em;color:var(--text);align-self:center}
+.big{font-size:32px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+.types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.type{border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
+.type-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.type-h strong{font-weight:600}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.st-ok{color:var(--ok)}.st-dl{color:var(--dl)}.st-off{color:var(--off)}.st-upg{color:var(--upg)}.st-miss{color:var(--miss)}
+.nums{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.log{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.log li{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:13px}
+.log li:last-child{border-bottom:0}
+.log li:first-child{background:var(--surface-2)}
+.log .r{margin-left:auto;white-space:nowrap}
+.todo li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
+.todo li:last-child{border-bottom:0}
+.n{min-width:44px;height:28px;padding:0 8px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:650;font-variant-numeric:tabular-nums;font-size:13px}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--surface-3);border-top-color:var(--accent);animation:sp 0.9s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.check{width:44px;height:44px;border-radius:50%;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok);display:flex;align-items:center;justify-content:center;align-self:center}
+.app .acts .more-btn{display:none}
+@media (max-width:640px){
+.hdr-top{flex-wrap:wrap;padding:10px 12px 10px 16px;gap:10px}
+.brand{width:96px!important;height:36px!important}
+.search,.search-wrap{order:3;flex-basis:100%;max-width:none;margin:0}
+.search kbd{display:none}
+.theme-sel{margin-left:auto}
+.theme-sel button{width:40px!important;min-height:40px!important}
+.user{padding:2px!important}
+.user > span:not(.avatar),.user > svg{display:none!important}
+.nav{padding:0 6px}
+.nav a{padding:10px 10px 11px}
+.app main{padding:16px 16px 28px;gap:16px}
+.app h1{font-size:20px}
+.app section{padding:14px}
+.app summary{flex-wrap:wrap}
+.app [style*="justify-content: space-between"]{flex-wrap:wrap}
+.hero-poster{width:120px!important}
+.posters{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:16px 10px!important}
+.art{font-size:12px!important;padding:8px 7px 10px!important}
+.acts .ib:not(.mon-btn):not(.more-btn){display:none}
+.acts .ib{width:40px;min-height:40px!important}
+.app .acts .more-btn{display:inline-flex}
+table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+table.stack thead{position:absolute;left:-9999px}
+table.stack tr{border-bottom:1px solid var(--border);padding:12px 4px;display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+table.stack tr:last-child{border-bottom:0}
+table.stack td{padding:0!important;border:0!important;max-width:none!important;text-align:left!important;width:auto}
+table.stack td[data-label]{display:flex;justify-content:space-between;gap:12px;grid-column:1 / -1}
+table.stack td[data-label]::before{content:attr(data-label);color:var(--text-3);font-size:12px;flex:none}
+table.stack td.full{grid-column:1 / -1}
+table.stack tbody tr:hover td{background:transparent}
+.dd-f > span{display:none}
+.actions{flex-wrap:wrap}
+.types{grid-template-columns:1fr!important}
+.card{padding:20px!important}
+.ftr{padding:14px 16px}
+}
+</style>
+</helmet>
+<div class="app {{themeClass}}">
+<main class="card" aria-live="polite">
+<span class="brand" role="img" aria-label="arrgo">arrgo</span>
+<sc-if value="{{running}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
+<h1>Scanning your library</h1>
+<small>Matching folders against TMDB, MusicBrainz and Open Library. You can leave this page; the scan keeps running.</small>
+</div>
+</sc-if>
+<sc-if value="{{finished}}" hint-placeholder-val="{{ false }}">
+<span class="check"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></span>
+<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
+<h1>Library scanned</h1>
+<small>Everything below is saved. Fix what’s left now or later from Activity › Wanted.</small>
+</div>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px">
+<div style="display: flex; align-items: baseline; gap: 10px"><span class="big">{{pct}}%</span><small>{{doneLabel}} of 953 folders</small></div>
+<small>{{eta}}</small>
+</div>
+<progress class="{{barCls}}" value="{{done}}" max="953" aria-label="Scan progress"></progress>
+<sc-if value="{{running}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; align-items: center; gap: 8px; min-width: 0"><span class="spin" aria-hidden="true"></span><small style="white-space: nowrap">Now:</small><code>{{current}}</code></div>
+</sc-if>
+</div>
+<div class="types">
+<sc-for list="{{types}}" as="t" hint-placeholder-count="4">
+<div class="type">
+<div class="type-h"><strong>{{t.label}}</strong><span class="st {{t.sc}}">{{t.st}}</span></div>
+<progress class="sm {{t.barCls}}" value="{{t.done}}" max="{{t.total}}" aria-label="{{t.label}} progress"></progress>
+<div class="nums"><span>{{t.done}} / {{t.total}} folders</span><span>{{t.matched}} matched · {{t.unmatched}} unmatched</span></div>
+<sc-if value="{{t.warn}}" hint-placeholder-val="{{ false }}"><small style="color: var(--upg); font-weight: 550">Read-only folder: indexed, but imports will fail until it’s writable.</small></sc-if>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{running}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2>Latest</h2>
+<ul class="log">
+<sc-for list="{{log}}" as="l" hint-placeholder-count="5">
+<li><code style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal">{{l.path}}</code><span class="r st {{l.sc}}">{{l.res}}</span></li>
+</sc-for>
+</ul>
+</div>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2>{{leftTitle}}</h2>
+<ul class="todo">
+<li><span class="n" style="background: color-mix(in srgb, var(--upg) 16%, transparent); color: var(--upg)">{{unmatched}}</span><div style="flex: 1"><p style="font-weight: 550">Folders with no match</p><small>Name didn’t match any title. Pick the right one by hand.</small></div><a href="#" style="font-size: 13px; font-weight: 600">Review</a></li>
+<li><span class="n" style="background: color-mix(in srgb, var(--miss) 16%, transparent); color: var(--miss)">{{missing}}</span><div style="flex: 1"><p style="font-weight: 550">Missing items found</p><small>Monitored episodes, albums and books you don’t have yet.</small></div><a href="#" style="font-size: 13px; font-weight: 600">Wanted</a></li>
+<li><span class="n" style="background: color-mix(in srgb, var(--dl) 16%, transparent); color: var(--dl)">{{upgrades}}</span><div style="flex: 1"><p style="font-weight: 550">Upgrades available</p><small>Files below the cutoff of their quality profile.</small></div><a href="Movies.dc.html" style="font-size: 13px; font-weight: 600">See list</a></li>
+<sc-if value="{{running}}" hint-placeholder-val="{{ true }}">
+<li><span class="n" style="background: var(--surface-3); color: var(--text-2)">{{remaining}}</span><div style="flex: 1"><p style="font-weight: 550">Folders still to scan</p><small>{{queuedLabel}}</small></div></li>
+</sc-if>
+</ul>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border)">
+<h2>When the scan finishes</h2>
+<label><input type="checkbox" defaultChecked="true"><span>Search for missing items<br><small>Starts with the most recent episodes.</small></span></label>
+<label><input type="checkbox"><span>Search for upgrades<br><small>Can use a lot of indexer requests on a big library.</small></span></label>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<sc-if value="{{running}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{togglePause}}">{{pauseLabel}}</button></sc-if>
+<sc-if value="{{finished}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{restart}}">Scan again</button></sc-if>
+<a class="btn primary" href="Main.dc.html">{{goLabel}}</a>
+</div>
+</main>
+<div style="display: flex; align-items: center; gap: 14px"><small>arrgo v[VERSION]</small><div class="theme-sel" role="group" aria-label="Theme"><button type="button" aria-pressed="{{isLight}}" onClick="{{setLight}}" aria-label="Light theme" title="Light"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><button type="button" aria-pressed="{{isDark}}" onClick="{{setDark}}" aria-label="Dark theme" title="Dark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg></button><button type="button" aria-pressed="{{isSystem}}" onClick="{{setSystem}}" aria-label="Match system theme" title="System"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","system"],"default":"light"},"animate":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+themeVals(def) {
+const mode = (this.state && this.state.mode) || this.props.theme || def;
+const sysLight = mode === 'system' && typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+const light = mode === 'light' || sysLight;
+return {
+themeClass: light ? 't-light' : 't-dark',
+isLight: mode === 'light', isDark: mode === 'dark', isSystem: mode === 'system',
+setLight: () => this.setState({ mode: 'light' }), setDark: () => this.setState({ mode: 'dark' }), setSystem: () => this.setState({ mode: 'system' })
+};
+}
+componentDidMount() {
+this.timer = setInterval(() => {
+const s = this.state || {};
+if (this.props.animate === false || s.paused) return;
+const d = s.done === undefined ? 466 : s.done;
+if (d >= 953) return;
+this.setState({ done: Math.min(953, d + 7) });
+}, 700);
+}
+componentWillUnmount() { clearInterval(this.timer); }
+renderVals() {
+const s = this.state || {};
+const done = s.done === undefined ? 466 : s.done;
+const TOTAL = 953;
+const T = [
+['movies', 'Movies', 412, 14 / 412, ['Atlas Road (2019)', 'Copper Sky (2023)', 'Harbor Lights (2019)', 'Night Bus (2016)', 'Saltmarsh.2021.DC', 'Small Hours (2023)']],
+['tv', 'TV', 87, 2 / 87, ['Northbound/Season 02', 'The Harbor/Season 01', 'Copper Sky/Season 01', 'Harbor Master/Season 01', 'misc_tv_rips']],
+['music', 'Music', 312, 9 / 312, ['Wren Alder/Harbor Songs (2018)', 'The Lantern Club/Tidewater (2026)', 'The Lantern Club/Harbor Nights (2022)', 'Unknown Artist/Track 01']],
+['books', 'Books', 142, 5 / 142, ['M. R. Ellery/The Salt Archive', 'Ines Calloway/The Harbor Keeper', 'Tomás Reyna/A Harbor in Winter', 'scans/untitled']]
+];
+let off = 0; let cur = null; let unmatchedTotal = 0; const queued = [];
+const types = T.map(([k, label, total, rate, names]) => {
+const dk = Math.max(0, Math.min(total, done - off));
+const start = off; off += total;
+const um = Math.round(dk * rate);
+unmatchedTotal += um;
+const state = dk >= total ? 'done' : dk > 0 ? 'run' : 'queued';
+if (state === 'run') cur = { k, names, dk, start };
+if (state === 'queued') queued.push(label);
+return {
+label, total: String(total), done: String(dk), matched: String(dk - um), unmatched: String(um),
+st: state === 'done' ? 'Done' : state === 'run' ? 'Scanning' : 'Queued',
+sc: state === 'done' ? 'st-ok' : state === 'run' ? 'st-dl' : 'st-off',
+barCls: state === 'done' ? 'done' : '', warn: k === 'books' && dk > 0
+};
+});
+const finished = done >= TOTAL;
+const log = [];
+if (cur) {
+for (let i = 0; i < 5; i++) {
+const idx = cur.dk - i; if (idx <= 0) break;
+const name = cur.names[idx % cur.names.length];
+const bad = (cur.start + idx) % 9 === 0;
+log.push({ path: '/media/' + cur.k + '/' + name, res: i === 0 ? 'Matching…' : bad ? 'No match' : 'Matched', sc: i === 0 ? 'st-dl' : bad ? 'st-upg' : 'st-ok' });
+}
+}
+const remaining = TOTAL - done;
+const secs = Math.round(remaining / 10 * 0.7 * 60 / 6);
+const paused = !!s.paused;
+return {
+...this.themeVals('light'),
+done, pct: String(Math.floor(done / TOTAL * 100)), doneLabel: done.toLocaleString('en-US'),
+eta: finished ? 'Finished' : paused ? 'Paused' : 'About ' + Math.max(1, Math.round(secs / 60)) + ' min left',
+barCls: finished ? 'done' : '', running: !finished, finished,
+current: cur ? '/media/' + cur.k + '/' + cur.names[cur.dk % cur.names.length] : '',
+types, log,
+unmatched: String(unmatchedTotal), missing: String(Math.round(done / TOTAL * 23)), upgrades: String(Math.round(done / TOTAL * 9)),
+remaining: String(remaining), queuedLabel: queued.length ? 'Queued: ' + queued.join(', ') : 'Finishing the current folder',
+leftTitle: finished ? 'What’s left to do' : 'What’s left so far',
+pauseLabel: paused ? 'Resume scan' : 'Pause scan',
+togglePause: () => this.setState({ paused: !paused }),
+restart: () => this.setState({ done: 0, paused: false }),
+goLabel: finished ? 'Go to Home' : 'Continue in background'
+};
+}
+}
+</script>
+</body>
+</html>

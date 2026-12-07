@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -31,8 +32,15 @@ func (s *Server) dashboard(c *echo.Context) error {
 	d.Queue = len(s.queueRows(ctx))
 	if s.B.Health != nil {
 		for _, h := range s.B.Health.Problems() {
-			d.Health = append(d.Health, h.Name+": "+h.Message)
+			d.Health = append(d.Health, views.HealthItem{Name: h.Name, Level: h.Level, Message: h.Message})
 		}
 	}
-	return render(c, http.StatusOK, views.DashboardFragment(d))
+	today := nowFunc().UTC().Truncate(24 * time.Hour)
+	for _, e := range s.calendar(ctx, today, today.AddDate(0, 0, 14)) {
+		if len(d.Coming) == 6 {
+			break
+		}
+		d.Coming = append(d.Coming, e)
+	}
+	return render(c, http.StatusOK, views.DashboardFragment(d, today.Format("2006-01-02")))
 }

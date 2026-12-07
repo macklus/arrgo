@@ -1,0 +1,164 @@
+package views
+
+import (
+	"fmt"
+	"net/url"
+)
+
+// SearchHit is one result of the header search.
+type SearchHit struct {
+	Kind     string
+	Title    string
+	Meta     string
+	URL      string // library page (in the library)
+	Image    string
+	Status   string
+	AddURL   string // add or request page (new)
+	AddLabel string
+}
+
+// SearchData is what the header search found.
+type SearchData struct {
+	Query     string
+	Kind      string // "" = every kind
+	Library   []SearchHit
+	New       []SearchHit
+	Counts    map[string]int // library matches per kind
+	NewCounts int
+	Errors    []string
+}
+
+// CountLibrary counts the library hits of a kind already listed.
+func (d SearchData) CountLibrary(k any) int {
+	n := 0
+	for _, h := range d.Library {
+		if h.Kind == fmt.Sprint(k) {
+			n++
+		}
+	}
+	return n
+}
+
+var searchTabs = []struct{ Kind, Label string }{{"", "All"}, {"movie", "Movies"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Books"}}
+
+func searchURL(path, q, kind string) string {
+	v := url.Values{"q": {q}}
+	if kind != "" {
+		v.Set("kind", kind)
+	}
+	return path + "?" + v.Encode()
+}
+
+func (d SearchData) libTotal() int {
+	n := 0
+	for k, c := range d.Counts {
+		if d.Kind == "" || d.Kind == k {
+			n += c
+		}
+	}
+	return n
+}
+
+// SearchDropdown is the live result list under the search box.
+templ SearchDropdown(d SearchData) {
+	<div class="dd-tabs" role="tablist" aria-label="Filter by type">
+		for _, t := range searchTabs {
+			<button type="button" role="tab" aria-selected={ fmt.Sprint(d.Kind == t.Kind) } hx-get={ searchURL("/ui/search", d.Query, t.Kind) } hx-target="#live-results">{ t.Label }</button>
+		}
+	</div>
+	<div class="dd-group">
+		<div class="dd-group-h"><span>In your library</span><small>{ fmt.Sprint(d.libTotal()) }</small></div>
+		if len(d.Library) == 0 {
+			<p class="hint" style="padding: 6px 8px 8px">Nothing in your library matches.</p>
+		}
+		for _, h := range d.Library {
+			<a class="dd-row" href={ templ.SafeURL(h.URL) } role="option" aria-selected="false">
+				@thumb(h.Image, h.Kind == "music")
+				<span class="title"><strong>{ h.Title }</strong><small>{ h.Meta }</small></span>
+				@statusBadge(h.Status)
+			</a>
+		}
+	</div>
+	<div class="dd-group">
+		<div class="dd-group-h"><span>Add new</span><small>TMDB · MusicBrainz · Open Library</small></div>
+		if len(d.New) == 0 {
+			<p class="hint" style="padding: 6px 8px 8px">No new matches.</p>
+		}
+		for _, h := range d.New {
+			<div class="dd-row" role="option" aria-selected="false">
+				@thumb(h.Image, h.Kind == "music")
+				<span class="title"><strong>{ h.Title }</strong><small>{ h.Meta }</small></span>
+				if h.AddURL != "" {
+					<a class="btn" href={ templ.SafeURL(h.AddURL) }>
+						@iconPlus()
+						{ h.AddLabel }
+					</a>
+				}
+			</div>
+		}
+	</div>
+	<div class="dd-foot">
+		<a href={ templ.SafeURL(searchURL("/search", d.Query, d.Kind)) } style="font-weight: 600">See all results for “{ d.Query }”</a>
+		<span class="shortcuts" style="display: flex; gap: 12px; align-items: center"><small><kbd>↑</kbd> <kbd>↓</kbd> move</small><small><kbd>↵</kbd> open</small><small><kbd>Esc</kbd> close</small></span>
+	</div>
+}
+
+// SearchPage is the full results page.
+templ SearchPage(p Page, d SearchData) {
+	@layout(p) {
+		if d.Query == "" {
+			<p class="hint">Type in the search box above: titles, artists or authors.</p>
+		} else {
+			<div class="seg" role="group" aria-label="Filter by type">
+				for _, t := range searchTabs {
+					<a class="btn ghost" href={ templ.SafeURL(searchURL("/search", d.Query, t.Kind)) } { current(d.Kind == t.Kind)... }>{ t.Label }</a>
+				}
+			</div>
+			for _, e := range d.Errors {
+				<p role="alert">{ e }</p>
+			}
+			<section>
+				<h2>In your library <small>{ fmt.Sprint(d.libTotal()) }</small></h2>
+				if len(d.Library) == 0 {
+					<p class="hint">Nothing in your library matches.</p>
+				}
+				<div class="cards">
+					for _, h := range d.Library {
+						<a class="card-row" href={ templ.SafeURL(h.URL) }>
+							@thumb(h.Image, h.Kind == "music")
+							<span style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+								<strong>{ h.Title }</strong>
+								<small>{ h.Meta }</small>
+								@statusBadge(h.Status)
+							</span>
+						</a>
+					}
+				</div>
+			</section>
+			<section>
+				<h2>Add new <small>TMDB · MusicBrainz · Open Library</small></h2>
+				if len(d.New) == 0 {
+					<p class="hint">No new matches.</p>
+				}
+				<div class="cards">
+					for _, h := range d.New {
+						<div class="card-row">
+							@thumb(h.Image, h.Kind == "music")
+							<span style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1">
+								<span class="type">{ h.Kind }</span>
+								<strong>{ h.Title }</strong>
+								<small>{ h.Meta }</small>
+								if h.AddURL != "" {
+									<span><a class="btn primary" href={ templ.SafeURL(h.AddURL) }>
+										@iconPlus()
+										{ h.AddLabel }
+									</a></span>
+								}
+							</span>
+						</div>
+					}
+				</div>
+			</section>
+		}
+	}
+}

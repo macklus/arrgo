@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>arrgo — The Cartographer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#4aa3ff}a:hover{color:#7dbcff}
+.t-dark{--bg:#121519;--surface:#1a1e24;--surface-2:#222730;--surface-3:#2b313b;--border:#2c333d;--border-strong:#3d4552;--text:#e7e9ec;--text-2:#b4bcc6;--text-3:#8f98a5;--accent:#4aa3ff;--accent-strong:#7dbcff;--on-accent:#0b1220;--ok:#3fbf7f;--miss:#f0645c;--dl:#4aa3ff;--upg:#f0a742;--off:#8f98a5;--focus:#7dbcff;color-scheme:dark}
+.t-light{--bg:#f4f5f7;--surface:#ffffff;--surface-2:#f1f3f6;--surface-3:#e4e8ee;--border:#dde1e7;--border-strong:#c3c9d2;--text:#16191d;--text-2:#3f4753;--text-3:#5d6573;--accent:#1d64c9;--accent-strong:#164f9f;--on-accent:#ffffff;--ok:#18794e;--miss:#c4322a;--dl:#1d64c9;--upg:#9a5700;--off:#5d6573;--focus:#1d64c9;color-scheme:light}
+.app{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+.app *{box-sizing:border-box}
+.app a{color:var(--accent);text-decoration:none}
+.app a:hover{color:var(--accent-strong);text-decoration:underline}
+.app h1{font-size:28px;line-height:1.2;margin:0;font-weight:650;letter-spacing:-0.015em}
+.app h2{font-size:15px;line-height:1.3;margin:0;font-weight:600}
+.app p{margin:0}
+.app main{flex:1;width:100%;max-width:1360px;margin:0 auto;padding:24px 32px 40px;display:flex;flex-direction:column;gap:20px}
+.app section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.app table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.app th{text-align:left;font-weight:600;color:var(--text-3);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+.app td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+.app tbody tr:last-child td{border-bottom:0}
+.app tbody tr:hover td{background:var(--surface-2)}
+.app input{font:inherit;font-weight:400;color:var(--text);background:var(--bg);border:1px solid var(--border-strong);border-radius:7px;padding:7px 10px;min-height:36px}
+.app button{font:inherit;font-size:13px;font-weight:600;border-radius:7px;padding:7px 14px;min-height:36px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.app button:hover{background:var(--surface-3)}
+.app button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.app button.icon{padding:0;width:32px;min-height:32px;background:transparent;border-color:transparent;color:var(--text-2)}
+.app button.icon:hover{background:var(--surface-3);color:var(--text)}
+.app button[aria-pressed=true]{color:var(--accent)}
+.app :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.app small{color:var(--text-3);font-size:12px;font-weight:400}
+.app kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:3px 6px;color:var(--text-3)}
+.app code{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface-2);padding:2px 6px;border-radius:4px;color:var(--text-2);word-break:break-all}
+.app dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0;font-size:13px}
+.app dt{color:var(--text-3)}
+.app dd{margin:0}
+.app progress{appearance:none;-webkit-appearance:none;width:100%;height:6px;border:0;border-radius:3px;background:var(--surface-3);overflow:hidden;display:block}
+.app progress::-webkit-progress-bar{background:var(--surface-3);border-radius:3px}
+.app progress::-webkit-progress-value{background:var(--upg);border-radius:3px}
+.app progress::-moz-progress-bar{background:var(--upg)}
+.hdr{background:var(--surface);border-bottom:1px solid var(--border)}
+.hdr-top{max-width:1360px;margin:0 auto;padding:12px 32px;display:flex;align-items:center;gap:24px}
+.brand{height:40px;width:112px;flex:none;border:1.5px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;letter-spacing:-.02em;color:var(--text)!important;text-decoration:none!important}
+.search{flex:1;max-width:760px;margin:0 auto;display:flex;align-items:center;gap:10px;height:44px;padding:0 12px 0 14px;background:var(--bg);border:1px solid var(--border-strong);border-radius:10px}
+.search input{flex:1;border:0;background:transparent;min-height:0;padding:0;font-size:15px;outline:none;min-width:0}
+.search svg{color:var(--text-3);flex:none}
+.theme-sel{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--bg);flex:none}
+.theme-sel button{min-height:32px!important;width:32px;padding:0!important;background:transparent!important;border:1px solid transparent!important;color:var(--text-3)!important;border-radius:7px!important}
+.theme-sel button:hover{color:var(--text)!important}
+.theme-sel button[aria-pressed=true]{background:var(--surface-3)!important;color:var(--text)!important}
+.user{background:transparent!important;border-color:transparent!important;gap:10px!important;padding:4px 6px!important;color:var(--text)!important}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--surface-3);color:var(--text-2);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.nav{max-width:1360px;margin:0 auto;padding:0 20px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.nav a{color:var(--text-2)!important;text-decoration:none!important;padding:10px 12px 11px;font-weight:550;font-size:14px;border-bottom:2px solid transparent;white-space:nowrap}
+.nav a[aria-current=page]{color:var(--text)!important;border-bottom-color:var(--accent)}
+.ftr{border-top:1px solid var(--border);padding:14px 32px;text-align:center;font-size:12px;color:var(--text-3)}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.st-ok{color:var(--ok)}.st-miss{color:var(--miss)}.st-dl{color:var(--dl)}.st-upg{color:var(--upg)}.st-off{color:var(--off)}
+.tag{font-size:12px;font-weight:550;padding:2px 8px;border-radius:999px;background:var(--surface-3);color:var(--text-2)}
+.crumb{font-size:13px;color:var(--text-3)}
+.app .acts .more-btn{display:none}
+@media (max-width:640px){
+.hdr-top{flex-wrap:wrap;padding:10px 12px 10px 16px;gap:10px}
+.brand{width:96px!important;height:36px!important}
+.search,.search-wrap{order:3;flex-basis:100%;max-width:none;margin:0}
+.search kbd{display:none}
+.theme-sel{margin-left:auto}
+.theme-sel button{width:40px!important;min-height:40px!important}
+.user{padding:2px!important}
+.user > span:not(.avatar),.user > svg{display:none!important}
+.nav{padding:0 6px}
+.nav a{padding:10px 10px 11px}
+.app main{padding:16px 16px 28px;gap:16px}
+.app h1{font-size:20px}
+.app section{padding:14px}
+.app summary{flex-wrap:wrap}
+.app [style*="justify-content: space-between"]{flex-wrap:wrap}
+.hero-poster{width:120px!important}
+.posters{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:16px 10px!important}
+.art{font-size:12px!important;padding:8px 7px 10px!important}
+.acts .ib:not(.mon-btn):not(.more-btn){display:none}
+.acts .ib{width:40px;min-height:40px!important}
+.app .acts .more-btn{display:inline-flex}
+table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+table.stack thead{position:absolute;left:-9999px}
+table.stack tr{border-bottom:1px solid var(--border);padding:12px 4px;display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+table.stack tr:last-child{border-bottom:0}
+table.stack td{padding:0!important;border:0!important;max-width:none!important;text-align:left!important;width:auto}
+table.stack td[data-label]{display:flex;justify-content:space-between;gap:12px;grid-column:1 / -1}
+table.stack td[data-label]::before{content:attr(data-label);color:var(--text-3);font-size:12px;flex:none}
+table.stack td.full{grid-column:1 / -1}
+table.stack tbody tr:hover td{background:transparent}
+.dd-f > span{display:none}
+.actions{flex-wrap:wrap}
+.types{grid-template-columns:1fr!important}
+.card{padding:20px!important}
+.ftr{padding:14px 16px}
+}
+</style>
+</helmet>
+<div class="app {{themeClass}}">
+<header class="hdr">
+<div class="hdr-top">
+<a class="brand" href="Main.dc.html" aria-label="arrgo — go to Home">arrgo</a>
+<form class="search" role="search">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input type="search" aria-label="Search movies, series, music, books" placeholder="Search movies, series, music, books...">
+<kbd title="Press / to focus search">/</kbd>
+</form>
+<div class="theme-sel" role="group" aria-label="Theme"><button type="button" aria-pressed="{{isLight}}" onClick="{{setLight}}" aria-label="Light theme" title="Light"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><button type="button" aria-pressed="{{isDark}}" onClick="{{setDark}}" aria-label="Dark theme" title="Dark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg></button><button type="button" aria-pressed="{{isSystem}}" onClick="{{setSystem}}" aria-label="Match system theme" title="System"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button></div>
+<button type="button" class="user" aria-haspopup="menu" aria-label="User menu: admin, Admin"><span class="avatar" aria-hidden="true">AD</span><span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.2"><span>admin</span><small>Admin</small></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+</div>
+<nav class="nav" aria-label="Main">
+<a href="Main.dc.html">Home</a>
+<a href="Movies.dc.html" aria-current="page">Movies</a>
+<a href="Series.dc.html">TV</a>
+<a href="Music.dc.html">Music</a>
+<a href="Books.dc.html">Books</a>
+<a href="Queue.dc.html">Activity</a>
+<a href="Requests.dc.html">Requests</a>
+<a href="Calendar.dc.html">Calendar</a>
+<a href="Settings.dc.html">Settings</a>
+</nav>
+</header>
+<main>
+<nav class="crumb" aria-label="Breadcrumb"><a href="Movies.dc.html">Movies</a> / The Cartographer</nav>
+<div style="display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start">
+<div class="hero-poster" style="width: 200px; aspect-ratio: 2 / 3; border-radius: 10px; background: #2f5a52; flex: none; display: flex; align-items: flex-end; padding: 14px; color: #fff; font-weight: 700; font-size: 18px; position: relative; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08)">The Cartographer<span style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--upg)"></span></div>
+<div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1>The Cartographer</h1>
+<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-2)"><span>2024</span><span aria-hidden="true">·</span><span>Drama, Mystery</span><span aria-hidden="true">·</span><span>2 h 11 min</span><span aria-hidden="true">·</span><span class="st {{stCls}}">{{stLabel}}</span><span class="tag">4k</span></div>
+</div>
+<p style="color: var(--text-2); max-width: 72ch">A retired surveyor is hired to redraw the map of a valley that is about to be flooded, and finds the old maps were wrong on purpose.</p>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" class="primary"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>Search</button>
+<button type="button">Interactive search</button>
+<button type="button" aria-pressed="{{mon}}" onClick="{{toggleMon}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4V3Z" fill="{{monFill}}"></path></svg>{{monLabel}}</button>
+<button type="button">Refresh</button>
+<button type="button">Edit</button>
+<button type="button" style="color: var(--miss)">Delete</button>
+</div>
+<dl>
+<dt>Quality profile</dt><dd>Ultra-HD <small>· upgrade until Bluray-2160p</small></dd>
+<dt>Current file</dt><dd>WEBDL-720p · 2.9 GB</dd>
+<dt>Path</dt><dd><code>/media/movies/The Cartographer (2024)</code></dd>
+<dt>Released</dt><dd>Cinemas 12 Apr 2024 · Digital 30 Jul 2024</dd>
+<dt>Studio</dt><dd>Low Valley Pictures</dd>
+</dl>
+</div>
+</div>
+<section>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px"><h2>In queue</h2><a href="Queue.dc.html" style="font-size: 13px; font-weight: 550">Open queue</a></div>
+<div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap">
+<code style="flex: 1 1 360px">The.Cartographer.2024.2160p.UHD.BluRay.x265-TERMiNAL</code>
+<div style="flex: 0 1 240px; display: flex; flex-direction: column; gap: 4px"><progress value="74" max="100" aria-label="74 percent"></progress><small>74% · stalled · qBittorrent unreachable</small></div>
+<button type="button" style="color: var(--miss)">Remove</button>
+</div>
+</section>
+<section>
+<h2>Files</h2>
+<div style="overflow-x: auto">
+<table>
+<thead><tr><th scope="col">File</th><th scope="col">Quality</th><th scope="col">Video / audio</th><th scope="col">Languages</th><th scope="col">Size</th><th scope="col" style="text-align: right">Actions</th></tr></thead>
+<tbody>
+<tr>
+<td><code>The Cartographer (2024) WEBDL-720p.mkv</code></td>
+<td><span class="st st-upg">WEBDL-720p</span></td>
+<td><small>x264 · AAC 2.0</small></td>
+<td><small>English</small></td>
+<td>2.9 GB</td>
+<td style="text-align: right; white-space: nowrap">
+<button type="button" class="icon" aria-label="Media info" title="Media info"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.5"></path></svg></button>
+<button type="button" class="icon" aria-label="Rename file" title="Rename"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"></path><path d="m13.5 6.5 4 4"></path></svg></button>
+<button type="button" class="icon" aria-label="Delete file" title="Delete file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section>
+<h2>History</h2>
+<div style="overflow-x: auto">
+<table>
+<thead><tr><th scope="col">Event</th><th scope="col">Release</th><th scope="col">Quality</th><th scope="col">Source</th><th scope="col">Date</th></tr></thead>
+<tbody>
+<tr><td><span class="st st-dl">Grabbed</span></td><td><code>The.Cartographer.2024.2160p.UHD.BluRay.x265-TERMiNAL</code></td><td><small>Bluray-2160p</small></td><td><small>NZB Planet</small></td><td><small>Today 14:02</small></td></tr>
+<tr><td><span class="st st-ok">Imported</span></td><td><code>The.Cartographer.2024.720p.WEB-DL.AAC2.0.H.264</code></td><td><small>WEBDL-720p</small></td><td><small>Telegram · @cine_drops</small></td><td><small>3 Aug 2024</small></td></tr>
+<tr><td><span class="st st-miss">Failed</span></td><td><code>The.Cartographer.2024.1080p.WEBRip.x265</code></td><td><small>WEBRip-1080p</small></td><td><small>NZB Planet</small></td><td><small>1 Aug 2024</small></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+<footer class="ftr">arrgo v[VERSION]</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","system"],"default":"dark"},"$preview":{"width":1440,"height":1700}}'>
+class Component extends DCLogic {
+themeVals(def) {
+const mode = (this.state && this.state.mode) || this.props.theme || def;
+const sysLight = mode === 'system' && typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+const light = mode === 'light' || sysLight;
+return {
+themeClass: light ? 't-light' : 't-dark',
+isLight: mode === 'light', isDark: mode === 'dark', isSystem: mode === 'system',
+setLight: () => this.setState({ mode: 'light' }), setDark: () => this.setState({ mode: 'dark' }), setSystem: () => this.setState({ mode: 'system' })
+};
+}
+renderVals() {
+const s = this.state || {};
+const mon = s.mon === undefined ? true : s.mon;
+return {
+...this.themeVals('dark'),
+mon, monFill: mon ? 'currentColor' : 'none', monLabel: mon ? 'Monitored' : 'Unmonitored',
+toggleMon: () => this.setState({ mon: !mon }),
+stCls: mon ? 'st-upg' : 'st-off', stLabel: mon ? 'Upgrade available' : 'Unmonitored'
+};
+}
+}
+</script>
+</body>
+</html>

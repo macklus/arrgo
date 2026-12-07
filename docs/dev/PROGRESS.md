@@ -341,6 +341,24 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 3. In arrgo on :7878 **Settings → Packs → Metadata pack feeds**: `http://localhost:7879/packs/meta/` → **Save and sync now**; the page lists `meta-imdb.db` and `meta-musicbrainz.db` counts.
 4. Without a TMDB key, **Movies → Add** finds "The Matrix" from `meta-imdb.db`; **Music → Add** finds albums of the 5000 most voted release groups without calling MusicBrainz (see the log).
 
+## After iteration 11 — UI design
+
+- [x] Design stylesheet embedded as delivered; `app.css` additions; `arrgo.js` (theme, `/`, menus, keyboard) (`TestStaticAssets`)
+- [x] Fix: static files were served with a 404 (htmx never loaded)
+- [x] Layout: header with logo slot, global search with live dropdown, theme switch, user menu; main menu; Activity sub-menu; Settings section pills; auth card for login/setup
+- [x] Global search page and live results over the library and every metadata provider
+- [x] Home (stats, health, coming up), libraries (poster grid / list, filters, per-item actions, monitor toggle), item page (hero, seasons, files, downloads), queue/wanted/history/blocklist, requests, month calendar + agenda, account, settings index and profile form, add page
+- [x] Visual check with headless Chrome on sample data (desktop and phone, light and dark)
+
+### How to test (UI design)
+
+1. `make up`, open `http://localhost:7878`: log in; the header shows the search box, theme switch and user menu.
+2. Press `/` and type a title: the dropdown lists "In your library" and "Add new" (with a TMDB key or metadata packs for movies and TV); ↑ ↓ ↵ move and open, Esc closes; "See all results" opens `/search`.
+3. **Movies**: poster grid with status strips; switch to the list view; filters; the bookmark toggles monitoring.
+4. Switch Light / Dark / System in the header: the choice survives a reload.
+5. Narrow the window below 640 px: the search moves to its own row, posters go to three columns, tables become cards.
+6. Optional: drop a `logo.svg` into `internal/web/views/static/` and `make restart`.
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

@@ -63,7 +63,7 @@ func TestExtras(t *testing.T) {
 	if _, err := a.Engine.Add(ctx, show, false); err != nil {
 		t.Fatal(err)
 	}
-	if p := w.page("/calendar"); !strings.Contains(p, "Severance S02E01") {
+	if p := w.page("/calendar?view=agenda"); !strings.Contains(p, "Severance S02E01") {
 		t.Fatalf("calendar: %s", p)
 	}
 	if code, _ := apiGet("/api/v1/calendar.ics"); code != http.StatusUnauthorized {

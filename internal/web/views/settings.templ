@@ -25,44 +25,143 @@ type Dashboard struct {
 	Books    int
 	Wanted   int
 	Queue    int
-	Health   []string
+	Health   []HealthItem
+	Checks   int // checks that ran
+	Coming   []CalendarEntry
 }
 
-templ DashboardFragment(d Dashboard) {
-	<h2>Overview</h2>
-	<dl>
-		<dt>Movies</dt><dd>{ fmt.Sprint(d.Movies) }</dd>
-		<dt>Series</dt><dd>{ fmt.Sprint(d.Series) }</dd>
-		<dt>Albums</dt><dd>{ fmt.Sprint(d.Albums) }</dd>
-		<dt>Books</dt><dd>{ fmt.Sprint(d.Books) }</dd>
-		<dt>Wanted</dt><dd><a href="/wanted">{ fmt.Sprint(d.Wanted) }</a></dd>
-		<dt>In queue</dt><dd><a href="/queue">{ fmt.Sprint(d.Queue) }</a></dd>
-		<dt>Quality profiles</dt><dd>{ fmt.Sprint(d.Profiles) }</dd>
-		<dt>Root folders</dt><dd>{ fmt.Sprint(d.Roots) }</dd>
-		<dt>Users</dt><dd>{ fmt.Sprint(d.Users) }</dd>
-	</dl>
-	if len(d.Health) > 0 {
-		<h2>Health</h2>
-		<ul>
-			for _, h := range d.Health {
-				<li>{ h }</li>
-			}
-		</ul>
+// HealthItem is one failing health check.
+type HealthItem struct {
+	Name, Level, Message string
+}
+
+func calWhen(e CalendarEntry, today string) string {
+	if e.Date.Format("2006-01-02") == today {
+		return "Today"
 	}
+	return e.Date.Format("Mon 2 Jan")
+}
+
+templ statCard(href, n, label, sub, colour string) {
+	<a class="stat" href={ templ.SafeURL(href) }>
+		<span class="stat-n" style={ colour }>{ n }</span>
+		<span class="stat-l">{ label }</span>
+		if sub != "" {
+			<small>{ sub }</small>
+		}
+	</a>
+}
+
+templ DashboardFragment(d Dashboard, today string) {
+	<div class="stats">
+		@statCard("/movies", fmt.Sprint(d.Movies), "Movies", "", "")
+		@statCard("/tv", fmt.Sprint(d.Series), "Series", "", "")
+		@statCard("/music", fmt.Sprint(d.Albums), "Albums", "", "")
+		@statCard("/books", fmt.Sprint(d.Books), "Books", "", "")
+		@statCard("/wanted", fmt.Sprint(d.Wanted), "Wanted", "Missing & monitored", ifElse(d.Wanted > 0, "color: var(--miss)", ""))
+		@statCard("/queue", fmt.Sprint(d.Queue), "In queue", "", ifElse(d.Queue > 0, "color: var(--dl)", ""))
+	</div>
+	<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+		<section style="flex: 1 1 360px">
+			<div class="toolbar">
+				<h2>Health</h2>
+				if len(d.Health) == 0 {
+					<small>All checks passing</small>
+				} else {
+					<small>{ fmt.Sprintf("%d issues", len(d.Health)) }</small>
+				}
+			</div>
+			if len(d.Health) == 0 {
+				<p><span class="st st-ok">No problems found</span></p>
+			} else {
+				<ul class="plain">
+					for _, h := range d.Health {
+						<li style="display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border)">
+							<span class={ "sev", templ.KV("err", h.Level == "error"), templ.KV("warn", h.Level != "error") } aria-label={ h.Level }>!</span>
+							<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+								<p style="font-weight: 550">{ h.Name }</p>
+								<small>{ h.Message }</small>
+							</div>
+							<a href="/settings/health" style="font-size: 13px; font-weight: 550; white-space: nowrap">Details</a>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+		<section style="flex: 1.7 1 520px">
+			<div class="toolbar">
+				<h2>Coming up</h2>
+				<a href="/calendar" style="font-size: 13px; font-weight: 550">Open calendar</a>
+			</div>
+			if len(d.Coming) == 0 {
+				<p class="hint">Nothing in the next two weeks.</p>
+			} else {
+				<div style="overflow-x: auto">
+					<table>
+						<thead><tr><th scope="col">When</th><th scope="col">Title</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead>
+						<tbody>
+							for _, e := range d.Coming {
+								<tr>
+									<td style="white-space: nowrap"><strong>{ calWhen(e, today) }</strong><br/><small>{ e.What }</small></td>
+									<td>
+										<div style="display: flex; gap: 10px; align-items: center">
+											@thumb(e.Image, e.Kind == "music")
+											<a href={ templ.SafeURL(e.URL) } style="font-weight: 600">{ e.Title }</a>
+										</div>
+									</td>
+									<td><small>{ e.KindLabel() }</small></td>
+									<td>
+										if e.HasFile {
+											@statusBadge("downloaded")
+										} else {
+											@statusBadge("wanted")
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	</div>
+}
+
+var settingsHelp = map[string]string{
+	"/settings/general":      "Metadata keys, unpack passwords, Kodi .nfo",
+	"/settings/profiles":     "Allowed qualities, cutoff, upgrades, sizes",
+	"/settings/roots":        "Library folders per kind",
+	"/settings/sources":      "Indexers, RSS and Telegram channels",
+	"/settings/clients":      "qBittorrent, SABnzbd, NZBGet, Telegram, HTTP",
+	"/settings/mediaservers": "Plex, Jellyfin, Emby, Kodi",
+	"/settings/lists":        "TMDB lists and other import lists",
+	"/settings/exclusions":   "Items import lists never add",
+	"/settings/parsing":      "Regular expressions for release and file names",
+	"/settings/telegram":     "Account login for channels",
+	"/settings/packs":        "Index and metadata packs",
+	"/settings/notifiers":    "Telegram bot, Discord, ntfy, email...",
+	"/settings/health":       "Checks and their results",
+	"/settings/backups":      "Database backups",
+	"/settings/users":        "Accounts and roles",
+	"/library":               "Scan, unmapped files, manual import",
 }
 
 templ SettingsIndex(p Page, sections []Link) {
 	@layout(p) {
-		<ul>
+		<div class="stats">
 			for _, s := range sections {
-				<li><a href={ templ.SafeURL(s.Href) }>{ s.Title }</a></li>
+				<a class="stat" href={ templ.SafeURL(s.Href) }>
+					<span class="stat-l" style="color: var(--text); font-size: 15px">{ s.Title }</span>
+					<small>{ settingsHelp[s.Href] }</small>
+				</a>
 			}
-		</ul>
+		</div>
 	}
 }
 
+// backToSettings is kept for the settings pages: the section pills of the layout
+// replace the old "back" link.
 templ backToSettings() {
-	<p><a href="/settings">Back to settings</a></p>
 }
 
 templ Profiles(p Page, ps []store.Profile) {
@@ -124,22 +223,20 @@ func sizeOf(pr store.Profile, q string, max bool) string {
 }
 
 templ qualitySelect(name, label, current string, scale []string, emptyLabel string) {
-	<p>
-		<label>
-			{ label }
-			<select name={ name }>
-				<option value="" selected?={ current == "" }>{ emptyLabel }</option>
-				for _, q := range scale {
-					<option value={ q } selected?={ q == current }>{ q }</option>
-				}
-			</select>
-		</label>
-	</p>
+	<label>
+		{ label }
+		<select name={ name }>
+			<option value="" selected?={ current == "" }>{ emptyLabel }</option>
+			for _, q := range scale {
+				<option value={ q } selected?={ q == current }>{ q }</option>
+			}
+		</select>
+	</label>
 }
 
 templ ProfileForm(p Page, pr store.Profile, scale []string, errMsg string) {
 	@layout(p) {
-		<p><a href="/settings/profiles">Back to profiles</a></p>
+		<nav class="crumb" aria-label="Breadcrumb"><a href="/settings">Settings</a> / <a href="/settings/profiles">Profiles</a> / { pr.Name }</nav>
 		if errMsg != "" {
 			<p role="alert">{ errMsg }</p>
 		}
@@ -147,10 +244,17 @@ templ ProfileForm(p Page, pr store.Profile, scale []string, errMsg string) {
 			@csrfField(p)
 			<input type="hidden" name="id" value={ fmt.Sprint(pr.ID) }/>
 			<input type="hidden" name="kind" value={ pr.Kind }/>
-			<p><label>Name <input name="name" value={ pr.Name } required/></label></p>
-			<p>Kind: { pr.Kind }</p>
+			<fieldset>
+				<legend>General</legend>
+				<div class="row2">
+					<label>Name <input name="name" value={ pr.Name } required/></label>
+					<label>Kind <input value={ pr.Kind } disabled/></label>
+				</div>
+			</fieldset>
 			<fieldset>
 				<legend>Qualities (lowest first) and size limits</legend>
+				<small>Sizes in MB per minute of runtime (or MB for music and books).</small>
+				<div style="overflow-x: auto">
 				<table>
 					<thead><tr><th>Quality</th><th>Allowed</th><th>Min size (MB/min or MB)</th><th>Max size</th></tr></thead>
 					<tbody>
@@ -158,23 +262,37 @@ templ ProfileForm(p Page, pr store.Profile, scale []string, errMsg string) {
 							<tr>
 								<td>{ q }</td>
 								<td><input type="checkbox" name="qualities" value={ q } checked?={ slices.Contains(pr.Qualities, q) } aria-label={ "Allow " + q }/></td>
-								<td><input name={ "size_min_" + q } value={ sizeOf(pr, q, false) } inputmode="decimal" aria-label={ "Minimum size for " + q }/></td>
-								<td><input name={ "size_max_" + q } value={ sizeOf(pr, q, true) } inputmode="decimal" aria-label={ "Maximum size for " + q }/></td>
+								<td><input class="num" name={ "size_min_" + q } value={ sizeOf(pr, q, false) } inputmode="decimal" aria-label={ "Minimum size for " + q }/></td>
+								<td><input class="num" name={ "size_max_" + q } value={ sizeOf(pr, q, true) } inputmode="decimal" aria-label={ "Maximum size for " + q }/></td>
 							</tr>
 						}
 					</tbody>
 				</table>
+				</div>
 			</fieldset>
-			@qualitySelect("min", "Minimum", pr.Min, scale, "lowest allowed")
-			@qualitySelect("max", "Maximum", pr.Max, scale, "highest allowed")
-			@qualitySelect("cutoff", "Cutoff", pr.Cutoff, scale, "same as maximum")
-			<p><label><input type="checkbox" name="upgrades" checked?={ pr.Upgrades }/> Upgrades</label></p>
-			<p><label>Delay before grabbing below the cutoff (minutes) <input name="delay_minutes" type="number" min="0" value={ fmt.Sprint(pr.DelayMin) }/></label></p>
-			<p><label>Preferred languages (comma separated, best first) <input name="languages" value={ strings.Join(pr.Prefer.Languages, ", ") }/></label></p>
-			<p><label>Preferred codecs <input name="codecs" value={ strings.Join(pr.Prefer.Codecs, ", ") }/></label></p>
-			<p><label>Preferred groups <input name="groups" value={ strings.Join(pr.Prefer.Groups, ", ") }/></label></p>
-			<p><label>Blocked words <input name="blocked" value={ strings.Join(pr.Prefer.Blocked, ", ") }/></label></p>
-			<p><button type="submit">Save</button></p>
+			<fieldset>
+				<legend>Range and upgrades</legend>
+				<div class="row2">
+					@qualitySelect("min", "Minimum", pr.Min, scale, "lowest allowed")
+					@qualitySelect("max", "Maximum", pr.Max, scale, "highest allowed")
+					@qualitySelect("cutoff", "Cutoff", pr.Cutoff, scale, "same as maximum")
+				</div>
+				<label><input type="checkbox" name="upgrades" checked?={ pr.Upgrades }/> Upgrades <span class="hint">— keep searching for better releases until the cutoff</span></label>
+				<label>Delay before grabbing below the cutoff (minutes) <input class="num" name="delay_minutes" type="number" min="0" value={ fmt.Sprint(pr.DelayMin) }/><span class="hint">Wait for a better release before downloading.</span></label>
+			</fieldset>
+			<fieldset>
+				<legend>Preferences</legend>
+				<div class="row2">
+					<label>Preferred languages (comma separated, best first) <input name="languages" value={ strings.Join(pr.Prefer.Languages, ", ") }/></label>
+					<label>Preferred codecs <input name="codecs" value={ strings.Join(pr.Prefer.Codecs, ", ") }/></label>
+					<label>Preferred groups <input name="groups" value={ strings.Join(pr.Prefer.Groups, ", ") }/></label>
+					<label>Blocked words <input name="blocked" value={ strings.Join(pr.Prefer.Blocked, ", ") }/></label>
+				</div>
+			</fieldset>
+			<div class="actions">
+				<a class="btn" href="/settings/profiles">Cancel</a>
+				<button type="submit" class="primary">Save changes</button>
+			</div>
 		</form>
 	}
 }
@@ -319,44 +437,63 @@ templ Users(p Page, us []store.User, me int64) {
 
 templ Account(p Page, toks []store.APIToken, newToken string) {
 	@layout(p) {
-		<h2>Password</h2>
-		<form method="post" action="/account/password">
-			@csrfField(p)
-			<p><label>Current password <input type="password" name="current" autocomplete="current-password" required/></label></p>
-			<p><label>New password <input type="password" name="password" autocomplete="new-password" minlength="10" required/></label></p>
-			<p><button type="submit">Change password</button></p>
-		</form>
-		<h2>API tokens</h2>
-		if newToken != "" {
-			<p role="status">New token (copy it now, it will not be shown again): <output><code>{ newToken }</code></output></p>
-		}
-		<table>
-			<thead><tr><th>Name</th><th>Created</th><th>Last used</th><th>Delete</th></tr></thead>
-			<tbody>
-				for _, t := range toks {
-					<tr>
-						<td>{ t.Name }</td>
-						<td>{ t.CreatedAt.Format("2006-01-02 15:04") }</td>
-						<td>
-							if t.LastUsedAt.IsZero() {
-								never
-							} else {
-								{ t.LastUsedAt.Format("2006-01-02 15:04") }
-							}
-						</td>
-						<td>
-							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/account/tokens/%d/delete", t.ID)) }>
-								@csrfField(p)
-								<button type="submit">Delete</button>
-							</form>
-						</td>
-					</tr>
-				}
-			</tbody>
-		</table>
-		<form method="post" action="/account/tokens">
-			@csrfField(p)
-			<p><label>Token name <input name="name" placeholder="e.g. phone"/></label> <button type="submit">Create token</button></p>
-		</form>
+		<section>
+			<h2>Appearance</h2>
+			<div class="toolbar">
+				<span>Theme <span class="hint">— stored in this browser</span></span>
+				@themeSwitch()
+			</div>
+		</section>
+		<section>
+			<h2>Password</h2>
+			<form method="post" action="/account/password">
+				@csrfField(p)
+				<div class="row2">
+					<label>Current password <input type="password" name="current" autocomplete="current-password" required/></label>
+					<label>New password <input type="password" name="password" autocomplete="new-password" minlength="10" required/><span class="hint">At least 10 characters.</span></label>
+				</div>
+				<p><button type="submit" class="primary">Change password</button></p>
+			</form>
+		</section>
+		<section>
+			<h2>API tokens</h2>
+			<small>For scripts, the iCal feed (<code>/api/v1/calendar.ics?apikey=…</code>) and the Newznab feed.</small>
+			if newToken != "" {
+				<p role="status">New token (copy it now, it will not be shown again): <output><code>{ newToken }</code></output></p>
+			}
+			if len(toks) > 0 {
+				<table class="stack">
+					<thead><tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col"><span class="sr-only">Delete</span></th></tr></thead>
+					<tbody>
+						for _, t := range toks {
+							<tr>
+								<td><strong>{ t.Name }</strong></td>
+								<td data-label="Created"><small>{ t.CreatedAt.Format("2006-01-02 15:04") }</small></td>
+								<td data-label="Last used">
+									<small>
+										if t.LastUsedAt.IsZero() {
+											never
+										} else {
+											{ t.LastUsedAt.Format("2006-01-02 15:04") }
+										}
+									</small>
+								</td>
+								<td class="full" style="text-align: right">
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/account/tokens/%d/delete", t.ID)) } data-confirm={ "Delete the token " + t.Name + "?" }>
+										@csrfField(p)
+										<button type="submit" class="danger">Delete</button>
+									</form>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+			<form method="post" action="/account/tokens" class="inline">
+				@csrfField(p)
+				<input name="name" placeholder="Token name, e.g. phone" aria-label="Token name"/>
+				<button type="submit">Create token</button>
+			</form>
+		</section>
 	}
 }

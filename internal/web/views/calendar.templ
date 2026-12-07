@@ -16,26 +16,148 @@ type CalendarEntry struct {
 	HasFile   bool
 	Monitored bool
 	UID       string
+	Kind      string
+	Image     string
 }
 
-templ Calendar(p Page, es []CalendarEntry) {
+// KindLabel names the entry's kind.
+func (e CalendarEntry) KindLabel() string {
+	switch e.Kind {
+	case "tv":
+		return "Episode"
+	case "music":
+		return "Album"
+	case "book":
+		return "Book"
+	}
+	return "Movie"
+}
+
+// CalendarView is the data of the calendar page.
+type CalendarView struct {
+	Month   time.Time // first day of the month shown
+	Today   time.Time
+	Agenda  bool
+	Entries []CalendarEntry
+}
+
+// calDay is one cell of the month grid.
+type calDay struct {
+	Date    time.Time
+	Out     bool // outside the month
+	Today   bool
+	Entries []CalendarEntry
+}
+
+// weeks lays the month out from Monday to Sunday.
+func (v CalendarView) weeks() [][]calDay {
+	start := v.Month.AddDate(0, 0, -((int(v.Month.Weekday()) + 6) % 7))
+	end := v.Month.AddDate(0, 1, 0)
+	var out [][]calDay
+	for d := start; d.Before(end) || len(out) == 0 || len(out[len(out)-1]) < 7; d = d.AddDate(0, 0, 1) {
+		if len(out) == 0 || len(out[len(out)-1]) == 7 {
+			if !d.Before(end) {
+				break
+			}
+			out = append(out, nil)
+		}
+		cd := calDay{Date: d, Out: d.Month() != v.Month.Month(), Today: d.Equal(v.Today)}
+		for _, e := range v.Entries {
+			if e.Date.Equal(d) {
+				cd.Entries = append(cd.Entries, e)
+			}
+		}
+		out[len(out)-1] = append(out[len(out)-1], cd)
+	}
+	return out
+}
+
+func entryStatus(e CalendarEntry, today time.Time) string {
+	switch {
+	case e.HasFile:
+		return "downloaded"
+	case e.Date.After(today):
+		return "unmonitored" // not aired yet: grey
+	}
+	return "missing"
+}
+
+templ Calendar(p Page, v CalendarView) {
 	@layout(p) {
-		<p>The last 7 and next 30 days. Subscribe from any calendar app: <code>/api/v1/calendar.ics?apikey=&lt;your API token&gt;</code> (create one in <a href="/account">Account</a>).</p>
-		<table>
-			<thead><tr><th>Date</th><th>What</th><th>Title</th><th>Downloaded</th></tr></thead>
-			<tbody>
-				for _, e := range es {
-					<tr>
-						<td><time datetime={ e.Date.Format("2006-01-02") }>{ e.Date.Format("Mon 2 Jan 2006") }</time></td>
-						<td>{ e.What }</td>
-						<td><a href={ templ.SafeURL(e.URL) }>{ e.Title }</a></td>
-						<td>{ yesNo(e.HasFile) }</td>
-					</tr>
+		<div class="toolbar">
+			<div style="display: flex; align-items: center; gap: 8px">
+				if !v.Agenda {
+					<a class="btn ghost" href={ templ.SafeURL("/calendar?month=" + v.Month.AddDate(0, -1, 0).Format("2006-01")) } aria-label="Previous month">‹</a>
+					<strong style="font-size: 17px">{ v.Month.Format("January 2006") }</strong>
+					<a class="btn ghost" href={ templ.SafeURL("/calendar?month=" + v.Month.AddDate(0, 1, 0).Format("2006-01")) } aria-label="Next month">›</a>
+				} else {
+					<strong style="font-size: 17px">The last 7 and next 30 days</strong>
 				}
-			</tbody>
-		</table>
-		if len(es) == 0 {
-			<p>Nothing in these dates.</p>
+			</div>
+			<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
+				<div class="seg" role="group" aria-label="View">
+					<a href="/calendar" { current(!v.Agenda)... }>Month</a>
+					<a href="/calendar?view=agenda" { current(v.Agenda)... }>Agenda</a>
+				</div>
+				<a class="btn" href="/account" title="Subscribe from any calendar app with an API token: /api/v1/calendar.ics?apikey=&lt;token&gt;">iCal feed</a>
+			</div>
+		</div>
+		if v.Agenda {
+			<div class="box">
+				if len(v.Entries) == 0 {
+					<p style="padding: 16px">Nothing in these dates.</p>
+				} else {
+					<table class="stack">
+						<thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Title</th><th scope="col">Status</th></tr></thead>
+						<tbody>
+							for _, e := range v.Entries {
+								<tr>
+									<td><time datetime={ e.Date.Format("2006-01-02") }>{ e.Date.Format("Mon 2 Jan 2006") }</time></td>
+									<td data-label="What"><small>{ e.What }</small></td>
+									<td class="full">
+										<div style="display: flex; gap: 10px; align-items: center">
+											@thumb(e.Image, e.Kind == "music")
+											<a href={ templ.SafeURL(e.URL) } style="font-weight: 600">{ e.Title }</a>
+										</div>
+									</td>
+									<td>
+										@statusBadge(entryStatus(e, v.Today))
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				}
+			</div>
+		} else {
+			<div class="cal" role="grid" aria-label={ v.Month.Format("January 2006") }>
+				<div class="cal-h" role="row">
+					for _, d := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+						<span role="columnheader">{ d }</span>
+					}
+				</div>
+				for _, w := range v.weeks() {
+					<div class="cal-w" role="row">
+						for _, d := range w {
+							<div class={ "day", templ.KV("out", d.Out), templ.KV("today", d.Today) } role="gridcell" aria-label={ d.Date.Format("Monday 2 January") }>
+								<span class="dn">{ fmt.Sprint(d.Date.Day()) }</span>
+								for _, e := range d.Entries {
+									<a class={ "ev", templ.KV("past", d.Date.Before(v.Today)) } href={ templ.SafeURL(e.URL) } title={ e.Title }>
+										<span class={ "st", StatusClass(entryStatus(e, v.Today)) } aria-label={ statusText(entryStatus(e, v.Today)) }></span>
+										<span class="ev-t">{ e.Title }</span>
+									</a>
+								}
+							</div>
+						}
+					</div>
+				}
+			</div>
+			<div style="display: flex; gap: 18px; flex-wrap: wrap; align-items: center">
+				<small>Legend</small>
+				<span class="st st-ok">Downloaded</span>
+				<span class="st st-miss">Missing</span>
+				<span class="st st-off">Not aired yet</span>
+			</div>
 		}
 	}
 }

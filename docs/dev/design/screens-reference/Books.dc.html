@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>arrgo — Books</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#4aa3ff}a:hover{color:#7dbcff}
+.t-dark{--bg:#121519;--surface:#1a1e24;--surface-2:#222730;--surface-3:#2b313b;--border:#2c333d;--border-strong:#3d4552;--text:#e7e9ec;--text-2:#b4bcc6;--text-3:#8f98a5;--accent:#4aa3ff;--accent-strong:#7dbcff;--on-accent:#0b1220;--ok:#3fbf7f;--miss:#f0645c;--dl:#4aa3ff;--upg:#f0a742;--off:#8f98a5;--focus:#7dbcff;color-scheme:dark}
+.t-light{--bg:#f4f5f7;--surface:#ffffff;--surface-2:#f1f3f6;--surface-3:#e4e8ee;--border:#dde1e7;--border-strong:#c3c9d2;--text:#16191d;--text-2:#3f4753;--text-3:#5d6573;--accent:#1d64c9;--accent-strong:#164f9f;--on-accent:#ffffff;--ok:#18794e;--miss:#c4322a;--dl:#1d64c9;--upg:#9a5700;--off:#5d6573;--focus:#1d64c9;color-scheme:light}
+.app{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+.app *{box-sizing:border-box}
+.app a{color:var(--accent);text-decoration:none}
+.app a:hover{color:var(--accent-strong);text-decoration:underline}
+.app h1{font-size:22px;line-height:1.25;margin:0;font-weight:650;letter-spacing:-0.01em}
+.app p{margin:0}
+.app main{flex:1;width:100%;max-width:1360px;margin:0 auto;padding:24px 32px 40px;display:flex;flex-direction:column;gap:20px}
+.app table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.app th{text-align:left;font-weight:600;color:var(--text-3);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+.app td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+.app tbody tr:last-child td{border-bottom:0}
+.app tbody tr:hover td{background:var(--surface-2)}
+.app input,.app select{font:inherit;font-weight:400;color:var(--text);background:var(--bg);border:1px solid var(--border-strong);border-radius:7px;padding:7px 10px;min-height:36px}
+.app button{font:inherit;font-size:13px;font-weight:600;border-radius:7px;padding:7px 14px;min-height:36px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.app button:hover{background:var(--surface-3)}
+.app button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.app :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.app small{color:var(--text-3);font-size:12px;font-weight:400}
+.app label{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:13px;font-weight:550}
+.app kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:3px 6px;color:var(--text-3)}
+.hdr{background:var(--surface);border-bottom:1px solid var(--border)}
+.hdr-top{max-width:1360px;margin:0 auto;padding:12px 32px;display:flex;align-items:center;gap:24px}
+.brand{height:40px;width:112px;flex:none;border:1.5px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;letter-spacing:-.02em;color:var(--text)!important;text-decoration:none!important}
+.search{flex:1;max-width:760px;margin:0 auto;display:flex;align-items:center;gap:10px;height:44px;padding:0 12px 0 14px;background:var(--bg);border:1px solid var(--border-strong);border-radius:10px}
+.search input{flex:1;border:0;background:transparent;min-height:0;padding:0;font-size:15px;outline:none;min-width:0}
+.search svg{color:var(--text-3);flex:none}
+.user{background:transparent!important;border-color:transparent!important;gap:10px!important;padding:4px 6px!important}
+.theme-sel{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--bg);flex:none}
+.theme-sel button{min-height:32px!important;width:32px;padding:0!important;background:transparent!important;border:1px solid transparent!important;color:var(--text-3)!important;border-radius:7px!important;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.theme-sel button:hover{color:var(--text)!important}
+.theme-sel button[aria-pressed=true]{background:var(--surface-3)!important;color:var(--text)!important}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--surface-3);color:var(--text-2);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.nav{max-width:1360px;margin:0 auto;padding:0 20px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.nav a{color:var(--text-2)!important;text-decoration:none!important;padding:10px 12px 11px;font-weight:550;font-size:14px;border-bottom:2px solid transparent;white-space:nowrap}
+.nav a[aria-current=page]{color:var(--text)!important;border-bottom-color:var(--accent)}
+.ftr{border-top:1px solid var(--border);padding:14px 32px;text-align:center;font-size:12px;color:var(--text-3)}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.st-ok{color:var(--ok)}.st-miss{color:var(--miss)}.st-dl{color:var(--dl)}.st-upg{color:var(--upg)}.st-off{color:var(--off)}
+.seg{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--border);border-radius:9px;background:var(--surface)}
+.seg button{min-height:32px;padding:4px 12px;background:transparent;border-color:transparent;color:var(--text-2);font-weight:550}
+.seg button[aria-pressed=true]{background:var(--surface-3);color:var(--text)}
+.seg button span{color:var(--text-3);font-weight:500;font-size:12px}
+.posters{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 16px}
+.poster{margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.art{aspect-ratio:2/3;border-radius:8px;overflow:hidden;position:relative;display:flex;align-items:flex-end;padding:12px 10px 14px;color:#fff!important;text-decoration:none!important;font-weight:700;font-size:14px;line-height:1.2;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.art:hover{outline:2px solid var(--accent);outline-offset:2px}
+.bar{position:absolute;left:0;right:0;bottom:0;height:4px}
+.noimg{background:var(--surface-3)!important;color:var(--text-3)!important;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-weight:500;font-size:12px}
+.poster figcaption{display:flex;flex-direction:column;gap:3px;font-size:13px;min-width:0}
+.poster figcaption a{color:var(--text)!important;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.box{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:6px 8px;overflow-x:auto}
+.th{width:28px;height:42px;border-radius:4px;flex:none;display:block}
+.acts{display:flex;gap:2px;margin:2px 0 0 -6px}
+.ib{width:32px;min-height:32px!important;padding:0!important;background:transparent!important;border-color:transparent!important;color:var(--text-3)!important}
+.ib:hover{background:var(--surface-3)!important;color:var(--text)!important}
+.ib[aria-pressed=true]{color:var(--accent)!important}
+.ib.danger:hover{color:var(--miss)!important}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--surface);border-radius:16px 16px 0 0;padding:12px 12px 20px;display:flex;flex-direction:column;gap:2px;box-shadow:0 -8px 30px rgba(0,0,0,.3)}
+.sheet-item{justify-content:flex-start!important;min-height:48px!important;background:transparent!important;border-color:transparent!important;font-size:15px!important;font-weight:550!important;padding:0 10px!important;color:var(--text)!important;display:flex;align-items:center;border-radius:8px;text-decoration:none!important}
+.sheet-item:hover{background:var(--surface-2)!important}
+.app .acts .more-btn{display:none}
+@media (max-width:640px){
+.hdr-top{flex-wrap:wrap;padding:10px 12px 10px 16px;gap:10px}
+.brand{width:96px!important;height:36px!important}
+.search,.search-wrap{order:3;flex-basis:100%;max-width:none;margin:0}
+.search kbd{display:none}
+.theme-sel{margin-left:auto}
+.theme-sel button{width:40px!important;min-height:40px!important}
+.user{padding:2px!important}
+.user > span:not(.avatar),.user > svg{display:none!important}
+.nav{padding:0 6px}
+.nav a{padding:10px 10px 11px}
+.app main{padding:16px 16px 28px;gap:16px}
+.app h1{font-size:20px}
+.app section{padding:14px}
+.app summary{flex-wrap:wrap}
+.app [style*="justify-content: space-between"]{flex-wrap:wrap}
+.hero-poster{width:120px!important}
+.posters{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:16px 10px!important}
+.art{font-size:12px!important;padding:8px 7px 10px!important}
+.acts .ib:not(.mon-btn):not(.more-btn){display:none}
+.acts .ib{width:40px;min-height:40px!important}
+.app .acts .more-btn{display:inline-flex}
+table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+table.stack thead{position:absolute;left:-9999px}
+table.stack tr{border-bottom:1px solid var(--border);padding:12px 4px;display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+table.stack tr:last-child{border-bottom:0}
+table.stack td{padding:0!important;border:0!important;max-width:none!important;text-align:left!important;width:auto}
+table.stack td[data-label]{display:flex;justify-content:space-between;gap:12px;grid-column:1 / -1}
+table.stack td[data-label]::before{content:attr(data-label);color:var(--text-3);font-size:12px;flex:none}
+table.stack td.full{grid-column:1 / -1}
+table.stack tbody tr:hover td{background:transparent}
+.dd-f > span{display:none}
+.actions{flex-wrap:wrap}
+.types{grid-template-columns:1fr!important}
+.card{padding:20px!important}
+.ftr{padding:14px 16px}
+}
+</style>
+</helmet>
+<div class="app {{themeClass}}">
+<header class="hdr">
+<div class="hdr-top">
+<a class="brand" href="Main.dc.html" aria-label="arrgo — go to Home">arrgo</a>
+<form class="search" role="search">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input type="search" aria-label="Search movies, series, music, books" placeholder="Search movies, series, music, books...">
+<kbd title="Press / to focus search">/</kbd>
+</form>
+<div class="theme-sel" role="group" aria-label="Theme"><button type="button" aria-pressed="{{isLight}}" onClick="{{setLight}}" aria-label="Light theme" title="Light"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><button type="button" aria-pressed="{{isDark}}" onClick="{{setDark}}" aria-label="Dark theme" title="Dark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg></button><button type="button" aria-pressed="{{isSystem}}" onClick="{{setSystem}}" aria-label="Match system theme" title="System"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button></div>
+<button type="button" class="user" aria-haspopup="menu" aria-label="User menu: admin, Admin"><span class="avatar" aria-hidden="true">AD</span><span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.2"><span>admin</span><small>Admin</small></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+</div>
+<nav class="nav" aria-label="Main">
+<a href="Main.dc.html">Home</a>
+<a href="Movies.dc.html">Movies</a>
+<a href="Series.dc.html">TV</a>
+<a href="Music.dc.html">Music</a>
+<a href="Books.dc.html" aria-current="page">Books</a>
+<a href="Queue.dc.html">Activity</a>
+<a href="Requests.dc.html">Requests</a>
+<a href="Calendar.dc.html">Calendar</a>
+<a href="Settings.dc.html">Settings</a>
+</nav>
+</header>
+<main>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; align-items: baseline; gap: 12px"><h1>Books</h1><small>316 books · 142 authors · 41 GB</small></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>Refresh &amp; scan</button>
+<button type="button" class="primary"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add book</button>
+</div>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+<div class="seg" role="group" aria-label="Filter">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="3">
+<button type="button" aria-pressed="{{f.sel}}" onClick="{{f.pick}}">{{f.label}} <span>{{f.n}}</span></button>
+</sc-for>
+</div>
+<label>Tag <select><option>Any tag</option><option>4k</option><option>kids</option><option>anime</option></select></label>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<label>Sort <select><option>Title A–Z</option><option>Author</option><option>Year</option><option>Date added</option></select></label>
+<div class="seg" role="group" aria-label="View">
+<button type="button" aria-pressed="{{isGrid}}" onClick="{{toGrid}}" aria-label="Grid view"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg></button>
+<button type="button" aria-pressed="{{isList}}" onClick="{{toList}}" aria-label="List view"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"></path></svg></button>
+</div>
+</div>
+</div>
+<sc-if value="{{isGrid}}" hint-placeholder-val="{{ true }}">
+<div class="posters">
+<sc-for list="{{movies}}" as="m" hint-placeholder-count="18">
+<figure class="poster">
+<sc-if value="{{m.img}}" hint-placeholder-val="{{ true }}">
+<a class="art" href="BookDetail.dc.html" style="background: {{m.c}}">{{m.t}}<span class="bar" style="background: {{m.barColor}}"></span></a>
+</sc-if>
+<sc-if value="{{m.noImg}}" hint-placeholder-val="{{ false }}">
+<a class="art noimg" href="BookDetail.dc.html"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="m21 16-5-5-9 9"></path></svg><span>No cover</span><span class="bar" style="background: {{m.barColor}}"></span></a>
+</sc-if>
+<figcaption><a href="BookDetail.dc.html">{{m.t}}</a><small style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.a}}</small><span style="display: flex; justify-content: space-between; gap: 8px"><small>{{m.y}}</small><span class="st {{m.sc}}">{{m.st}}</span></span>
+<div class="acts">
+<button type="button" class="ib mon-btn" aria-pressed="{{m.mon}}" aria-label="{{m.monLabel}}" title="{{m.monTitle}}" onClick="{{m.toggle}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4V3Z" fill="{{m.fill}}"></path></svg></button>
+<button type="button" class="ib" aria-label="Search for {{m.t}}" title="Search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></button>
+<button type="button" class="ib" aria-label="Edit {{m.t}}" title="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"></path><path d="m13.5 6.5 4 4"></path></svg></button>
+<button type="button" class="ib danger" aria-label="Delete {{m.t}}" title="Delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></button>
+<button type="button" class="ib more-btn" aria-haspopup="dialog" aria-label="More actions for {{m.t}}" onClick="{{m.more}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button>
+</div>
+</figcaption>
+</figure>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{isList}}" hint-placeholder-val="{{ false }}">
+<div class="box">
+<table>
+<thead><tr><th scope="col"><span style="position: absolute; left: -9999px">Poster</span></th><th scope="col">Title</th><th scope="col">Author</th><th scope="col">Year</th><th scope="col">Formats</th><th scope="col">Size</th><th scope="col">Status</th><th scope="col" style="text-align: right">Actions</th></tr></thead>
+<tbody>
+<sc-for list="{{movies}}" as="m" hint-placeholder-count="18">
+<tr><td style="width: 44px"><span class="th" style="background: {{m.thumb}}"></span></td><td><a href="BookDetail.dc.html" style="font-weight: 600">{{m.t}}</a></td><td>{{m.a}}</td><td>{{m.y}}</td><td><small>{{m.q}}</small></td><td>{{m.size}}</td><td><span class="st {{m.sc}}">{{m.st}}</span></td>
+<td style="text-align: right; white-space: nowrap"><div class="acts" style="justify-content: flex-end; margin: 0">
+<button type="button" class="ib mon-btn" aria-pressed="{{m.mon}}" aria-label="{{m.monLabel}}" title="{{m.monTitle}}" onClick="{{m.toggle}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4V3Z" fill="{{m.fill}}"></path></svg></button>
+<button type="button" class="ib" aria-label="Search for {{m.t}}" title="Search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></button>
+<button type="button" class="ib" aria-label="Edit {{m.t}}" title="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"></path><path d="m13.5 6.5 4 4"></path></svg></button>
+<button type="button" class="ib danger" aria-label="Delete {{m.t}}" title="Delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></button>
+<button type="button" class="ib more-btn" aria-haspopup="dialog" aria-label="More actions for {{m.t}}" onClick="{{m.more}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button>
+</div></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+<div style="display: flex; justify-content: center"><button type="button">Load more</button></div>
+</main>
+<sc-if value="{{sheetOpen}}" hint-placeholder-val="{{ false }}">
+<div class="scrim" onClick="{{closeSheet}}"></div>
+<div class="sheet" role="dialog" aria-label="Actions for {{sheetTitle}}">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 8px"><strong>{{sheetTitle}}</strong><button type="button" class="ib" aria-label="Close" onClick="{{closeSheet}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
+<a class="sheet-item" href="BookDetail.dc.html">Open details</a>
+<button type="button" class="sheet-item">Search for releases</button>
+<button type="button" class="sheet-item">Edit</button>
+<button type="button" class="sheet-item" style="color: var(--miss)">Delete</button>
+</div>
+</sc-if>
+
+<footer class="ftr">arrgo v[VERSION]</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","system"],"default":"dark"},"view":{"editor":"enum","options":["grid","list"],"default":"grid"},"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+themeVals(def) {
+const mode = (this.state && this.state.mode) || this.props.theme || def;
+const sysLight = mode === 'system' && typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+const light = mode === 'light' || sysLight;
+return {
+themeClass: light ? 't-light' : 't-dark',
+isLight: mode === 'light', isDark: mode === 'dark', isSystem: mode === 'system',
+setLight: () => this.setState({ mode: 'light' }), setDark: () => this.setState({ mode: 'dark' }), setSystem: () => this.setState({ mode: 'system' })
+};
+}
+renderVals() {
+const s = this.state || {};
+const view = s.view || this.props.view || 'grid';
+const filter = s.filter || 'all';
+const ST = {
+ok: ['Downloaded', 'st-ok', 'var(--ok)'], miss: ['Missing', 'st-miss', 'var(--miss)'],
+dl: ['Downloading', 'st-dl', 'var(--dl)'], upg: ['Partial', 'st-upg', 'var(--upg)'], off: ['Unmonitored', 'st-off', 'var(--off)'],
+un: ['Not published', 'st-off', 'var(--off)']
+};
+const RAW = [
+['Copper Rain', 'Tomás Reyna', '2015', '#6b4a2f', 'ok', 'EPUB · AZW3', '3.0 MB'],
+['A Field of Bells', 'June Okafor', '2022', '#355c3a', 'dl', 'EPUB', '—'],
+['The Glass Cartographer', 'June Okafor', '2019', '#3a3f5c', 'ok', 'EPUB', '1.8 MB'],
+['Gull Season', 'Ines Calloway', '2020', '#5c3a3a', 'miss', '—', '—'],
+['Inland Sea', 'Pell Varga', '2023', '#2f4d5a', 'miss', '—', '—'],
+['Low Water Mark', 'M. R. Ellery', '2019', '#2c3e50', 'ok', 'EPUB · M4B', '412 MB'],
+['Night Ferries', 'Tomás Reyna', '2018', '#2b3a4a', 'ok', 'M4B', '388 MB'],
+['The Ninth Lighthouse', 'Ines Calloway', '2017', '#56483a', 'ok', 'EPUB', '2.1 MB'],
+['The Salt Archive', 'M. R. Ellery', '2026', '#4b3f72', 'un', '—', '—'],
+['Small Mercies', 'Pell Varga', '2016', '', 'off', 'EPUB', '1.1 MB'],
+['Tidal Ledger', 'M. R. Ellery', '2021', '#3d5566', 'upg', 'EPUB', '1.4 MB'],
+['Weather for Strangers', 'Ada Lindqvist', '2021', '#5a3d55', 'ok', 'EPUB · M4B', '520 MB']
+];
+const monMap = s.mon || {};
+const all = RAW.map(([t, a, y, c, k0, q, size]) => {
+const mon = monMap[t] !== undefined ? monMap[t] : k0 !== 'off';
+const k = mon ? (k0 === 'off' ? 'ok' : k0) : 'off';
+return {
+t, a, y, c, q, size, img: !!c, noImg: !c, thumb: c || 'var(--surface-3)',
+st: ST[k][0], sc: ST[k][1], barColor: ST[k][2], k,
+mon, fill: mon ? 'currentColor' : 'none',
+monLabel: (mon ? 'Unmonitor ' : 'Monitor ') + t, monTitle: mon ? 'Monitored' : 'Not monitored',
+toggle: () => this.setState({ mon: Object.assign({}, monMap, { [t]: !mon }) }),
+more: () => this.setState({ sheet: t })
+};
+});
+const movies = all.filter((m) => filter === 'all' || (filter === 'miss' && m.k === 'miss') || (filter === 'upg' && m.k === 'upg'));
+const filters = [['all', 'All', '316'], ['miss', 'Missing', '27'], ['upg', 'Partial', '14']].map(([k, label, n]) => ({
+label, n, sel: filter === k, pick: () => this.setState({ filter: k })
+}));
+return {
+...this.themeVals('dark'),
+sheetOpen: !!s.sheet, sheetTitle: s.sheet || '', closeSheet: () => this.setState({ sheet: null }),
+movies, filters, isGrid: view === 'grid', isList: view === 'list',
+toGrid: () => this.setState({ view: 'grid' }), toList: () => this.setState({ view: 'list' })
+};
+}
+}
+</script>
+</body>
+</html>

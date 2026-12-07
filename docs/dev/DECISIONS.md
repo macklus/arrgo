@@ -166,3 +166,8 @@ Decision: a `metanode.Source` per provider and one node (database, packs, feed) 
 - IMDb: the TSV datasets (ratings → titles above `min_votes`, episodes, basics), TMDB ids from Wikidata SPARQL (P4947 movies, P4983 series; optional). Keyed by IMDb id; it comes after the TMDB API in the chain, so it serves when there is no key and no TMDB packs.
 - metadb now stores data only when it changed (deltas carry real changes), sweeps what a full import no longer contains into tombstones (published in deltas), and indexes every id of a record (`entity_ids`) so `imdb:`/`tmdb:` ids resolve across databases. Music and books are searchable as "Artist - Album" / "Author - Title".
 Rejected: one provider per instance (more containers for the same friend); keeping everything in memory during dump imports.
+
+## 2026-12-07 — Integrating the UI design
+Context: the user delivered a design package (arrgo.css, prototype screens) written for a React app; arrgo renders templ views with htmx.
+Decision: the stylesheet is embedded unchanged (`static/arrgo.css`) and the views emit its markup. Server-specific needs go to `static/app.css` (inline action forms, link-based filters, `[hidden]`) and behaviour to a small `static/arrgo.js` (theme, `/` shortcut, menus, result keyboard navigation): no framework and no build step. New server features the design needs: global search (`/search`, `/ui/search`) over the library and every metadata provider, a monitor toggle per item, a month calendar. A logo is optional (`static/logo.svg`). The "no CSS" rule is replaced by "design in arrgo.css".
+Fix found on the way: `/static/*` answered 404 for every file (the embedded FS keeps its `static/` prefix), so htmx never loaded; it is served from `fs.Sub` now, with a test.

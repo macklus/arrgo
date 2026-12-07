@@ -1,0 +1,94 @@
+// arrgo UI behaviour: theme switch, "/" search shortcut, dropdown menus, keyboard
+// navigation of the live search results, confirmations. No dependencies; htmx does the
+// server round trips.
+(function () {
+  "use strict";
+  var root = document.documentElement;
+
+  // --- theme (Light / Dark / System), stored per browser ---
+  function applyTheme(t) {
+    if (t === "light" || t === "dark") root.dataset.theme = t; else delete root.dataset.theme;
+    document.querySelectorAll("[data-theme-set]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.themeSet === (t || "system")));
+    });
+  }
+  function storedTheme() { try { return localStorage.getItem("arrgo-theme") || "system"; } catch (e) { return "system"; } }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-theme-set]");
+    if (!b) return;
+    var t = b.dataset.themeSet;
+    try { if (t === "system") localStorage.removeItem("arrgo-theme"); else localStorage.setItem("arrgo-theme", t); } catch (e) {}
+    applyTheme(t);
+  });
+
+  // --- dropdown menus: <button aria-haspopup="menu" aria-controls="id"> + <div class="menu" id hidden> ---
+  function closeMenus(except) {
+    document.querySelectorAll("[aria-haspopup=menu][aria-expanded=true]").forEach(function (b) {
+      if (b === except) return;
+      b.setAttribute("aria-expanded", "false");
+      var m = document.getElementById(b.getAttribute("aria-controls"));
+      if (m) m.hidden = true;
+    });
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[aria-haspopup=menu]");
+    if (b) {
+      ev.preventDefault();
+      var m = document.getElementById(b.getAttribute("aria-controls"));
+      var open = b.getAttribute("aria-expanded") === "true";
+      closeMenus(b);
+      b.setAttribute("aria-expanded", String(!open));
+      if (m) m.hidden = open;
+      return;
+    }
+    if (!ev.target.closest(".menu")) closeMenus();
+    if (!ev.target.closest(".search-wrap")) hideResults();
+  });
+
+  // --- live search ---
+  function results() { return document.getElementById("live-results"); }
+  function hideResults() {
+    var r = results();
+    if (r && !r.hidden) { r.hidden = true; var q = document.getElementById("q"); if (q) q.setAttribute("aria-expanded", "false"); }
+  }
+  function rows() { var r = results(); return r && !r.hidden ? Array.prototype.slice.call(r.querySelectorAll(".dd-row")) : []; }
+  document.addEventListener("htmx:afterSwap", function (ev) {
+    if (ev.detail.target && ev.detail.target.id === "live-results") {
+      var r = results(), q = document.getElementById("q");
+      r.hidden = r.innerHTML.trim() === "";
+      if (q) q.setAttribute("aria-expanded", String(!r.hidden));
+    }
+  });
+  document.addEventListener("keydown", function (ev) {
+    var t = ev.target, typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+    if (ev.key === "/" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      var q = document.getElementById("q");
+      if (q) { ev.preventDefault(); q.focus(); q.select(); }
+      return;
+    }
+    if (ev.key === "Escape") { closeMenus(); hideResults(); return; }
+    if (!t || t.id !== "q") return;
+    var list = rows();
+    if (!list.length) return;
+    var i = list.findIndex(function (r) { return r.getAttribute("aria-selected") === "true"; });
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (i >= 0) list[i].setAttribute("aria-selected", "false");
+      i = ev.key === "ArrowDown" ? (i + 1) % list.length : (i <= 0 ? list.length - 1 : i - 1);
+      list[i].setAttribute("aria-selected", "true");
+      list[i].scrollIntoView({ block: "nearest" });
+    } else if (ev.key === "Enter" && i >= 0) {
+      ev.preventDefault();
+      var a = list[i].matches("a") ? list[i] : list[i].querySelector("a");
+      if (a) window.location.href = a.href;
+    }
+  });
+
+  // --- confirmations: <form data-confirm="Delete X?"> ---
+  document.addEventListener("submit", function (ev) {
+    var msg = ev.target.dataset && ev.target.dataset.confirm;
+    if (msg && !window.confirm(msg)) ev.preventDefault();
+  }, true);
+
+  document.addEventListener("DOMContentLoaded", function () { applyTheme(storedTheme()); });
+})();
