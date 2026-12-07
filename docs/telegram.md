@@ -40,7 +40,11 @@ Telegram's flood limits (see below).
 | --- | --- |
 | Public channel | `@channelname` or `https://t.me/channelname` |
 | Private channel (invite link) | `https://t.me/+AbCdEf...` or `https://t.me/joinchat/AbCdEf...` — arrgo joins it |
-| A channel the account is already in | its numeric id, e.g. `-1001234567890` |
+| A channel the account is already in (private ones too) | its numeric id, e.g. `-1001234567890`; its Telegram Web address, e.g. `https://web.telegram.org/a/#-1001234567890`; or the link of any of its messages, e.g. `https://t.me/c/1234567890/42` |
+
+Private channels have no `@name`. If the account is already a member, open the channel in Telegram Web
+and copy the address from the browser, or use **Copy message link** on any message. Otherwise use an
+invite link.
 
 **Test** resolves the channel and reads its last message. Resolved channels are remembered in
 `app.db`; their access hashes belong to your account and never leave your instance.

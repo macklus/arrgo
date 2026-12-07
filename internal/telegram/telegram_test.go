@@ -43,8 +43,18 @@ func TestParseRefs(t *testing.T) {
 			t.Errorf("%s → %v, want %v", in, k, want)
 		}
 	}
-	if _, v := ParseChannelRef("-1001234567890"); v != "1234567890" {
-		t.Errorf("id %s", v)
+	for in, want := range map[string]string{
+		"-1001234567890": "1234567890",
+		"https://web.telegram.org/a/#-100224123456": "224123456",
+		"https://web.telegram.org/k/#-224123456":    "224123456",
+		"https://t.me/c/224123456/42":               "224123456",
+	} {
+		if k, v := ParseChannelRef(in); k != RefID || v != want {
+			t.Errorf("%s → %v %s, want id %s", in, k, v, want)
+		}
+	}
+	if k, v := ParseChannelRef("https://web.telegram.org/a/#@somechannel"); k != RefUsername || v != "somechannel" {
+		t.Errorf("web username → %v %s", k, v)
 	}
 	ch, ids, err := ParseMessageRef(MessageRef(42, 7, 8))
 	if err != nil || ch != 42 || len(ids) != 2 || ids[1] != 8 {

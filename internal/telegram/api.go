@@ -75,6 +75,8 @@ var (
 	reInvite   = regexp.MustCompile(`(?:t\.me|telegram\.me)/(?:\+|joinchat/)([A-Za-z0-9_-]+)`)
 	reUserLink = regexp.MustCompile(`(?:t\.me|telegram\.me)/([A-Za-z0-9_]{4,})`)
 	reUsername = regexp.MustCompile(`^@?([A-Za-z][A-Za-z0-9_]{3,})$`)
+	// t.me/c/<id>/<msg>: the "copy link" of a message in a private channel.
+	rePrivLink = regexp.MustCompile(`(?:t\.me|telegram\.me)/c/([0-9]+)`)
 )
 
 // RefKind classifies a channel reference typed by a user.
@@ -90,6 +92,15 @@ const (
 // ParseChannelRef splits a user reference into its kind and value.
 func ParseChannelRef(ref string) (RefKind, string) {
 	ref = strings.TrimSpace(ref)
+	// Telegram Web (web.telegram.org/a/#-100123…, /k/#-123…, /#@name): the chat is after the "#".
+	if strings.Contains(ref, "web.telegram.org") {
+		if _, frag, ok := strings.Cut(ref, "#"); ok {
+			ref = frag
+		}
+	}
+	if m := rePrivLink.FindStringSubmatch(ref); m != nil {
+		return RefID, strings.TrimLeft(m[1], "0")
+	}
 	if m := reInvite.FindStringSubmatch(ref); m != nil {
 		return RefInvite, m[1]
 	}
@@ -99,7 +110,14 @@ func ParseChannelRef(ref string) (RefKind, string) {
 	if m := reUsername.FindStringSubmatch(ref); m != nil {
 		return RefUsername, m[1]
 	}
-	if id, err := strconv.ParseInt(strings.TrimPrefix(ref, "-100"), 10, 64); err == nil && id > 0 {
+	// Bot API style ids are -100<channel id>; Telegram Web K shows -<channel id>.
+	id := ref
+	if rest, ok := strings.CutPrefix(id, "-100"); ok {
+		id = rest
+	} else {
+		id = strings.TrimPrefix(id, "-")
+	}
+	if id, err := strconv.ParseInt(id, 10, 64); err == nil && id > 0 {
 		return RefID, strconv.FormatInt(id, 10)
 	}
 	return RefInvalid, ""

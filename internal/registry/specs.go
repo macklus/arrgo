@@ -42,7 +42,7 @@ var Specs = []Spec{
 		kindField,
 	}},
 	{Table: store.TableSources, Type: "telegram", Label: "Telegram channel", Fields: []Field{
-		{Key: "channel", Label: "Channel", Type: "text", Required: true, Help: "@name, https://t.me/name, an invite link https://t.me/+... (private channels) or the numeric id of a channel you are in. Log in first in Settings → Telegram account."},
+		{Key: "channel", Label: "Channel", Type: "text", Required: true, Help: "@name, https://t.me/name, an invite link https://t.me/+... (private channels) or, for a private channel the account is already in, its id (-100…), its Telegram Web address (https://web.telegram.org/a/#-100…) or a message link (https://t.me/c/…). Log in first in Settings → Telegram."},
 		kindField,
 	}},
 	{Table: store.TableSources, Type: "rss", Label: "RSS feed", Fields: []Field{
