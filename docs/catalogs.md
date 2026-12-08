@@ -15,7 +15,7 @@ smaller.
 
 | Provider | Kinds | Everything is | First indexing downloads | Database (everything) | Updated | Key |
 | --- | --- | --- | --- | --- | --- | --- |
-| IMDb | movies, series and episodes | ~1.3 M titles, ~9 M episodes, rated or not | about 800 MB (public datasets) | 3 to 5 GB | daily | none |
+| IMDb | movies, series and episodes | ~1.3 M titles, ~9 M episodes, rated or not | about 800 MB (public datasets) | 3.2 GB (measured) | daily | none |
 | TMDB | movies and series | ~1.3 M titles | ID lists (30 MB) and one API call per title (~10 h) | 2 to 4 GB | daily | your own TMDB key |
 | MusicBrainz | albums, EPs, singles… | ~4 M release groups | about 1.2 GB (JSON dumps) | 2 to 3 GB | twice a week | none |
 | Open Library | books and authors | ~40 M works | about 4.7 GB (monthly dumps) | 15 to 25 GB | daily changes | none |
@@ -45,8 +45,8 @@ For each provider:
 Memory stays small with complete catalogs: dumps are read as streams and written to disk every few
 thousand rows; IMDb's series and 9 million episodes go through a temporary file next to the catalog
 (`meta-imdb.db.scratch`, deleted at the end). Measured on a laptop: the complete IMDb catalog (911,143
-movies and 381,129 series with their episodes) imported in about 12 minutes with a peak of 186 MB of
-memory.
+movies and 381,129 series with their episodes) imported in 12 to 16 minutes with a peak of about 185 MB
+of memory; the catalog takes 3.2 GB and the temporary file, up to 1.1 GB during the import, is deleted.
 
 The IMDb catalog also carries TMDB ids (from Wikidata), so movies and series found there open their TMDB
 details directly.

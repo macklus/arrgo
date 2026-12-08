@@ -35,7 +35,7 @@ type catalogDef struct {
 var catalogDefs = []catalogDef{
 	{Provider: "imdb", Label: "IMDb", Kinds: []core.MediaKind{core.KindMovie, core.KindTV},
 		About:    "Every movie and series (about 1.3 million) with their episodes (about 9 million) and votes, from IMDb's public datasets, with TMDB ids from Wikidata. No key needed.",
-		Download: "about 800 MB, read as it downloads (nothing is kept)", Disk: "3 to 5 GB for everything (much less with a minimum of votes)",
+		Download: "about 800 MB, read as it downloads (nothing is kept)", Disk: "about 3.2 GB for everything, plus 1.1 GB temporary during the import (much less with a minimum of votes)",
 		Every: 24 * time.Hour},
 	{Provider: "tmdb", Label: "TMDB", Kinds: []core.MediaKind{core.KindMovie, core.KindTV},
 		About:    "Movies and series (about 1.3 million) with their full TMDB details: one API call per title, so the first indexing of everything takes about 10 hours. It continues where it stopped after a restart. Needs your own TMDB key.",
