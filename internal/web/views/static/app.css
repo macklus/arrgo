@@ -63,3 +63,7 @@ table.filtered th { vertical-align: top; }
   table.stack.filtered thead th { display: block; padding: 0; border: 0; flex: 1 1 9em; }
   .col-filter select, .col-filter input { max-width: none; }
 }
+
+/* Setup folder browser (.fs from arrgo.css): long folders scroll inside the panel. */
+.fs ul.plain { max-height: 300px; overflow-y: auto; }
+.fs-note { display: block; padding: 8px 12px; }

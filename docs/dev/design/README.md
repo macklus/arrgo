@@ -22,6 +22,8 @@ integrated into the templ views.
   tables into cards on phones (secondary cells carry `data-label`).
 - Pages keep semantic HTML: the stylesheet styles elements first.
 
-Prototype features not implemented yet: the three-step setup with language and folder picker,
-the initial scan progress page, a per-account default page, week view of the calendar, drag to
+Setup folder browser: the prototype's **Browse** button and `.fs` panel, filled by htmx from
+`/setup/browse` (picking a folder replaces the row's input out of band).
+
+Prototype features not implemented yet: the initial scan progress page, a per-account default page, week view of the calendar, drag to
 reorder qualities and custom format scores.

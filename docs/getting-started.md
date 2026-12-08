@@ -30,7 +30,7 @@ arrgo listens on port 7878. Every setting can also be given as an `ARRGO_*` vari
 
 ## First run: the setup
 
-On the first start every page leads to the setup, three steps:
+On the first start every page leads to the setup, four steps:
 
 1. **Access.** Tick **Require a login** to protect arrgo: enter the administrator's username and a
    password of at least 10 characters (twice). This is the only administrator; users you add later
@@ -44,11 +44,22 @@ On the first start every page leads to the setup, three steps:
    the automatic scanning of Plex or Jellyfin (or stop them) before finishing the setup and refresh
    the library from them once the rename ends: otherwise they rescan every renamed folder several
    times. See [library language](library.md#library-language).
-3. **Your current library.** The folders of your existing movies, series, music and books, as
+3. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb is ticked
+   by default: minutes, no key, and it lets arrgo use its shared TMDB key). Each shows what it
+   downloads, its database size and its filter; the free space where `/config` lives is shown below.
+   TMDB asks for your own key. **Continue** starts the first indexing of the ticked catalogs in the
+   background; **Skip for now** leaves them off (Settings → Connectors → Media providers later). See
+   [local catalogs](catalogs.md).
+4. **Your current library.** The folders of your existing movies, series, music and books, as
    arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
-   writable; leave one empty to skip that kind. **Monitor everything found** makes the items found on
+   writable; leave one empty to skip that kind. **Browse** opens a list of the folders inside the
+   typed path (`/data` when empty): click a folder to open it and use it, `..` to go up, **Done** to
+   close the list. **Monitor everything found** makes the items found on
    disk monitored (searched for missing parts and upgrades). **Finish and scan library** saves them
-   and scans in the background; **Skip for now** finishes without touching folders.
+   and scans in the background; **Skip for now** finishes without touching folders. The folders of a
+   kind whose catalog is still in its first indexing are scanned when it finishes (movies and TV wait
+   for IMDb or TMDB, music for MusicBrainz, books for Open Library), so they are identified against
+   the catalog instead of being left without a match; the page says which catalogs are indexing.
 
 You land on the home page. The setup is closed from then on.
 

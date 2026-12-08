@@ -452,6 +452,10 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 - [x] Catalogs download everything by default (filters optional); IMDb import with bounded memory (episodes through the scratch table), TMDB seed resumes (`TestIMDbWholeCatalog`, `TestTMDBSeedResumes`)
 - [x] TMDB key moved to Media providers; the shared key needs a local movies/TV catalog; the TMDB catalog needs the user's own key (`TestTMDBKeyPrecedence`)
 
+- [x] Setup folder browser: **Browse** next to each library folder lists subfolders with item counts, `..` goes up, a click opens and picks a folder (`TestListFolders`, `TestSetupLoginHome`)
+
+- [x] Setup step 3 *Local catalogs* (IMDb ticked by default, TMDB asks for the own key) starts their first indexing; the library scan of a kind waits for its catalog's first indexing, also the periodic scans (`TestSetupCatalogs`, `TestScanWaitsForCatalogs`)
+
 ### How to test (media providers)
 
 1. **Settings → Connectors → Media providers**: free space shown; with no key, "No TMDB key in use".

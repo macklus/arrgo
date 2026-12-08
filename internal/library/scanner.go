@@ -57,6 +57,10 @@ type Scanner struct {
 	Changed func(ctx context.Context, ids []int64)
 	// MonitorNew says whether items found on disk are monitored (nil = yes).
 	MonitorNew func() bool
+	// Hold says whether the periodic scans skip the root folders of a kind for now (nil =
+	// never): a local catalog of that kind is doing its first indexing, and scanning before it
+	// ends would leave folders unidentified.
+	Hold func(k core.MediaKind) bool
 
 	mu      sync.Mutex
 	running map[int64]bool
@@ -85,6 +89,10 @@ func (s *Scanner) ScanAll(ctx context.Context) []Report {
 	}
 	var out []Report
 	for _, r := range roots {
+		if s.Hold != nil && s.Hold(r.Kind) {
+			s.Log.Info("scan postponed until the catalog's first indexing ends", "root", r.Path, "kind", r.Kind)
+			continue
+		}
 		rep, err := s.ScanRoot(ctx, r, "")
 		if err != nil {
 			s.Log.Warn("scan failed", "root", r.Path, "err", err)

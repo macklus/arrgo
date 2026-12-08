@@ -17,7 +17,7 @@ import (
 // Access modes and setup steps, kept in the settings table.
 const (
 	SettingAuthMode  = "auth.mode"  // users | open
-	SettingSetupStep = "setup.step" // access | language | library | done
+	SettingSetupStep = "setup.step" // access | language | catalogs | library | done
 
 	// SettingLanguage is the library language (TMDB code, e.g. es-ES; "" = provider default).
 	SettingLanguage = "metadata.language"
@@ -29,6 +29,7 @@ const (
 
 	stepAccess   = "access"
 	stepLanguage = "language"
+	stepCatalogs = "catalogs"
 	stepLibrary  = "library"
 	stepDone     = "done"
 )
@@ -65,6 +66,8 @@ func setupPath(step string) string {
 		return "/setup"
 	case stepLanguage:
 		return "/setup/language"
+	case stepCatalogs:
+		return "/setup/catalogs"
 	case stepLibrary:
 		return "/setup/library"
 	}
@@ -147,10 +150,10 @@ func (s *Server) setupLanguageSubmit(c *echo.Context) error {
 	if err := s.saveLanguage(c); err != nil {
 		return err
 	}
-	if err := s.App.SetSetting(ctx, SettingSetupStep, stepLibrary); err != nil {
+	if err := s.App.SetSetting(ctx, SettingSetupStep, stepCatalogs); err != nil {
 		return err
 	}
-	return c.Redirect(http.StatusSeeOther, setupPath(stepLibrary))
+	return c.Redirect(http.StatusSeeOther, setupPath(stepCatalogs))
 }
 
 // languageForm reads the stored language choice.
@@ -179,7 +182,103 @@ func (s *Server) saveLanguage(c *echo.Context) error {
 	return s.App.SetSetting(ctx, SettingForceLanguage, force)
 }
 
-// --- step 3: library folders ---
+// --- step 3: local catalogs ---
+
+// setupCatalogsForm offers the local catalogs before the library folders, so the first scan
+// identifies the library against them. Without catalogs (tests) the step is skipped.
+func (s *Server) setupCatalogsForm(c *echo.Context) error {
+	if ok, err := s.setupAdmin(c, stepCatalogs); !ok {
+		return err
+	}
+	cs := s.catalogs()
+	if cs == nil {
+		return s.setupCatalogsDone(c)
+	}
+	d := cs.CatalogInfo(c.Request().Context())
+	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}}
+	any := false
+	for _, cat := range d.Catalogs {
+		f.Pick[cat.Provider] = cat.Enabled
+		any = any || cat.Enabled
+	}
+	if !any {
+		f.Pick["imdb"] = true // minutes, no key, and it enables the shared TMDB key
+	}
+	return render(c, http.StatusOK, views.SetupCatalogs(s.page(c, "Local catalogs"), f))
+}
+
+func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if ok, err := s.setupAdmin(c, stepCatalogs); !ok {
+		return err
+	}
+	cs := s.catalogs()
+	if cs == nil || c.FormValue("skip") != "" {
+		return s.setupCatalogsDone(c)
+	}
+	if k := strings.TrimSpace(c.FormValue("tmdb_api_key")); k != "" {
+		if err := s.App.SetSetting(ctx, settingTMDBKey, k); err != nil {
+			return err
+		}
+	}
+	d := cs.CatalogInfo(ctx)
+	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}}
+	for _, cat := range d.Catalogs {
+		f.Pick[cat.Provider] = formBool(c, "cat_"+cat.Provider)
+		if f.Pick[cat.Provider] && cat.NeedsKey && d.TMDBKeySource != "settings" && d.TMDBKeySource != "config" {
+			f.Error = "The " + cat.Label + " catalog needs your own TMDB key: enter it, or untick " + cat.Label + "."
+		}
+	}
+	if f.Error != "" {
+		return render(c, http.StatusUnprocessableEntity, views.SetupCatalogs(s.page(c, "Local catalogs"), f))
+	}
+	for _, cat := range d.Catalogs {
+		opts := map[string]string{}
+		for _, o := range cat.Options {
+			v := strings.TrimSpace(c.FormValue("opt_" + cat.Provider + "_" + o.Name))
+			if o.Type == "checkbox" {
+				v = boolText(v != "")
+			}
+			opts[o.Name] = v
+		}
+		if err := cs.SaveCatalog(ctx, cat.Provider, f.Pick[cat.Provider], opts); err != nil {
+			return err
+		}
+	}
+	for _, cat := range d.Catalogs {
+		if !f.Pick[cat.Provider] || cat.Running || cat.Indexed() {
+			continue
+		}
+		if err := cs.StartCatalog(cat.Provider); err != nil {
+			s.Log.Warn("setup: catalog not started", "provider", cat.Provider, "err", err)
+			continue
+		}
+		s.Log.Info("setup: catalog first indexing started", "provider", cat.Provider)
+	}
+	return s.setupCatalogsDone(c)
+}
+
+func (s *Server) setupCatalogsDone(c *echo.Context) error {
+	if err := s.App.SetSetting(c.Request().Context(), SettingSetupStep, stepLibrary); err != nil {
+		return err
+	}
+	return c.Redirect(http.StatusSeeOther, setupPath(stepLibrary))
+}
+
+// catalogsIndexing lists the catalogs running their first indexing.
+func (s *Server) catalogsIndexing(ctx context.Context) []string {
+	var out []string
+	if cs := s.catalogs(); cs != nil {
+		for _, cat := range cs.CatalogInfo(ctx).Catalogs {
+			if cat.Running && !cat.Indexed() {
+				out = append(out, cat.Label)
+			}
+		}
+	}
+	return out
+}
+
+// --- step 4: library folders ---
 
 var setupKinds = []struct {
 	Kind  core.MediaKind
@@ -214,7 +313,7 @@ func (s *Server) setupLibraryForm(c *echo.Context) error {
 		return err
 	}
 	roots, _ := s.App.RootFolders(c.Request().Context(), "")
-	f := views.SetupLibraryForm{Monitor: true}
+	f := views.SetupLibraryForm{Monitor: true, Indexing: s.catalogsIndexing(c.Request().Context())}
 	for _, k := range setupKinds {
 		row := views.SetupFolder{Kind: string(k.Kind), Label: k.Label, Hint: k.Hint, Path: "/data/media/" + kindPaths[k.Kind]}
 		for _, r := range roots {
@@ -236,7 +335,7 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 	if c.FormValue("skip") == "" {
 		roots, _ := s.App.RootFolders(ctx, "")
 		profiles, _ := s.App.Profiles(ctx)
-		f := views.SetupLibraryForm{Monitor: formBool(c, "monitor")}
+		f := views.SetupLibraryForm{Monitor: formBool(c, "monitor"), Indexing: s.catalogsIndexing(ctx)}
 		var save []store.RootFolder
 		failed := false
 		for _, k := range setupKinds {
@@ -282,6 +381,9 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 		if s.B != nil && s.B.AfterSetup != nil && len(save) > 0 {
 			go s.B.AfterSetup(context.WithoutCancel(ctx))
 			msg := "Setup complete: your library folders are being scanned (see Settings → Library tools)."
+			if idx := s.catalogsIndexing(ctx); len(idx) > 0 {
+				msg = "Setup complete. " + strings.Join(idx, ", ") + " still indexing: the folders of the kinds they cover are scanned when they finish (see Settings → Connectors → Media providers); the others are being scanned now."
+			}
 			if s.languageForm(ctx).Force == views.ForceAll {
 				msg += " Existing files are then renamed to the library language: refresh Plex or Jellyfin once it ends."
 			}

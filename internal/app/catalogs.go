@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -183,6 +184,49 @@ func (a *App) catalogLoop(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+// CatalogFirstIndexing reports whether a local catalog covering kind is running its first
+// indexing (an update of an indexed catalog does not count).
+func (a *App) CatalogFirstIndexing(kind core.MediaKind) bool {
+	a.catalogs.mu.Lock()
+	running := make([]string, 0, len(a.catalogs.running))
+	for p := range a.catalogs.running {
+		running = append(running, p)
+	}
+	a.catalogs.mu.Unlock()
+	for _, prov := range running {
+		for _, d := range catalogDefs {
+			if d.Provider != prov || !slices.Contains(d.Kinds, kind) {
+				continue
+			}
+			if db := a.MetaDBs[prov]; db != nil && db.State(context.Background(), "last_sync") == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// catalogWaitEvery is how often waitCatalogs checks the catalogs.
+var catalogWaitEvery = 15 * time.Second
+
+// waitCatalogs blocks while a catalog covering kind does its first indexing. It returns
+// false when ctx ends first.
+func (a *App) waitCatalogs(ctx context.Context, kind core.MediaKind) bool {
+	logged := false
+	for a.CatalogFirstIndexing(kind) {
+		if !logged {
+			a.Log.Info("library scan waits for the catalog's first indexing", "kind", kind)
+			logged = true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(catalogWaitEvery):
+		}
+	}
+	return ctx.Err() == nil
 }
 
 // CatalogInfo is the Media providers tab.

@@ -227,6 +227,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	}
 	a.Scanner = &library.Scanner{App: a.Repo, Kinds: a.Kinds, Meta: a.Meta, Log: log,
 		MonitorNew: func() bool { return a.Repo.Setting(context.Background(), "scan.monitor_found", "") != "false" },
+		Hold:       a.CatalogFirstIndexing,
 		Changed: func(ctx context.Context, ids []int64) {
 			for _, id := range ids {
 				if err := a.Engine.EnsureJobs(ctx, id); err != nil {

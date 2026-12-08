@@ -4,7 +4,8 @@
 come from, see [sources](sources.md)) and **Media providers** (who knows every movie, series, album and
 book).
 
-On **Media providers** you can download a provider's complete catalog to this server. Titles found in
+The setup offers the catalogs before the library folders (IMDb ticked by default); the library scan
+of each kind waits until its catalog's first indexing ends. On **Media providers** you can download a provider's complete catalog to this server. Titles found in
 your sources are then recognised locally, without asking the provider every time, and arrgo can use its
 shared TMDB key.
 

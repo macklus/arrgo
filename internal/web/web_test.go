@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -151,8 +152,12 @@ func TestSetupLoginHome(t *testing.T) {
 	if resp, _ := b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {"xx-XX"}}); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown language accepted: %d", resp.StatusCode)
 	}
-	if resp, _ := b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {"es-ES"}, "force_language": {"all"}}); resp.Header.Get("Location") != "/setup/library" {
+	if resp, _ := b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {"es-ES"}, "force_language": {"all"}}); resp.Header.Get("Location") != "/setup/catalogs" {
 		t.Fatalf("language → %q", resp.Header.Get("Location"))
+	}
+	// Step 3: local catalogs (this server has none, so the step goes straight on).
+	if resp, _ := b.get("/setup/catalogs"); resp.Header.Get("Location") != "/setup/library" {
+		t.Fatalf("catalogs step without catalogs → %q", resp.Header.Get("Location"))
 	}
 	if a.Setting(context.Background(), SettingLanguage, "") != "es-ES" || a.Setting(context.Background(), SettingForceLanguage, "") != "all" {
 		t.Fatal("language settings not stored")
@@ -168,6 +173,21 @@ func TestSetupLoginHome(t *testing.T) {
 		t.Fatalf("missing folder accepted: %d", resp.StatusCode)
 	}
 	dir := t.TempDir()
+	// The folder browser lists the subfolders of the typed path; picking one fills the input.
+	if err := os.MkdirAll(filepath.Join(dir, "Arrival (2016)"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := b.get("/setup/browse?kind=movie&path_movie=" + url.QueryEscape(dir)); resp.StatusCode != http.StatusOK ||
+		!strings.Contains(body, "Arrival (2016)") || strings.Contains(body, "hx-swap-oob") {
+		t.Fatalf("browse: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := b.get("/setup/browse?kind=movie&pick=1&path=" + url.QueryEscape(filepath.Join(dir, "Arrival (2016)"))); resp.StatusCode != http.StatusOK ||
+		!strings.Contains(body, `hx-swap-oob="true"`) || !strings.Contains(body, `id="path-movie"`) {
+		t.Fatalf("pick: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := b.get("/setup/browse?kind=nope"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown kind: %d", resp.StatusCode)
+	}
 	if resp, _ := b.post("/setup/library", url.Values{"_csrf": {tok}, "path_movie": {dir}, "monitor": {"on"}}); resp.Header.Get("Location") != "/" {
 		t.Fatalf("finish: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -183,6 +203,9 @@ func TestSetupLoginHome(t *testing.T) {
 	}
 	if resp, _ := b.post("/setup", url.Values{"_csrf": {tok}}); resp.StatusCode != http.StatusForbidden {
 		t.Fatal("setup POST after setup")
+	}
+	if resp, _ := b.get("/setup/browse?kind=movie"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatal("folder browser open after setup")
 	}
 
 	// Log out and back in.
@@ -212,6 +235,7 @@ func TestSetupOpenAccess(t *testing.T) {
 		t.Fatalf("open setup → %q", resp.Header.Get("Location"))
 	}
 	b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {""}, "force_language": {"new"}})
+	b.post("/setup/catalogs", url.Values{"_csrf": {tok}, "skip": {"1"}})
 	if n, _ := a.CountUsers(context.Background()); n != 0 {
 		t.Fatal("no user is created in open mode")
 	}

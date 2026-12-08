@@ -107,9 +107,28 @@ func (a *App) ApplyLanguage(ctx context.Context, ids []int64) (int, error) {
 }
 
 // afterSetup scans the library folders chosen at setup, then renames the existing
-// library when the language is forced for it.
+// library when the language is forced for it. The folders of a kind whose local catalog is
+// doing its first indexing (started in the setup) wait for it, so they are identified locally.
 func (a *App) afterSetup(ctx context.Context) {
-	a.Scanner.ScanAll(ctx)
+	roots, err := a.Repo.RootFolders(ctx, "")
+	if err != nil {
+		a.Log.Error("scan after setup", "err", err)
+		return
+	}
+	var wg sync.WaitGroup
+	for _, r := range roots {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !a.waitCatalogs(ctx, r.Kind) {
+				return
+			}
+			if _, err := a.Scanner.ScanRoot(ctx, r, ""); err != nil {
+				a.Log.Warn("scan failed", "root", r.Path, "err", err)
+			}
+		}()
+	}
+	wg.Wait()
 	if n, err := a.ApplyLanguage(ctx, nil); err != nil {
 		a.Log.Warn("library language", "err", err)
 	} else if n > 0 {
