@@ -236,3 +236,8 @@ Decision: the IMDb import keeps only numeric ids in memory (votes and kept serie
 Context: the user wants to deploy unstable builds on a Synology for testing, without any chance of confusing them with a release.
 Decision: a separate workflow `dev-image.yml` builds the release Dockerfile (amd64 + arm64, after `make check`) only when run by hand, from any branch (the user does not want a build per push). Tags: `dev` (moving) and `dev-<sha7>` (pinnable); the binary version is `dev-<sha7>`. Release tags and `latest` stay exclusive to `release-image.yml`. A newer run cancels the build in progress.
 Rejected: a build on every push (the user's choice); GitHub pre-releases (`vX.Y.Z-dev.N`) for every test build (noise in Releases, manual step each time); adding the dev path to the release workflow (risk of moving `latest`).
+
+## 2026-12-08 — Workflows check out with git clone
+Context: the first dev image run failed in `actions/checkout@v4` ("couldn't find remote ref" for a 64-character id): the repository uses SHA-256 object format and the action initialises a SHA-1 repository before fetching by commit id.
+Decision: both workflows replace `actions/checkout` with a shallow `git clone --branch <branch or tag>` authenticated with `GITHUB_TOKEN` (the token is removed from the remote URL right after); `git clone` detects the remote's object format. The dev image version comes from the cloned `HEAD`.
+Rejected: converting the repository to SHA-1 (rewrites every commit id and the published branch).

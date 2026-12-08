@@ -106,6 +106,9 @@ GitHub lists manual workflows only once the file is on the default branch. It is
 commit), and `arrgo -version` prints `dev-<sha7>`; it never gets a version number or `latest`. Use
 `ghcr.io/<owner>/<repo>:dev` on a test machine and pull it again to update, or pin `:dev-<sha7>`.
 
+**SHA-256 repository.** The repository uses Git's SHA-256 object format, which `actions/checkout`
+cannot fetch, so both workflows check out with a plain shallow `git clone` of the branch or tag.
+
 **arrgo's shared TMDB key.** Add the repository secret `TMDB_API_KEY` (**Settings → Secrets and
 variables → Actions → New repository secret**) with the project's TMDB key. The workflow passes it
 as a BuildKit secret and the Dockerfile links it into the binary
