@@ -76,11 +76,12 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # make build generates the templ views (not in git) and fetches htmx first.
       - name: Build arrgo
-        run: CGO_ENABLED=0 go build -o arrgo-bin ./cmd/arrgo
+        run: CGO_ENABLED=0 make build
 
       - name: Index and pack ${{ matrix.provider }}
-        run: ./arrgo-bin catalog build -provider "${{ matrix.provider }}" -out out
+        run: ./bin/arrgo catalog build -provider "${{ matrix.provider }}" -out out
 
       - name: Publish
         env:
