@@ -3,8 +3,12 @@ package metanode
 import (
 	"container/heap"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/macklus/arrgo/internal/metadata/metadb"
@@ -13,27 +17,67 @@ import (
 // userAgent identifies arrgo to dump servers and Wikidata without personal data.
 const userAgent = "arrgo/1 ( https://github.com/macklus/arrgo )"
 
-// open GETs a URL and checks the status. Dumps are large: the context bounds the time.
+// Dump servers (Internet Archive for Open Library above all) reset connections now and
+// then, and a dump takes from minutes to hours to read: requests are retried, and a body cut
+// short is resumed with a Range request where it stopped.
+var (
+	retryAttempts = 6               // tries of a request before giving up
+	retryWait     = 5 * time.Second // first wait between tries, doubled each time
+	resumeMax     = 20              // times a body may be resumed
+)
+
+// open GETs a URL and checks the status. Dumps are large: the context bounds the time. The
+// body resumes by itself when the connection breaks.
 func open(ctx context.Context, client *http.Client, url string, header ...string) (*http.Response, error) {
-	return do(ctx, client, http.MethodGet, url, header...)
+	resp, err := do(ctx, client, http.MethodGet, url, header...)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = &resumable{ctx: ctx, client: client, resp: resp, body: resp.Body, header: header}
+	return resp, nil
 }
 
-// head asks for a URL's headers (and final location after redirects) without its body.
+// head asks for a URL's headers (and final location after redirects) without its body. Some
+// servers drop HEAD requests: a GET whose body is closed at once answers the same.
 func head(ctx context.Context, client *http.Client, url string) (*http.Response, error) {
 	resp, err := do(ctx, client, http.MethodHead, url)
+	if err != nil && ctx.Err() == nil {
+		resp, err = do(ctx, client, http.MethodGet, url)
+	}
 	if err == nil {
 		resp.Body.Close()
 	}
 	return resp, err
 }
 
+// do sends a request, retrying network errors, 429 and 5xx answers.
 func do(ctx context.Context, client *http.Client, method, url string, header ...string) (*http.Response, error) {
+	var err error
+	wait := retryWait
+	for attempt := 1; ; attempt++ {
+		var resp *http.Response
+		var retry bool
+		resp, retry, err = doOnce(ctx, client, method, url, header...)
+		if err == nil || !retry || attempt >= retryAttempts || ctx.Err() != nil {
+			return resp, err
+		}
+		slog.Default().Warn("dump request failed, retrying", "url", url, "attempt", attempt, "err", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+		wait *= 2
+	}
+}
+
+func doOnce(ctx context.Context, client *http.Client, method, url string, header ...string) (*http.Response, bool, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	req.Header.Set("User-Agent", userAgent)
 	for i := 0; i+1 < len(header); i += 2 {
@@ -41,14 +85,71 @@ func do(ctx context.Context, client *http.Client, method, url string, header ...
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s %s: HTTP %d", method, url, resp.StatusCode)
+		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+		return nil, retry, fmt.Errorf("%s %s: HTTP %d", method, url, resp.StatusCode)
 	}
-	return resp, nil
+	return resp, false, nil
 }
+
+// resumable is a response body that, when the connection breaks, asks for the rest of the
+// same file (final URL, If-Range on its ETag or date) and goes on reading.
+type resumable struct {
+	ctx     context.Context
+	client  *http.Client
+	resp    *http.Response
+	body    io.ReadCloser
+	header  []string
+	n       int64
+	resumes int
+}
+
+func (r *resumable) Read(p []byte) (int, error) {
+	for {
+		k, err := r.body.Read(p)
+		r.n += int64(k)
+		if err == nil || errors.Is(err, io.EOF) || k > 0 {
+			if errors.Is(err, io.EOF) || err == nil {
+				return k, err
+			}
+			return k, nil // report the bytes now, the error comes back on the next read
+		}
+		if r.ctx.Err() != nil || r.resumes >= resumeMax || r.resp.Header.Get("Accept-Ranges") == "none" {
+			return 0, err
+		}
+		r.resumes++
+		slog.Default().Warn("dump download interrupted, resuming", "url", r.resp.Request.URL.String(), "at", r.n, "err", err)
+		if rerr := r.resume(); rerr != nil {
+			return 0, fmt.Errorf("%w (resume failed: %v)", err, rerr)
+		}
+	}
+}
+
+func (r *resumable) resume() error {
+	r.body.Close()
+	h := append([]string{}, r.header...)
+	h = append(h, "Range", fmt.Sprintf("bytes=%d-", r.n))
+	if v := r.resp.Header.Get("ETag"); v != "" && !strings.HasPrefix(v, "W/") {
+		h = append(h, "If-Range", v)
+	} else if v := r.resp.Header.Get("Last-Modified"); v != "" {
+		h = append(h, "If-Range", v)
+	}
+	resp, err := do(r.ctx, r.client, http.MethodGet, r.resp.Request.URL.String(), h...)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusPartialContent {
+		resp.Body.Close() // the file changed, or the server ignores ranges
+		return fmt.Errorf("the server cannot resume (HTTP %d)", resp.StatusCode)
+	}
+	r.body = resp.Body
+	return nil
+}
+
+func (r *resumable) Close() error { return r.body.Close() }
 
 // batcher stores records in transactions of 1000.
 type batcher struct {
