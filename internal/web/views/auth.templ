@@ -52,6 +52,7 @@ type SetupLibraryForm struct {
 type SetupCatalogsForm struct {
 	Providers Providers
 	Pick      map[string]bool // provider → ticked
+	Prebuilt  map[string]bool // provider → download its prebuilt catalog
 	Error     string
 }
 
@@ -170,6 +171,9 @@ templ SetupCatalogs(p Page, f SetupCatalogsForm) {
 								}
 							</span>
 						</label>
+						if c.Prebuilt && !c.Indexed() && !c.Running {
+							<label><input type="checkbox" name={ "prebuilt_" + c.Provider } checked?={ f.Prebuilt[c.Provider] }/><span>Download it prebuilt<br/><small>Already indexed by arrgo every week ({ c.PrebuiltNote }): minutes instead of hours. Off: index the provider's dumps here with the options below.</small></span></label>
+						}
 						for _, o := range c.Options {
 							if o.Type == "checkbox" {
 								<label><input type="checkbox" name={ "opt_" + c.Provider + "_" + o.Name } checked?={ o.Value == "true" }/><span>{ o.Label }<br/><small>{ o.Help }</small></span></label>

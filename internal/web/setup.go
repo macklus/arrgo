@@ -195,10 +195,10 @@ func (s *Server) setupCatalogsForm(c *echo.Context) error {
 		return s.setupCatalogsDone(c)
 	}
 	d := cs.CatalogInfo(c.Request().Context())
-	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}}
+	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{}}
 	any := false
 	for _, cat := range d.Catalogs {
-		f.Pick[cat.Provider] = cat.Enabled
+		f.Pick[cat.Provider], f.Prebuilt[cat.Provider] = cat.Enabled, cat.Prebuilt
 		any = any || cat.Enabled
 	}
 	if !any {
@@ -222,9 +222,10 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 		}
 	}
 	d := cs.CatalogInfo(ctx)
-	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}}
+	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{}}
 	for _, cat := range d.Catalogs {
 		f.Pick[cat.Provider] = formBool(c, "cat_"+cat.Provider)
+		f.Prebuilt[cat.Provider] = cat.Prebuilt && formBool(c, "prebuilt_"+cat.Provider)
 		if f.Pick[cat.Provider] && cat.NeedsKey && d.TMDBKeySource != "settings" && d.TMDBKeySource != "config" {
 			f.Error = "The " + cat.Label + " catalog needs your own TMDB key: enter it, or untick " + cat.Label + "."
 		}
@@ -249,7 +250,11 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 		if !f.Pick[cat.Provider] || cat.Running || cat.Indexed() {
 			continue
 		}
-		if err := cs.StartCatalog(cat.Provider); err != nil {
+		start := cs.StartCatalog
+		if f.Prebuilt[cat.Provider] {
+			start = cs.StartCatalogPrebuilt
+		}
+		if err := start(cat.Provider); err != nil {
 			s.Log.Warn("setup: catalog not started", "provider", cat.Provider, "err", err)
 			continue
 		}

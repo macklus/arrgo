@@ -36,6 +36,7 @@ Booleans accept `true/false/1/0`.
 | `catalog.tmdb_min_popularity` | `0` | Default minimum TMDB popularity of the local TMDB catalog (0 = everything; one API call per title). |
 | `catalog.musicbrainz_types` | empty | Release group types of the MusicBrainz catalog, comma separated (empty = all). |
 | `catalog.openlibrary_require_cover` | `false` | Only Open Library works with a cover (about 10 times smaller). |
+| `catalog.prebuilt_url` | `https://github.com/macklus/arrgo/releases/download` | Where the prebuilt catalogs are published: `<url>/catalog-<provider>/manifest.json`. Empty turns the prebuilt downloads off. See [media providers](catalogs.md#prebuilt-catalogs). |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |

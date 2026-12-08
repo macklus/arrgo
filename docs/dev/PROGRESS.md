@@ -456,6 +456,8 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Setup step 3 *Local catalogs* (IMDb ticked by default, TMDB asks for the own key) starts their first indexing; the library scan of a kind waits for its catalog's first indexing, also the periodic scans (`TestSetupCatalogs`, `TestScanWaitsForCatalogs`)
 
+- [x] Prebuilt catalogs: `arrgo catalog build`, weekly workflow publishing to `catalog-<provider>` releases, download with hash checks and online restore into the open meta DB, fallback to indexing (`TestPackDownloadRestore`, `TestPrebuiltCatalog`)
+
 ### How to test (media providers)
 
 1. **Settings → Connectors → Media providers**: free space shown; with no key, "No TMDB key in use".

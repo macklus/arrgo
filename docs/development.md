@@ -106,6 +106,17 @@ GitHub lists manual workflows only once the file is on the default branch. It is
 commit), and `arrgo -version` prints `dev-<sha7>`; it never gets a version number or `latest`. Use
 `ghcr.io/<owner>/<repo>:dev` on a test machine and pull it again to update, or pin `:dev-<sha7>`.
 
+**Prebuilt catalogs.** `.github/workflows/prebuilt-catalogs.yml` runs every Sunday and by hand
+(**Actions → Prebuilt catalogs → Run workflow**, one provider or all). For MusicBrainz and Open
+Library it runs `arrgo catalog build -provider <p> -out out` (indexes the dumps with the prebuilt
+options of `catalogDefs`, VACUUMs, compresses with zstd into parts of 1.9 GB and writes
+`manifest.json` with the SHA-256 of every part and of the database, and the last meta migration),
+then uploads them to the pre-release `catalog-<provider>`: the new parts, then the manifest, then it
+deletes the parts of older builds (parts carry the build time in their name, so a download in
+progress is never broken). `release-image.yml` ignores `catalog-*` releases. Scheduled runs use the
+default branch, and instances download anonymously, so the repository must be public. Locally:
+`go run ./cmd/arrgo catalog build -provider musicbrainz -out /tmp/mb` (downloads about 1.2 GB).
+
 **SHA-256 repository.** The repository uses Git's SHA-256 object format, which `actions/checkout`
 cannot fetch, so both workflows check out with a plain shallow `git clone` of the branch or tag.
 

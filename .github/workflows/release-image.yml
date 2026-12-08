@@ -29,6 +29,8 @@ env:
 jobs:
   test:
     name: Check
+    # catalog-<provider> releases hold the prebuilt catalogs (prebuilt-catalogs.yml), not arrgo.
+    if: ${{ !startsWith(github.event.release.tag_name || inputs.tag, 'catalog-') }}
     runs-on: ubuntu-latest
     steps:
       # The repository uses SHA-256 object format, which actions/checkout@v4 cannot fetch.

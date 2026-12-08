@@ -17,6 +17,13 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 2 && os.Args[1] == "catalog" && os.Args[2] == "build" {
+		if err := catalogBuild(os.Args[3:]); err != nil {
+			slog.Error("catalog build failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	cfgPath := flag.String("config", envOr("ARRGO_CONFIG", "/config/config.yaml"), "path of config.yaml")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -62,4 +69,30 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// catalogBuild is `arrgo catalog build -provider <p> -out <dir>`: it indexes a provider's
+// dumps and packs the database as a prebuilt catalog (used by the catalogs workflow).
+func catalogBuild(args []string) error {
+	fs := flag.NewFlagSet("catalog build", flag.ExitOnError)
+	prov := fs.String("provider", "", "musicbrainz or openlibrary")
+	out := fs.String("out", "prebuilt", "directory for the parts and manifest.json")
+	cfgPath := fs.String("config", "", "optional config.yaml (dump URLs)")
+	_ = fs.Parse(args)
+	cfg := config.Defaults()
+	if *cfgPath != "" {
+		var err error
+		if cfg, err = config.Load(*cfgPath); err != nil {
+			return err
+		}
+	}
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	m, err := app.BuildPrebuilt(ctx, cfg, log, *prov, *out, 0)
+	if err != nil {
+		return err
+	}
+	log.Info("prebuilt catalog ready", "provider", m.Provider, "items", m.Items, "size", m.Size, "parts", len(m.Parts), "dir", *out)
+	return nil
 }

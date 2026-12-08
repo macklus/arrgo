@@ -11,3 +11,6 @@ func ifElse(cond bool, a, b string) string {
 	}
 	return b
 }
+
+// HumanSize formats a byte count for messages built outside the views.
+func HumanSize(n int64) string { return humanSize(n) }

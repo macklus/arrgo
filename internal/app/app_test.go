@@ -16,6 +16,7 @@ import (
 func testConfig(t *testing.T) config.Config {
 	c := config.Defaults()
 	c.ConfigDir, c.DataDir = t.TempDir(), t.TempDir()
+	c.Catalog.PrebuiltURL = "" // tests never reach GitHub
 	return c
 }
 

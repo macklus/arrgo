@@ -52,6 +52,30 @@ of memory; the catalog takes 3.2 GB and the temporary file, up to 1.1 GB during 
 The IMDb catalog also carries TMDB ids (from Wikidata), so movies and series found there open their TMDB
 details directly.
 
+## Prebuilt catalogs
+
+Indexing MusicBrainz takes a while and Open Library hours, so arrgo publishes both **already
+indexed**, rebuilt every week from the same dumps:
+
+| Provider | Prebuilt with | Why only these |
+| --- | --- | --- |
+| MusicBrainz | every release group | MusicBrainz data is CC0 |
+| Open Library | books with a cover | Open Library data is open; the complete catalog is too big for the build |
+
+IMDb and TMDB are not published: their terms do not allow redistributing their data (IMDb indexes
+in minutes anyway, and the TMDB catalog uses your own key).
+
+To use one, press **Download prebuilt catalog** on its card (or keep **Download it prebuilt** ticked
+in the setup). arrgo downloads the compressed database, checks the SHA-256 of every part and of the
+database, and installs it in the background; the status shows the progress. While it installs it
+needs about **twice the database's size free** where `/config` lives (the download, then SQLite's
+write-ahead log). The catalog's filter is set to the one it was built with, and from then on it
+updates itself from the provider like an indexed catalog. If nothing is published yet or the download
+fails, arrgo indexes the provider's dumps instead.
+
+They are downloaded from `https://github.com/macklus/arrgo/releases/download/catalog-<provider>/`
+(`catalog.prebuilt_url` in [configuration](configuration.md); empty turns them off).
+
 ## TMDB key
 
 arrgo's release images include a shared TMDB key, but it is only used when a local movies and TV catalog

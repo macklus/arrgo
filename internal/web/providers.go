@@ -15,6 +15,7 @@ type CatalogService interface {
 	CatalogInfo(ctx context.Context) views.Providers
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
 	StartCatalog(prov string) error
+	StartCatalogPrebuilt(prov string) error
 }
 
 func (s *Server) providerRoutes(admin *echo.Group) {
@@ -22,6 +23,7 @@ func (s *Server) providerRoutes(admin *echo.Group) {
 	admin.POST("/providers/tmdb-key", s.providersTMDBKey)
 	admin.POST("/providers/:prov", s.providersSave)
 	admin.POST("/providers/:prov/start", s.providersStart)
+	admin.POST("/providers/:prov/prebuilt", s.providersPrebuilt)
 	admin.GET("/providers/:prov/status", s.providersStatus)
 }
 
@@ -77,6 +79,24 @@ func (s *Server) providersStart(c *echo.Context) error {
 	}
 	s.Log.Info("catalog indexing started", "provider", prov, "by", currentUser(c).Username)
 	return s.redirect(c, "/settings/providers#catalog-"+prov, "Indexing started in the background.")
+}
+
+// providersPrebuilt enables a catalog and installs its prebuilt database.
+func (s *Server) providersPrebuilt(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	ctx := c.Request().Context()
+	prov := c.Param("prov")
+	if err := cs.SaveCatalog(ctx, prov, true, nil); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if err := cs.StartCatalogPrebuilt(prov); err != nil {
+		return s.redirect(c, "/settings/providers#catalog-"+prov, "Not started: "+err.Error())
+	}
+	s.Log.Info("prebuilt catalog download started", "provider", prov, "by", currentUser(c).Username)
+	return s.redirect(c, "/settings/providers#catalog-"+prov, "Downloading the prebuilt catalog in the background.")
 }
 
 func (s *Server) providersStatus(c *echo.Context) error {

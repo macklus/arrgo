@@ -24,6 +24,9 @@ type Catalog struct {
 	SizeBytes                     int64
 	Error                         string
 	Options                       []CatalogOption
+	Phase                         string // what a running sync is doing (prebuilt download)
+	Prebuilt                      bool   // a prebuilt catalog is published for this provider
+	PrebuiltNote                  string // what the prebuilt catalog holds
 }
 
 // CatalogOption is a setting of a catalog (filters of the first indexing).
@@ -93,6 +96,9 @@ templ catalogCard(p Page, c Catalog) {
 		<h2>{ c.Label } <small class="hint">{ c.Kinds }</small></h2>
 		<p>{ c.About }</p>
 		<p class="hint">First indexing: downloads { c.Download }; database { c.Disk }.</p>
+		if c.Prebuilt {
+			<p class="hint">Prebuilt: arrgo publishes this catalog already indexed ({ c.PrebuiltNote }), rebuilt every week from the same dumps. Downloading it takes minutes instead of hours; afterwards it updates itself like an indexed one.</p>
+		}
 		<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider) }>
 			@csrfField(p)
 			<p><label><input type="checkbox" name="enabled" checked?={ c.Enabled }/> Download this catalog</label></p>
@@ -120,7 +126,13 @@ templ CatalogStatus(p Page, c Catalog) {
 	>
 		<p>
 			if c.Running {
-				<span class="st st-dl" role="status">Indexing since { c.Since.Format("15:04") }…</span>
+				<span class="st st-dl" role="status">
+					if c.Phase != "" {
+						{ c.Phase }
+					} else {
+						Indexing since { c.Since.Format("15:04") }…
+					}
+				</span>
 			} else if c.Indexed() {
 				<span class="st st-ok">Indexed</span> last update { c.LastSync.Format(time.DateTime) }
 			} else if c.Enabled {
@@ -140,13 +152,20 @@ templ CatalogStatus(p Page, c Catalog) {
 			<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/start") }
 				data-confirm={ "Start indexing " + c.Label + "? It downloads " + c.Download + " and needs " + c.Disk + " of disk. It runs in the background and can take from minutes to hours; the provider may slow it down." }>
 				@csrfField(p)
-				<button type="submit" class="primary">
+				<button type="submit" class={ ifElse(c.Prebuilt && !c.Indexed(), "", "primary") }>
 					if c.Indexed() {
 						Update now
 					} else {
 						Start first indexing
 					}
 				</button>
+			</form>
+		}
+		if c.Prebuilt && !c.Running && !c.Indexed() {
+			<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/prebuilt") }
+				data-confirm={ "Download the prebuilt " + c.Label + " catalog (" + c.PrebuiltNote + ")? It is installed in the background and needs about twice its size free while it installs." }>
+				@csrfField(p)
+				<button type="submit" class="primary">Download prebuilt catalog</button>
 			</form>
 		}
 	</div>

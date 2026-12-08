@@ -157,6 +157,7 @@ type Config struct {
 		TMDBMinPopularity       float64 `yaml:"tmdb_min_popularity"`       // titles below this popularity are left out (0 = all)
 		MusicBrainzTypes        string  `yaml:"musicbrainz_types"`         // release group types kept, comma separated ("" = all)
 		OpenLibraryRequireCover bool    `yaml:"openlibrary_require_cover"` // only works with a cover
+		PrebuiltURL             string  `yaml:"prebuilt_url"`              // releases holding the prebuilt catalogs ("" = off)
 	} `yaml:"catalog"`
 }
 
@@ -164,6 +165,7 @@ type Config struct {
 func Defaults() Config {
 	var c Config
 	c.Mode = "serve"
+	c.Catalog.PrebuiltURL = "https://github.com/macklus/arrgo/releases/download"
 	c.Listen = ":7878"
 	c.LogLevel = "info"
 	c.ConfigDir = "/config"

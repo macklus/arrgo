@@ -31,6 +31,11 @@ type catalogDef struct {
 	Disk     string        // estimated database size
 	Every    time.Duration // how often an enabled catalog is updated
 	NeedsKey bool          // the download needs the provider's API key
+	// Prebuilt are the catalog options the published prebuilt catalog is built with
+	// (nil = none is published: IMDb and TMDB do not allow redistributing their data).
+	Prebuilt map[string]string
+	// PrebuiltNote says what the prebuilt catalog holds and weighs.
+	PrebuiltNote string
 }
 
 var catalogDefs = []catalogDef{
@@ -45,11 +50,11 @@ var catalogDefs = []catalogDef{
 	{Provider: "musicbrainz", Label: "MusicBrainz", Kinds: []core.MediaKind{core.KindMusic},
 		About:    "Every release group (albums, EPs, singles… about 4 million) with its artists, from MusicBrainz' JSON dumps, published twice a week. No key needed.",
 		Download: "about 1.2 GB, read as it downloads", Disk: "2 to 3 GB for everything",
-		Every: 72 * time.Hour},
+		Every: 72 * time.Hour, Prebuilt: map[string]string{"albums_only": "false"}, PrebuiltNote: "every release group"},
 	{Provider: "openlibrary", Label: "Open Library", Kinds: []core.MediaKind{core.KindBook},
 		About:    "Every book (about 40 million works) with its authors, from Open Library's monthly dumps, then its daily changes. No key needed.",
 		Download: "about 4.7 GB, read as it downloads", Disk: "15 to 25 GB for everything (2 to 4 GB with the cover filter)",
-		Every: 24 * time.Hour},
+		Every: 24 * time.Hour, Prebuilt: map[string]string{"require_cover": "true"}, PrebuiltNote: "books with a cover"},
 }
 
 // Settings of the catalogs.
@@ -63,6 +68,29 @@ func catalogKey(prov, name string) string { return settingCatalogPrefix + prov +
 type catalogRunner struct {
 	mu      sync.Mutex
 	running map[string]time.Time
+	phase   map[string]string // what a running sync is doing, when it says
+}
+
+func (a *App) setCatalogPhase(prov, phase string) {
+	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
+	if a.catalogs.phase == nil {
+		a.catalogs.phase = map[string]string{}
+	}
+	if phase == "" {
+		delete(a.catalogs.phase, prov)
+	} else {
+		a.catalogs.phase[prov] = phase
+	}
+}
+
+func catalogDefOf(prov string) (catalogDef, bool) {
+	for _, d := range catalogDefs {
+		if d.Provider == prov {
+			return d, true
+		}
+	}
+	return catalogDef{}, false
 }
 
 // CatalogEnabled reports whether the local catalog of a provider is enabled.
@@ -112,13 +140,20 @@ func (a *App) catalogSource(prov string) metanode.Source {
 
 // StartCatalog runs a sync of a provider's catalog in the background: the first full
 // indexing, or an update. It fails when one is already running or the catalog is off.
-func (a *App) StartCatalog(prov string) error {
-	def, ok := catalogDef{}, false
-	for _, d := range catalogDefs {
-		if d.Provider == prov {
-			def, ok = d, true
-		}
+func (a *App) StartCatalog(prov string) error { return a.startCatalog(prov, false) }
+
+// StartCatalogPrebuilt downloads the provider's prebuilt catalog in the background and
+// installs it, then the catalog updates itself as usual. When the download fails the
+// provider's dumps are indexed instead.
+func (a *App) StartCatalogPrebuilt(prov string) error {
+	if d, ok := catalogDefOf(prov); !ok || d.Prebuilt == nil || a.Cfg.Catalog.PrebuiltURL == "" {
+		return errors.New("no prebuilt catalog is published for this provider")
 	}
+	return a.startCatalog(prov, true)
+}
+
+func (a *App) startCatalog(prov string, prebuilt bool) error {
+	def, ok := catalogDefOf(prov)
 	if !ok || a.MetaDBs[prov] == nil {
 		return fmt.Errorf("unknown provider %q", prov)
 	}
@@ -149,6 +184,19 @@ func (a *App) StartCatalog(prov string) error {
 		ctx := a.ctx
 		if ctx == nil {
 			ctx = context.Background()
+		}
+		defer a.setCatalogPhase(prov, "")
+		if prebuilt {
+			err := a.installPrebuilt(ctx, def)
+			if err == nil {
+				_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), "")
+				return
+			}
+			a.Log.Warn("prebuilt catalog not installed: indexing the provider's dumps instead", "provider", prov, "err", err)
+			a.setCatalogPhase(prov, "")
+			if ctx.Err() != nil {
+				return
+			}
 		}
 		a.Log.Info("catalog sync started", "provider", prov)
 		n := &metanode.Node{Source: a.catalogSource(prov), DB: a.MetaDBs[prov], Log: a.Log}
@@ -234,9 +282,12 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 	out := views.Providers{FreeBytes: freeBytes(a.Cfg.ConfigDir), TMDBKeySource: func() string { _, s := a.tmdbKey(); return s }(),
 		TMDBKeySet: a.Repo.Setting(ctx, SettingTMDBKey, "") != ""}
 	a.catalogs.mu.Lock()
-	running := map[string]time.Time{}
+	running, phase := map[string]time.Time{}, map[string]string{}
 	for k, v := range a.catalogs.running {
 		running[k] = v
+	}
+	for k, v := range a.catalogs.phase {
+		phase[k] = v
 	}
 	a.catalogs.mu.Unlock()
 	for _, d := range catalogDefs {
@@ -248,7 +299,10 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 		}
 		c.Kinds = strings.Join(kinds, ", ")
 		if since, ok := running[d.Provider]; ok {
-			c.Running, c.Since = true, since
+			c.Running, c.Since, c.Phase = true, since, phase[d.Provider]
+		}
+		if d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
+			c.Prebuilt, c.PrebuiltNote = true, d.PrebuiltNote
 		}
 		if db := a.MetaDBs[d.Provider]; db != nil {
 			if last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64); last > 0 {

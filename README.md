@@ -65,6 +65,7 @@ Only features that work today are listed here.
 - Tags with library filters; recycle bin with retention.
 - Import lists (TMDB lists, TMDB popular, plain id lists) and an exclusion list.
 - Calendar page and iCal feed of air and release dates.
+- Prebuilt MusicBrainz and Open Library catalogs, rebuilt weekly by a workflow and published as release assets: downloaded, checked and installed in minutes instead of hours of indexing.
 - Settings → Connectors: Sources and Media providers tabs. Local catalogs of IMDb, TMDB, MusicBrainz and Open Library downloaded on demand (first indexing in the background, then kept up to date), with disk estimates and free space.
 - Available page: everything the sources have indexed, with filters in the column headers (title, type, quality, video, audio, language, subtitles, source) and episode titles for series in the library.
 - Load all: read the whole existing content of a Telegram channel or an indexer, resumable and rate-limit aware.
