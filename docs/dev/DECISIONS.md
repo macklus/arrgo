@@ -231,3 +231,8 @@ Decision: catalog defaults are "everything": IMDb 0 votes (also unrated titles; 
 ## 2026-12-07 — Catalog imports with small memory
 Context: the first real import of the complete IMDb catalog exhausted the user's laptop memory; the user asked to write data to disk every little while.
 Decision: the IMDb import keeps only numeric ids in memory (votes and kept series as `map[int32]…`); movies are written as read, series JSON and episode titles go to the scratch space, and series are written with their episodes 100 at a time; the batcher clears its slots after each write. The scratch space moved from a table of the catalog to its own SQLite file `<catalog>.scratch`, deleted after each import (meta migration 0003 drops the old table), so imports leave no free pages behind. Measured: complete IMDb (911k movies, 381k series, about 9 M episodes) in 12 minutes, 186 MB peak RSS.
+
+## 2026-12-08 — Development images
+Context: the user wants to deploy unstable builds on a Synology for testing, without any chance of confusing them with a release.
+Decision: a separate workflow `dev-image.yml` builds the release Dockerfile (amd64 + arm64, after `make check`) only when run by hand, from any branch (the user does not want a build per push). Tags: `dev` (moving) and `dev-<sha7>` (pinnable); the binary version is `dev-<sha7>`. Release tags and `latest` stay exclusive to `release-image.yml`. A newer run cancels the build in progress.
+Rejected: a build on every push (the user's choice); GitHub pre-releases (`vX.Y.Z-dev.N`) for every test build (noise in Releases, manual step each time); adding the dev path to the release workflow (risk of moving `latest`).

@@ -99,6 +99,13 @@ To release: create a tag `vX.Y.Z` (semver, `v` optional) and publish a release f
 existing release, run the workflow by hand from **Actions → Release image → Run workflow** with its
 tag. The workflow uses the repository's `GITHUB_TOKEN` (permission `packages: write`) to push.
 
+**Development images.** `.github/workflows/dev-image.yml` builds the same multi-arch image from an
+unstable branch, after `make check`, only when run by hand: **Actions → Dev image → Run workflow**
+with the branch picked in "Use workflow from" (or `gh workflow run dev-image.yml --ref <branch>`).
+GitHub lists manual workflows only once the file is on the default branch. It is tagged `dev` (moving: the last development build) and `dev-<sha7>` (that
+commit), and `arrgo -version` prints `dev-<sha7>`; it never gets a version number or `latest`. Use
+`ghcr.io/<owner>/<repo>:dev` on a test machine and pull it again to update, or pin `:dev-<sha7>`.
+
 **arrgo's shared TMDB key.** Add the repository secret `TMDB_API_KEY` (**Settings → Secrets and
 variables → Actions → New repository secret**) with the project's TMDB key. The workflow passes it
 as a BuildKit secret and the Dockerfile links it into the binary

@@ -1,0 +1,98 @@
+# Builds a development image from an unstable branch and publishes it to GitHub Container
+# Registry (ghcr.io/<owner>/<repo>) under tags that can never be mistaken for a release:
+#
+#   dev              moving tag: the last development build
+#   dev-<sha7>       that exact commit, to pin a test deployment
+#
+# The binary reports the version `dev-<sha7>` (`arrgo -version`). Release tags (X.Y.Z, latest)
+# are only produced by release-image.yml.
+#
+# Runs only by hand: Actions → Dev image → Run workflow, choosing the branch in "Use workflow from"
+# (or `gh workflow run dev-image.yml --ref <branch>`).
+name: Dev image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# A newer run replaces the build in progress.
+concurrency:
+  group: dev-image
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: make check (gofmt, vet, templ, unit tests)
+        run: make check
+
+  image:
+    name: Build and push
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name and version
+        id: name
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "version=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.name.outputs.image }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=dev
+            type=raw,value=${{ steps.name.outputs.version }}
+          labels: |
+            org.opencontainers.image.title=arrgo (development build)
+            org.opencontainers.image.description=Development build of arrgo from ${{ github.ref_name }}; not a release
+            org.opencontainers.image.version=${{ steps.name.outputs.version }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ steps.name.outputs.version }}
+          # arrgo's shared TMDB key (repository secret TMDB_API_KEY; optional).
+          secrets: |
+            tmdb_api_key=${{ secrets.TMDB_API_KEY }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Summary
+        run: |
+          {
+            echo "### Development image published (${{ github.ref_name }})"
+            echo
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

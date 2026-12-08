@@ -1,7 +1,7 @@
 # Example production deployment. Copy next to a config/ folder and adjust the /data mount.
 services:
   arrgo:
-    image: ghcr.io/macklus/arrgo:latest   # published on every release; pin a version (e.g. :1.2) to control upgrades
+    image: ghcr.io/macklus/arrgo:latest   # published on every release; pin a version (e.g. :1.2) to control upgrades; :dev = development build
     # build: { context: .., dockerfile: deploy/Dockerfile }   # or build from this checkout
     container_name: arrgo
     restart: unless-stopped

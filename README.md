@@ -96,6 +96,7 @@ Only features that work today are listed here.
 
 - Release images include arrgo's own TMDB key, used with a local movies/TV catalog; your own key always takes precedence.
 - Multi-arch Docker image (amd64, arm64) published to `ghcr.io/macklus/arrgo` on every GitHub release (version, minor, major and `latest` tags), after `make check`.
+- Development images from unstable branches tagged `dev` and `dev-<commit>` (never a version number or `latest`), built by hand from any branch.
 
 ### Configuration
 - `config.yaml` with `ARRGO_*` environment overrides for every scalar key.
