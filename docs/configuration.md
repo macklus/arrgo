@@ -37,6 +37,7 @@ Booleans accept `true/false/1/0`.
 | `catalog.musicbrainz_types` | empty | Release group types of the MusicBrainz catalog, comma separated (empty = all). |
 | `catalog.openlibrary_require_cover` | `false` | Only Open Library works with a cover (about 10 times smaller). |
 | `catalog.prebuilt_url` | `https://github.com/macklus/arrgo/releases/download` | Where the prebuilt catalogs are published: `<url>/catalog-<provider>/manifest.json`. Empty turns the prebuilt downloads off. See [media providers](catalogs.md#prebuilt-catalogs). |
+| `catalog.autostart` | empty | Catalogs enabled at start-up, comma separated (`imdb`, `tmdb`, `musicbrainz`, `openlibrary`), e.g. `ARRGO_CATALOG_AUTOSTART=musicbrainz,openlibrary`. Their first indexing starts with arrgo, from the prebuilt catalog when one is published. A catalog an admin already turned on or off in the web is left as it is. See [media providers](catalogs.md#at-start-up). |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |

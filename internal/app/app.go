@@ -364,6 +364,7 @@ func (a *App) Start(ctx context.Context) {
 	}
 	go a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
 	go a.Lists.Run(ctx, time.Hour)
+	a.resumeCatalogs(ctx)
 	go a.catalogLoop(ctx)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)

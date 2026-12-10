@@ -175,6 +175,10 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 	}
 	a.catalogs.running[prov] = time.Now()
 	a.catalogs.mu.Unlock()
+	if db := a.MetaDBs[prov]; db.State(context.Background(), "last_sync") == "" {
+		// Remembered so a first indexing cut by a restart starts again the same way.
+		_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "first"), firstMethod(prebuilt))
+	}
 	go func() {
 		defer func() {
 			a.catalogs.mu.Lock()
@@ -201,6 +205,9 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 		a.Log.Info("catalog sync started", "provider", prov)
 		n := &metanode.Node{Source: a.catalogSource(prov), DB: a.MetaDBs[prov], Log: a.Log}
 		err := n.Sync(ctx)
+		if err != nil && ctx.Err() != nil {
+			return // stopped by a shutdown, not an error: it starts again with arrgo
+		}
 		msg := ""
 		if err != nil {
 			msg = err.Error()
@@ -209,6 +216,56 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 		_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), msg)
 	}()
 	return nil
+}
+
+func firstMethod(prebuilt bool) string {
+	if prebuilt {
+		return "prebuilt"
+	}
+	return "index"
+}
+
+// resumeCatalogs runs at start-up, before the first library scan. The catalogs listed in
+// catalog.autostart are enabled, unless an admin turned them off, and their first indexing is
+// set to use the prebuilt catalog when one is published. Then every enabled catalog whose
+// first indexing was started but never finished (a restart, or autostart) starts it again.
+func (a *App) resumeCatalogs(ctx context.Context) {
+	for _, prov := range strings.Split(a.Cfg.Catalog.Autostart, ",") {
+		prov = strings.ToLower(strings.TrimSpace(prov))
+		if prov == "" {
+			continue
+		}
+		def, ok := catalogDefOf(prov)
+		if !ok || a.MetaDBs[prov] == nil {
+			a.Log.Warn("catalog.autostart: unknown provider", "provider", prov)
+			continue
+		}
+		if a.Repo.Setting(ctx, catalogKey(prov, "enabled"), "") != "" {
+			continue // the admin already chose
+		}
+		_ = a.Repo.SetSetting(ctx, catalogKey(prov, "enabled"), "true")
+		if a.Repo.Setting(ctx, catalogKey(prov, "first"), "") == "" {
+			_ = a.Repo.SetSetting(ctx, catalogKey(prov, "first"), firstMethod(def.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != ""))
+		}
+		a.Log.Info("catalog enabled by catalog.autostart", "provider", prov)
+	}
+	for _, d := range catalogDefs {
+		db := a.MetaDBs[d.Provider]
+		first := a.Repo.Setting(ctx, catalogKey(d.Provider, "first"), "")
+		if db == nil || first == "" || !a.CatalogEnabled(d.Provider) || db.State(ctx, "last_sync") != "" ||
+			a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") != "" {
+			continue
+		}
+		start := a.StartCatalog
+		if first == "prebuilt" && d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
+			start = a.StartCatalogPrebuilt
+		}
+		if err := start(d.Provider); err != nil {
+			a.Log.Warn("catalog first indexing not started", "provider", d.Provider, "err", err)
+			continue
+		}
+		a.Log.Info("catalog first indexing started at start-up", "provider", d.Provider, "method", first)
+	}
 }
 
 // catalogLoop keeps the enabled catalogs that finished their first indexing up to date.

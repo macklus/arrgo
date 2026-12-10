@@ -456,6 +456,8 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Setup step 3 *Local catalogs* (IMDb ticked by default, TMDB asks for the own key) starts their first indexing; the library scan of a kind waits for its catalog's first indexing, also the periodic scans (`TestSetupCatalogs`, `TestScanWaitsForCatalogs`)
 
+- [x] Catalogs at start-up: `catalog.autostart` enables catalogs and installs their prebuilt database; a first indexing cut by a restart starts again (`TestCatalogAutostart`)
+
 - [x] Prebuilt catalogs: `arrgo catalog build`, weekly workflow publishing to `catalog-<provider>` releases, download with hash checks and online restore into the open meta DB, fallback to indexing (`TestPackDownloadRestore`, `TestPrebuiltCatalog`)
 
 ### How to test (media providers)
@@ -464,6 +466,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 2. Enable **IMDb** (0 votes = everything; 1000 for a quick test), **Save**, **Start first indexing**: "Indexing since…", the number of titles grows; at the end "Indexed" and **Update now**. The TMDB box now says it uses the shared key (release builds).
 3. **Movies → Add**: titles are found without a TMDB key of your own.
 4. Enable **TMDB** without your own key and start it: refused, it asks for your own key.
+5. Start-up: with a fresh `/config` and `ARRGO_CATALOG_AUTOSTART=musicbrainz`, the log shows "catalog enabled by catalog.autostart" and "prebuilt catalog download started"; **Media providers** shows the download. Restart arrgo in the middle: it starts again (log "catalog first indexing started at start-up").
 
 ## Status
 

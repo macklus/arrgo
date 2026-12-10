@@ -158,6 +158,7 @@ type Config struct {
 		MusicBrainzTypes        string  `yaml:"musicbrainz_types"`         // release group types kept, comma separated ("" = all)
 		OpenLibraryRequireCover bool    `yaml:"openlibrary_require_cover"` // only works with a cover
 		PrebuiltURL             string  `yaml:"prebuilt_url"`              // releases holding the prebuilt catalogs ("" = off)
+		Autostart               string  `yaml:"autostart"`                 // catalogs enabled and indexed at start-up, comma separated (prebuilt when published)
 	} `yaml:"catalog"`
 }
 

@@ -76,6 +76,23 @@ fails, arrgo indexes the provider's dumps instead.
 They are downloaded from `https://github.com/macklus/arrgo/releases/download/catalog-<provider>/`
 (`catalog.prebuilt_url` in [configuration](configuration.md); empty turns them off).
 
+## At start-up
+
+Catalogs can be turned on without the web, for example in a Docker deployment:
+
+```yaml
+environment:
+  ARRGO_CATALOG_AUTOSTART: musicbrainz,openlibrary
+```
+
+At start-up arrgo enables the catalogs listed in `catalog.autostart` and starts their first indexing:
+the prebuilt catalog when one is published, the provider's dumps otherwise. The library scan of their
+kinds waits for it, as after the setup. A catalog an admin has already turned on or off in the web is
+left as the admin set it.
+
+A first indexing (or prebuilt download) cut by a restart starts again by itself, the same way it was
+started. One that failed waits for an admin: see its card in **Media providers**.
+
 ## TMDB key
 
 arrgo's release images include a shared TMDB key, but it is only used when a local movies and TV catalog
