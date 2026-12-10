@@ -59,7 +59,11 @@ func (a *App) installPrebuilt(ctx context.Context, def catalogDef) error {
 	}
 	a.Log.Info("prebuilt catalog download started", "provider", prov, "built", m.BuiltAt, "size", m.Size)
 	tmp := a.Cfg.MetaPath(prov) + ".download"
-	defer os.Remove(tmp)
+	defer func() {
+		for _, f := range []string{tmp, tmp + "-wal", tmp + "-shm"} { // SQLite opens the file to restore it
+			_ = os.Remove(f)
+		}
+	}()
 	err = prebuilt.Download(ctx, prebuiltClient, base, m, tmp, func(done, total int64) {
 		a.setCatalogPhase(prov, "Downloading the prebuilt catalog: "+views.HumanSize(done)+" of "+views.HumanSize(total))
 	})

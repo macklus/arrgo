@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -183,11 +184,21 @@ func TestScanWaitsForCatalogs(t *testing.T) {
 		t.Fatal("did not wait")
 	case <-time.After(50 * time.Millisecond):
 	}
+	// A scan while IMDb indexes skips the movie folder; it is scanned when the indexing ends.
+	writeFile(t, filepath.Join(cfg.DataDir, "media", "movies", "Heat (1995)", "Heat (1995) [Bluray-1080p].mkv"), 100)
+	a.Scanner.ScanAll(ctx)
+	if n := a.Repo.CountEntities(ctx, core.KindMovie); n != 0 {
+		t.Fatalf("held folder scanned: %d movies", n)
+	}
 	a.catalogs.mu.Lock()
 	delete(a.catalogs.running, "imdb")
 	a.catalogs.mu.Unlock()
 	if !<-done {
 		t.Fatal("wait failed")
+	}
+	a.Scanner.ScanPostponed(ctx)
+	if n := a.Repo.CountEntities(ctx, core.KindMovie); n != 1 {
+		t.Fatalf("postponed scan: %d movies", n)
 	}
 	// An update of an indexed catalog does not hold anything.
 	if err := a.MetaDBs["imdb"].SetState(ctx, "last_sync", "1"); err != nil {

@@ -180,15 +180,20 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 		_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "first"), firstMethod(prebuilt))
 	}
 	go func() {
-		defer func() {
-			a.catalogs.mu.Lock()
-			delete(a.catalogs.running, prov)
-			a.catalogs.mu.Unlock()
-		}()
 		ctx := a.ctx
 		if ctx == nil {
 			ctx = context.Background()
 		}
+		defer func() {
+			a.catalogs.mu.Lock()
+			delete(a.catalogs.running, prov)
+			a.catalogs.mu.Unlock()
+			// The library folders a scan postponed for this catalog are scanned now (a
+			// failed first indexing ends the wait too, as in the setup).
+			if a.Scanner != nil && ctx.Err() == nil {
+				go a.Scanner.ScanPostponed(ctx)
+			}
+		}()
 		defer a.setCatalogPhase(prov, "")
 		if prebuilt {
 			err := a.installPrebuilt(ctx, def)
@@ -196,11 +201,12 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 				_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), "")
 				return
 			}
-			a.Log.Warn("prebuilt catalog not installed: indexing the provider's dumps instead", "provider", prov, "err", err)
-			a.setCatalogPhase(prov, "")
 			if ctx.Err() != nil {
+				a.Log.Info("prebuilt catalog download stopped: it starts again with arrgo", "provider", prov)
 				return
 			}
+			a.Log.Warn("prebuilt catalog not installed: indexing the provider's dumps instead", "provider", prov, "err", err)
+			a.setCatalogPhase(prov, "")
 		}
 		a.Log.Info("catalog sync started", "provider", prov)
 		n := &metanode.Node{Source: a.catalogSource(prov), DB: a.MetaDBs[prov], Log: a.Log}

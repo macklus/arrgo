@@ -62,9 +62,35 @@ type Scanner struct {
 	// ends would leave folders unidentified.
 	Hold func(k core.MediaKind) bool
 
-	mu      sync.Mutex
-	running map[int64]bool
-	last    map[int64]Report
+	mu        sync.Mutex
+	running   map[int64]bool
+	last      map[int64]Report
+	postponed map[int64]bool // root folders skipped by Hold, scanned by ScanPostponed
+}
+
+// ScanPostponed scans the root folders a scan skipped because of Hold and that are no
+// longer held (called when a catalog's first indexing ends).
+func (s *Scanner) ScanPostponed(ctx context.Context) {
+	roots, err := s.App.RootFolders(ctx, "")
+	if err != nil {
+		s.Log.Error("scan", "err", err)
+		return
+	}
+	for _, r := range roots {
+		s.mu.Lock()
+		due := s.postponed[r.ID] && (s.Hold == nil || !s.Hold(r.Kind))
+		if due {
+			delete(s.postponed, r.ID)
+		}
+		s.mu.Unlock()
+		if !due {
+			continue
+		}
+		s.Log.Info("postponed scan starts: the catalog's first indexing ended", "root", r.Path, "kind", r.Kind)
+		if _, err := s.ScanRoot(ctx, r, ""); err != nil {
+			s.Log.Warn("scan failed", "root", r.Path, "err", err)
+		}
+	}
 }
 
 func (s *Scanner) monitorNew() bool { return s.MonitorNew == nil || s.MonitorNew() }
@@ -91,6 +117,12 @@ func (s *Scanner) ScanAll(ctx context.Context) []Report {
 	for _, r := range roots {
 		if s.Hold != nil && s.Hold(r.Kind) {
 			s.Log.Info("scan postponed until the catalog's first indexing ends", "root", r.Path, "kind", r.Kind)
+			s.mu.Lock()
+			if s.postponed == nil {
+				s.postponed = map[int64]bool{}
+			}
+			s.postponed[r.ID] = true
+			s.mu.Unlock()
 			continue
 		}
 		rep, err := s.ScanRoot(ctx, r, "")
