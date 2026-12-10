@@ -10,7 +10,7 @@ import (
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
-// CatalogService is what the Media providers tab needs: the local catalogs.
+// CatalogService is what the Metadata providers tab needs: the local catalogs.
 type CatalogService interface {
 	CatalogInfo(ctx context.Context) views.Providers
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
@@ -22,6 +22,8 @@ func (s *Server) providerRoutes(admin *echo.Group) {
 	admin.GET("/providers", s.providersPage)
 	admin.POST("/providers/tmdb-key", s.providersTMDBKey)
 	admin.POST("/providers/:prov", s.providersSave)
+	admin.POST("/providers/:prov/connect", s.providersConnect)
+	admin.POST("/providers/:prov/disconnect", s.providersDisconnect)
 	admin.POST("/providers/:prov/start", s.providersStart)
 	admin.POST("/providers/:prov/prebuilt", s.providersPrebuilt)
 	admin.GET("/providers/:prov/status", s.providersStatus)
@@ -39,7 +41,94 @@ func (s *Server) providersPage(c *echo.Context) error {
 	if cs := s.catalogs(); cs != nil {
 		d = cs.CatalogInfo(c.Request().Context())
 	}
-	return render(c, http.StatusOK, views.ProvidersPage(s.settingsPage(c, "Media providers"), d))
+	for _, cat := range d.Catalogs {
+		if cat.Provider == c.QueryParam("p") {
+			d.Selected = cat.Provider
+		}
+	}
+	return render(c, http.StatusOK, views.ProvidersPage(s.settingsPage(c, "Metadata providers"), d))
+}
+
+// providerPanel is where the forms of a provider return to.
+func providerPanel(prov string) string { return "/settings/providers?p=" + prov + "#provider-panel" }
+
+// catalogOpts reads the options of a provider's catalog from the form.
+func catalogOpts(c *echo.Context, cat views.Catalog) map[string]string {
+	opts := map[string]string{}
+	for _, o := range cat.Options {
+		v := strings.TrimSpace(c.FormValue("opt_" + o.Name))
+		if o.Type == "checkbox" {
+			v = boolText(v != "")
+		}
+		opts[o.Name] = v
+	}
+	return opts
+}
+
+// providersConnect connects a provider in one step: TMDB stores the key (and optionally
+// downloads its catalog); the others turn their catalog on and start its first indexing,
+// from the prebuilt catalog when asked.
+func (s *Server) providersConnect(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	ctx := c.Request().Context()
+	prov := c.Param("prov")
+	var cat views.Catalog
+	found := false
+	for _, x := range cs.CatalogInfo(ctx).Catalogs {
+		if x.Provider == prov {
+			cat, found = x, true
+		}
+	}
+	if !found {
+		return echo.ErrNotFound
+	}
+	back := providerPanel(prov)
+	if prov == "tmdb" {
+		if k := strings.TrimSpace(c.FormValue("tmdb_api_key")); k != "" {
+			if err := s.App.SetSetting(ctx, settingTMDBKey, k); err != nil {
+				return err
+			}
+		}
+		if cs.CatalogInfo(ctx).TMDBKeySource == "" {
+			return s.redirect(c, back, "Enter your TMDB key to connect TMDB.")
+		}
+		if !formBool(c, "catalog") {
+			s.Log.Info("provider connected", "provider", prov, "by", currentUser(c).Username)
+			return s.redirect(c, back, "TMDB connected: it is asked live for each search.")
+		}
+	}
+	if err := cs.SaveCatalog(ctx, prov, true, catalogOpts(c, cat)); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if cat.Indexed() || cat.Running {
+		return s.redirect(c, back, cat.Label+" connected again: its catalog is updated by itself.")
+	}
+	start, what := cs.StartCatalog, "indexing"
+	if cat.Prebuilt && formBool(c, "prebuilt") {
+		start, what = cs.StartCatalogPrebuilt, "download"
+	}
+	if err := start(prov); err != nil {
+		return s.redirect(c, back, cat.Label+" connected, but its catalog did not start: "+err.Error())
+	}
+	s.Log.Info("provider connected", "provider", prov, "catalog", what, "by", currentUser(c).Username)
+	return s.redirect(c, back, cat.Label+" connected: its catalog "+what+" runs in the background.")
+}
+
+// providersDisconnect turns a provider's catalog off; its data stays on disk.
+func (s *Server) providersDisconnect(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	prov := c.Param("prov")
+	if err := cs.SaveCatalog(c.Request().Context(), prov, false, nil); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	s.Log.Info("provider disconnected", "provider", prov, "by", currentUser(c).Username)
+	return s.redirect(c, providerPanel(prov), "Disconnected.")
 }
 
 func (s *Server) providersSave(c *echo.Context) error {
@@ -51,21 +140,14 @@ func (s *Server) providersSave(c *echo.Context) error {
 	prov := c.Param("prov")
 	opts := map[string]string{}
 	for _, cat := range cs.CatalogInfo(ctx).Catalogs {
-		if cat.Provider != prov {
-			continue
-		}
-		for _, o := range cat.Options {
-			v := strings.TrimSpace(c.FormValue("opt_" + o.Name))
-			if o.Type == "checkbox" {
-				v = boolText(v != "")
-			}
-			opts[o.Name] = v
+		if cat.Provider == prov {
+			opts = catalogOpts(c, cat)
 		}
 	}
 	if err := cs.SaveCatalog(ctx, prov, formBool(c, "enabled"), opts); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	return s.redirect(c, "/settings/providers#catalog-"+prov, "Saved.")
+	return s.redirect(c, providerPanel(prov), "Saved.")
 }
 
 func (s *Server) providersStart(c *echo.Context) error {
@@ -75,10 +157,10 @@ func (s *Server) providersStart(c *echo.Context) error {
 	}
 	prov := c.Param("prov")
 	if err := cs.StartCatalog(prov); err != nil {
-		return s.redirect(c, "/settings/providers#catalog-"+prov, "Not started: "+err.Error())
+		return s.redirect(c, providerPanel(prov), "Not started: "+err.Error())
 	}
 	s.Log.Info("catalog indexing started", "provider", prov, "by", currentUser(c).Username)
-	return s.redirect(c, "/settings/providers#catalog-"+prov, "Indexing started in the background.")
+	return s.redirect(c, providerPanel(prov), "Indexing started in the background.")
 }
 
 // providersPrebuilt enables a catalog and installs its prebuilt database.
@@ -93,10 +175,10 @@ func (s *Server) providersPrebuilt(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	if err := cs.StartCatalogPrebuilt(prov); err != nil {
-		return s.redirect(c, "/settings/providers#catalog-"+prov, "Not started: "+err.Error())
+		return s.redirect(c, providerPanel(prov), "Not started: "+err.Error())
 	}
 	s.Log.Info("prebuilt catalog download started", "provider", prov, "by", currentUser(c).Username)
-	return s.redirect(c, "/settings/providers#catalog-"+prov, "Downloading the prebuilt catalog in the background.")
+	return s.redirect(c, providerPanel(prov), "Downloading the prebuilt catalog in the background.")
 }
 
 func (s *Server) providersStatus(c *echo.Context) error {
@@ -119,12 +201,12 @@ func (s *Server) providersTMDBKey(c *echo.Context) error {
 		if err := s.App.SetSetting(ctx, settingTMDBKey, ""); err != nil {
 			return err
 		}
-		return s.redirect(c, "/settings/providers#tmdb-key", "Your TMDB key was removed.")
+		return s.redirect(c, providerPanel("tmdb"), "Your TMDB key was removed.")
 	}
 	if k := strings.TrimSpace(c.FormValue("tmdb_api_key")); k != "" {
 		if err := s.App.SetSetting(ctx, settingTMDBKey, k); err != nil {
 			return err
 		}
 	}
-	return s.redirect(c, "/settings/providers#tmdb-key", "TMDB key saved.")
+	return s.redirect(c, providerPanel("tmdb"), "TMDB key saved.")
 }

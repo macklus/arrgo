@@ -67,7 +67,7 @@ Only features that work today are listed here.
 - Calendar page and iCal feed of air and release dates.
 - Prebuilt MusicBrainz and Open Library catalogs, rebuilt weekly by a workflow and published as release assets: downloaded, checked and installed in minutes instead of hours of indexing.
 - Catalogs at start-up: `catalog.autostart` (`ARRGO_CATALOG_AUTOSTART`) enables catalogs without the web and installs their prebuilt database; a first indexing cut by a restart starts again by itself.
-- Settings → Connectors: Sources and Media providers tabs. Local catalogs of IMDb, TMDB, MusicBrainz and Open Library downloaded on demand (first indexing in the background, then kept up to date), with disk estimates and free space.
+- Settings → Providers: Metadata providers and Sources tabs. One tile per metadata provider (green when connected, amber with "Click to connect" when not) opening a panel that connects it in one step. Local catalogs of IMDb, TMDB, MusicBrainz and Open Library downloaded on demand (first indexing in the background, then kept up to date), with disk estimates and free space.
 - Available page: everything the sources have indexed, with filters in the column headers (title, type, quality, video, audio, language, subtitles, source) and episode titles for series in the library.
 - Load all: read the whole existing content of a Telegram channel or an indexer, resumable and rate-limit aware.
 - Kodi `.nfo` files on import (optional).

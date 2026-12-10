@@ -387,7 +387,7 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 			go s.B.AfterSetup(context.WithoutCancel(ctx))
 			msg := "Setup complete: your library folders are being scanned (see Settings → Library tools)."
 			if idx := s.catalogsIndexing(ctx); len(idx) > 0 {
-				msg = "Setup complete. " + strings.Join(idx, ", ") + " still indexing: the folders of the kinds they cover are scanned when they finish (see Settings → Connectors → Media providers); the others are being scanned now."
+				msg = "Setup complete. " + strings.Join(idx, ", ") + " still indexing: the folders of the kinds they cover are scanned when they finish (see Settings → Providers → Metadata providers); the others are being scanned now."
 			}
 			if s.languageForm(ctx).Force == views.ForceAll {
 				msg += " Existing files are then renamed to the library language: refresh Plex or Jellyfin once it ends."

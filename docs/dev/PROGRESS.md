@@ -445,7 +445,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 2. A movie such as `Movie.Title.2010.EXTENDED.1080p.BluRay.x264-GRP`: Rule `radarr …`, group GRP, quality Bluray-1080p.
 3. Open *Sonarr and Radarr rules*, disable one: the index is parsed again (log `parse rules`).
 
-## After iteration 11 — Connectors: media providers and local catalogs
+## After iteration 11 — Providers: metadata providers and local catalogs
 
 - [x] Settings → Connectors with tabs Sources and Media providers
 - [x] Local catalogs per provider (IMDb, TMDB, MusicBrainz, Open Library) on normal instances: enable, filters, disk estimates and free space, **Start first indexing** in the background, status refreshed every 5 s, automatic updates afterwards (`TestLocalCatalogFirstIndexing`)
@@ -456,17 +456,20 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Setup step 3 *Local catalogs* (IMDb ticked by default, TMDB asks for the own key) starts their first indexing; the library scan of a kind waits for its catalog's first indexing, also the periodic scans (`TestSetupCatalogs`, `TestScanWaitsForCatalogs`)
 
+- [x] Settings → Providers: Metadata providers first (tiles with logo, green connected / amber "Click to connect", panel below with Connect in one step, Disconnect), Sources second (`TestLocalCatalogFirstIndexing`)
+- [x] Postponed library scans run when the catalog's first indexing ends (`TestScanWaitsForCatalogs`)
+
 - [x] Catalogs at start-up: `catalog.autostart` enables catalogs and installs their prebuilt database; a first indexing cut by a restart starts again (`TestCatalogAutostart`)
 
 - [x] Prebuilt catalogs: `arrgo catalog build`, weekly workflow publishing to `catalog-<provider>` releases, download with hash checks and online restore into the open meta DB, fallback to indexing (`TestPackDownloadRestore`, `TestPrebuiltCatalog`)
 
 ### How to test (media providers)
 
-1. **Settings → Connectors → Media providers**: free space shown; with no key, "No TMDB key in use".
-2. Enable **IMDb** (0 votes = everything; 1000 for a quick test), **Save**, **Start first indexing**: "Indexing since…", the number of titles grows; at the end "Indexed" and **Update now**. The TMDB box now says it uses the shared key (release builds).
+1. **Settings → Providers → Metadata providers**: free space shown; with no key, "No TMDB key in use".
+2. Click the **IMDb** tile (amber, "Click to connect"), set 0 votes = everything (1000 for a quick test), **Connect**: the tile turns green; "Indexing since…", the number of titles grows; at the end "Indexed" and **Update now**. The TMDB box now says it uses the shared key (release builds).
 3. **Movies → Add**: titles are found without a TMDB key of your own.
 4. Enable **TMDB** without your own key and start it: refused, it asks for your own key.
-5. Start-up: with a fresh `/config` and `ARRGO_CATALOG_AUTOSTART=musicbrainz`, the log shows "catalog enabled by catalog.autostart" and "prebuilt catalog download started"; **Media providers** shows the download. Restart arrgo in the middle: it starts again (log "catalog first indexing started at start-up").
+5. Start-up: with a fresh `/config` and `ARRGO_CATALOG_AUTOSTART=musicbrainz`, the log shows "catalog enabled by catalog.autostart" and "prebuilt catalog download started"; the MusicBrainz tile is green and its panel shows the download. Restart arrgo in the middle: it starts again (log "catalog first indexing started at start-up").
 
 ## Status
 

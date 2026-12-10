@@ -67,3 +67,19 @@ table.filtered th { vertical-align: top; }
 /* Setup folder browser (.fs from arrgo.css): long folders scroll inside the panel. */
 .fs ul.plain { max-height: 300px; overflow-y: auto; }
 .fs-note { display: block; padding: 8px 12px; }
+
+/* Metadata providers: one big square tile per provider, green when connected, amber when not. */
+.ptiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 4px 0 20px; }
+.ptile { aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center; color: var(--text); background: var(--surface); border: 3px solid var(--upg); border-radius: var(--radius-lg); }
+.ptile.on { border-color: var(--ok); }
+.ptile:hover { text-decoration: none; box-shadow: var(--shadow); }
+.ptile[aria-current="true"] { outline: 3px solid var(--focus); outline-offset: 3px; }
+.ptile img { width: 45%; max-width: 128px; height: auto; }
+.ptile strong { font-size: 17px; }
+.ptile small { color: var(--upg); font-weight: 600; }
+.ptile.on small { color: var(--ok); }
+.ppanel { padding: 16px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--header-h) + 12px); }
+.ppanel form > p > .hint { font-weight: 400; }
+@media (max-width: 640px) {
+  .ptiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}

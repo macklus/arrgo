@@ -176,7 +176,7 @@ func (c *Checker) Run(ctx context.Context) []Check {
 	if c.MetadataOK != nil {
 		for k := range kinds {
 			if !c.MetadataOK(k) {
-				add("Metadata for "+string(k), Warn, "No metadata provider: items can only be added by hand. For movies and TV set a TMDB key in Settings → General.")
+				add("Metadata for "+string(k), Warn, "No metadata provider: items can only be added by hand. Connect a metadata provider in Settings → Providers.")
 			}
 		}
 	}

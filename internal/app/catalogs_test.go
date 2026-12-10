@@ -17,8 +17,9 @@ import (
 	"github.com/macklus/arrgo/internal/metanode/metanodetest"
 )
 
-// Settings → Connectors → Media providers: enable the IMDb catalog, start its first
-// indexing, see it indexed; the shared TMDB key is only used with a catalog enabled.
+// Settings → Providers → Metadata providers: four tiles, amber until connected; IMDb is
+// connected from its panel in one step and indexed; the shared TMDB key is only used with a
+// catalog connected; Disconnect turns the catalog off.
 func TestLocalCatalogFirstIndexing(t *testing.T) {
 	old := DefaultTMDBKey
 	DefaultTMDBKey = "shared"
@@ -49,18 +50,26 @@ func TestLocalCatalogFirstIndexing(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
-	if p := get("/settings/providers"); !strings.Contains(p, "No TMDB key in use") || strings.Contains(p, "/settings/providers/imdb/start") {
-		t.Fatalf("before: %s", p)
+	p := get("/settings/providers")
+	if strings.Count(p, `class="ptile"`) != 4 || strings.Count(p, "Click to connect") != 4 || strings.Contains(p, `id="provider-panel"`) {
+		t.Fatalf("tiles before connecting: %s", p)
+	}
+	for _, s := range []string{"/static/providers/imdb.svg", "/static/providers/tmdb.svg", "/static/providers/musicbrainz.svg", "/static/providers/openlibrary.svg"} {
+		if resp, err := http.Get(srv.URL + s); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("logo %s: %v", s, resp)
+		}
+	}
+	if p := get("/settings/providers?p=tmdb"); !strings.Contains(p, "No TMDB key in use") || !strings.Contains(p, `name="tmdb_api_key"`) {
+		t.Fatalf("tmdb panel: %s", p)
 	}
 	// Starting a catalog that is off is refused.
 	if err := a.StartCatalog("imdb"); err == nil {
 		t.Fatal("a disabled catalog started")
 	}
-	w.post("/settings/providers/imdb", url.Values{"enabled": {"on"}, "opt_min_votes": {"1"}})
-	if p := get("/settings/providers"); !strings.Contains(p, "/settings/providers/imdb/start") || !strings.Contains(p, "shared TMDB key") {
-		t.Fatalf("enabled: %s", p)
+	if p := get("/settings/providers?p=imdb"); !strings.Contains(p, `action="/settings/providers/imdb/connect"`) || !strings.Contains(p, `aria-current="true"`) {
+		t.Fatalf("imdb panel: %s", p)
 	}
-	w.post("/settings/providers/imdb/start", url.Values{})
+	w.post("/settings/providers/imdb/connect", url.Values{"opt_min_votes": {"1"}})
 	deadline := time.Now().Add(10 * time.Second)
 	var info string
 	for time.Now().Before(deadline) {
@@ -77,10 +86,27 @@ func TestLocalCatalogFirstIndexing(t *testing.T) {
 	if c := a.MetaDBs["imdb"].Count(ctx); c["movie"] == 0 || c["tv"] == 0 {
 		t.Fatalf("imdb catalog %v", c)
 	}
+	// IMDb and TMDB (shared key) are green; the other two still ask to connect.
+	p = get("/settings/providers?p=imdb")
+	if strings.Count(p, `class="ptile on"`) != 2 || strings.Count(p, "Click to connect") != 2 || !strings.Contains(p, "/settings/providers/imdb/disconnect") {
+		t.Fatalf("tiles after connecting IMDb: %s", p)
+	}
+	if p := get("/settings/providers?p=tmdb"); !strings.Contains(p, "shared TMDB key") || !strings.Contains(p, "Download the TMDB catalog") {
+		t.Fatalf("tmdb panel with the shared key: %s", p)
+	}
 	// The TMDB catalog downloads one title per API call: never with the shared key.
-	w.post("/settings/providers/tmdb", url.Values{"enabled": {"on"}})
+	w.post("/settings/providers/tmdb/connect", url.Values{"catalog": {"on"}})
 	if err := a.StartCatalog("tmdb"); err == nil || !strings.Contains(err.Error(), "own TMDB key") {
 		t.Fatalf("tmdb catalog with the shared key: %v", err)
+	}
+	_ = a.SaveCatalog(ctx, "tmdb", false, nil)
+	// Disconnect: the catalog is off, its data stays.
+	w.post("/settings/providers/imdb/disconnect", url.Values{})
+	if a.CatalogEnabled("imdb") || a.MetaDBs["imdb"].Count(ctx)["movie"] == 0 {
+		t.Fatal("disconnect")
+	}
+	if p := get("/settings/providers"); strings.Count(p, "Click to connect") != 4 {
+		t.Fatalf("tiles after disconnecting: %s", p)
 	}
 }
 

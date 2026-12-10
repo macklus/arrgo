@@ -22,6 +22,9 @@ integrated into the templ views.
   tables into cards on phones (secondary cells carry `data-label`).
 - Pages keep semantic HTML: the stylesheet styles elements first.
 
+Metadata providers: `.ptiles` / `.ptile` (square tiles, `.on` green, amber otherwise) and `.ppanel` in
+`app.css`; logos in `static/providers/<provider>.svg` (marks drawn for arrgo, replaceable by official SVGs).
+
 Setup folder browser: the prototype's **Browse** button and `.fs` panel, filled by htmx from
 `/setup/browse` (picking a folder replaces the row's input out of band).
 

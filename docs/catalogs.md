@@ -1,13 +1,18 @@
-# Media providers and local catalogs
+# Metadata providers and local catalogs
 
-**Settings → Connectors** has two tabs: **Sources** (indexers, RSS, Telegram channels: where releases
-come from, see [sources](sources.md)) and **Media providers** (who knows every movie, series, album and
-book).
+**Settings → Providers** has two tabs: **Metadata providers** (who knows every movie, series, episode,
+album and book: arrgo learns from them what exists, recognises your library and the releases of your
+sources, and finds what you add) and **Sources** (indexers, RSS, Telegram channels: where releases come
+from, see [sources](sources.md)).
 
-The setup offers the catalogs before the library folders (IMDb ticked by default); the library scan
-of each kind waits until its catalog's first indexing ends. On **Media providers** you can download a provider's complete catalog to this server. Titles found in
-your sources are then recognised locally, without asking the provider every time, and arrgo can use its
-shared TMDB key.
+**Metadata providers** shows one tile per provider: IMDb, TMDB, MusicBrainz and Open Library. A green
+border means connected (with its state: titles stored, indexing, updating, failed); an amber border and
+**Click to connect** mean it is not. Clicking a tile opens its panel below the tiles.
+
+Connecting a provider downloads its complete catalog to this server. Titles found in your sources are
+then recognised locally, without asking the provider every time, and arrgo can use its shared TMDB key.
+The setup offers the catalogs before the library folders (IMDb ticked by default); the library scan of
+each kind waits until its catalog's first indexing ends.
 
 ## Catalogs
 
@@ -26,9 +31,9 @@ The downloads are read as they arrive and are not kept: only the databases stay,
 Library. The page shows the free space where `/config` lives. These sizes are estimates: the status of
 each catalog shows its real size on disk.
 
-For each provider:
+To connect a provider, click its tile:
 
-1. Tick **Download this catalog**, adjust its filter if you want a smaller catalog, then **Save**:
+1. Adjust its filter if you want a smaller catalog:
    - IMDb: **Minimum IMDb votes**, 0 = everything, also unrated titles (`catalog.imdb_min_votes`).
      1000 keeps only well-known titles.
    - TMDB: **Minimum TMDB popularity**, 0 = everything (`catalog.tmdb_min_popularity`). Each title is
@@ -36,12 +41,20 @@ For each provider:
    - MusicBrainz: **Only albums and EPs** (off = everything, `catalog.musicbrainz_types`).
    - Open Library: **Only books with a cover** (off = everything, `catalog.openlibrary_require_cover`);
      on, the catalog is about 10 times smaller.
-2. Press **Start first indexing**. It asks for confirmation, then runs in the background: minutes for
-   IMDb, hours for Open Library or a complete TMDB. The status shows the titles stored so far and
+   MusicBrainz and Open Library also offer **Download it already indexed** (ticked): see
+   [prebuilt catalogs](#prebuilt-catalogs).
+2. Press **Connect**. It asks for confirmation, saves the choices and starts the first indexing in the
+   background: minutes for IMDb, hours for Open Library or a complete TMDB. The status shows the titles stored so far and
    refreshes every 5 seconds. An interrupted TMDB indexing continues where it stopped; the dump-based
    ones start their pass again.
 3. Once indexed, the catalog updates itself on the provider's schedule. **Update now** runs one at once.
    If an update fails, the error is shown and the automatic updates wait until you save or update by hand.
+4. **Disconnect** turns the catalog off: it stops updating and is no longer used. Its database stays on
+   disk, so connecting again needs no new download.
+
+TMDB is different: its panel asks for your own key, and **Connect** with only the key uses TMDB live
+for each search. Tick **Also download the whole TMDB catalog** (or use **Download the TMDB catalog**
+once connected) to download every title with your key.
 
 Memory stays small with complete catalogs: dumps are read as streams and written to disk every few
 thousand rows; IMDb's series and 9 million episodes go through a temporary file next to the catalog
@@ -65,8 +78,8 @@ indexed**, rebuilt every week from the same dumps:
 IMDb and TMDB are not published: their terms do not allow redistributing their data (IMDb indexes
 in minutes anyway, and the TMDB catalog uses your own key).
 
-To use one, press **Download prebuilt catalog** on its card (or keep **Download it prebuilt** ticked
-in the setup). arrgo downloads the compressed database, checks the SHA-256 of every part and of the
+To use one, keep **Download it already indexed** ticked when you connect the provider (or **Download it
+prebuilt** in the setup; **Download prebuilt catalog** in the panel of a connected catalog not indexed yet). arrgo downloads the compressed database, checks the SHA-256 of every part and of the
 database, and installs it in the background; the status shows the progress. While it installs it
 needs about **twice the database's size free** where `/config` lives (the download, then SQLite's
 write-ahead log). The catalog's filter is set to the one it was built with, and from then on it
@@ -91,7 +104,7 @@ kinds waits for it, as after the setup. A catalog an admin has already turned on
 left as the admin set it.
 
 A first indexing (or prebuilt download) cut by a restart starts again by itself, the same way it was
-started. One that failed waits for an admin: see its card in **Media providers**.
+started. One that failed waits for an admin: see its panel in **Metadata providers**.
 
 ## TMDB key
 
@@ -100,5 +113,5 @@ arrgo's release images include a shared TMDB key, but it is only used when a loc
 you add or open. **Without a local catalog, use your own key**: every search goes to TMDB. The TMDB
 catalog always needs your own key, because downloading it calls the API once per title.
 
-Your own key is set in the **TMDB key** box of the same tab (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`)
+Your own key is set in the panel of the **TMDB** tile (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`)
 and always takes precedence. How to request one: [getting started](getting-started.md#your-own-tmdb-key-optional).

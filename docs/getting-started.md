@@ -48,7 +48,7 @@ On the first start every page leads to the setup, four steps:
    by default: minutes, no key, and it lets arrgo use its shared TMDB key). Each shows what it
    downloads, its database size and its filter; the free space where `/config` lives is shown below.
    TMDB asks for your own key. **Continue** starts the first indexing of the ticked catalogs in the
-   background; **Skip for now** leaves them off (Settings → Connectors → Media providers later). See
+   background; **Skip for now** leaves them off (Settings → Providers → Metadata providers later). See
    [local catalogs](catalogs.md).
 4. **Your current library.** The folders of your existing movies, series, music and books, as
    arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
@@ -79,18 +79,18 @@ Your own key avoids depending on the shared one (which TMDB could rate-limit or 
 3. The form asks for an application: **Type of use** "Personal", **Application name** "arrgo",
    **Application URL** `http://localhost:7878` (or the address of your arrgo), **Application summary**
    "Personal media library manager", and your contact details. Personal keys are approved at once.
-4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → Connectors → Media
-   providers → TMDB key** (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`). To go back to the shared key, tick
+4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → Providers → Metadata
+   providers → TMDB** (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`). To go back to the shared key, tick
    **Remove my key**.
 
-Order of precedence: the key in **Settings → Connectors → Media providers**, then `tmdb.api_key` in config.yaml or
+Order of precedence: the key in **Settings → Providers → Metadata providers**, then `tmdb.api_key` in config.yaml or
 `ARRGO_TMDB_API_KEY`, then the key built into the release.
 
 ## First movie end to end
 
 You need three things configured once (all in **Settings**, admin only):
 
-1. **Connectors → Media providers.** Either enable the **IMDb** catalog and start its first indexing
+1. **Providers → Metadata providers.** Either connect **IMDb** (click its tile, then **Connect**)
    (no key needed; the published images then use arrgo's shared TMDB key for details), or enter your own
    TMDB key there (see below), which always takes precedence. Without a local catalog the shared key is
    not used. Without any key you can still add movies by hand (title + year), but you get no posters,
