@@ -85,6 +85,21 @@ type MetadataProvider interface {
 	Get(ctx context.Context, kind MediaKind, providerID string) (*Entity, error)
 }
 
+// IDKeyer is a MetadataProvider whose ids live under their own key in Entity.IDs (tvmaze,
+// anilist, discogs...). metadata.Chain sends it only ids written "<key>:<id>", so its numeric
+// ids are never confused with TMDB's.
+type IDKeyer interface {
+	IDKey() string
+}
+
+// Enricher adds to an entity resolved by another provider: artwork, ratings, genres, ids.
+// It only fills what is missing and returns nil when it has nothing to look the entity up by.
+type Enricher interface {
+	Name() string
+	Kinds() []MediaKind
+	Enrich(ctx context.Context, e *Entity) error
+}
+
 // Entity is a movie, series, episode, album or book in the library.
 type Entity struct {
 	ID        int64

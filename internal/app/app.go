@@ -179,8 +179,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.OpenLibrary = ol
 	// Per kind, local packs first, then the live API; IMDb packs serve movies and series
 	// when TMDB has no key and no packs.
-	a.Meta = &metadata.Chain{Providers: []core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
-		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol}}
+	// Live providers (Settings → Providers) come after, each only while it is connected.
+	liveSearch, liveEnrich := a.liveProviders()
+	a.Meta = &metadata.Chain{Providers: append([]core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
+		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol}, liveSearch...), Enrichers: liveEnrich}
 	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}, core.KindMusic: music.Handler{}, core.KindBook: book.Handler{}}
 
 	key, err := pack.LoadOrCreateKey(filepath.Join(cfg.ConfigDir, "keys", "ed25519"))
@@ -212,7 +214,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
 	a.Engine.NameNew = a.nameNew
 	a.Engine.WriteNFO = func() bool { return a.Repo.Setting(context.Background(), "write_nfo", "") == "true" }
-	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log}
+	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log,
+		Trakt: a.traktLists()}
 	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log}
 	a.Engine.Announce = a.Notify
 	a.Engine.Unpack = &unpack.Xtractr{TmpDir: filepath.Join(cfg.DataDir, ".tmp", "unpack"),

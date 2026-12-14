@@ -394,6 +394,7 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 		}
 		out.Catalogs = append(out.Catalogs, c)
 	}
+	out.Live = a.liveInfo(ctx)
 	return out
 }
 

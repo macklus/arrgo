@@ -148,6 +148,19 @@ func init() {
 		Spec{Table: store.TableImportLists, Type: "tmdb_popular", Label: "TMDB popular", Fields: append([]Field{
 			{Key: "limit", Label: "Top N", Type: "number", Default: "10"},
 		}, common...)},
+		Spec{Table: store.TableImportLists, Type: "trakt_list", Label: "Trakt list", Fields: append([]Field{
+			{Key: "user", Label: "Trakt user", Type: "text", Required: true, Help: "The owner of the list: https://trakt.tv/users/<user>/lists/<list>. Needs Trakt connected in Settings → Providers."},
+			{Key: "list", Label: "List", Type: "text", Required: true, Help: "The list's slug or id. The list must be public."},
+		}, common[1:]...)},
+		Spec{Table: store.TableImportLists, Type: "trakt_watchlist", Label: "Trakt watchlist", Fields: append([]Field{
+			{Key: "user", Label: "Trakt user", Type: "text", Required: true, Help: "A user with a public watchlist. Needs Trakt connected in Settings → Providers."},
+		}, common[1:]...)},
+		Spec{Table: store.TableImportLists, Type: "trakt_popular", Label: "Trakt popular", Fields: append([]Field{
+			{Key: "limit", Label: "Top N", Type: "number", Default: "10"},
+		}, common...)},
+		Spec{Table: store.TableImportLists, Type: "trakt_trending", Label: "Trakt trending", Fields: append([]Field{
+			{Key: "limit", Label: "Top N", Type: "number", Default: "10"},
+		}, common...)},
 		Spec{Table: store.TableImportLists, Type: "ids", Label: "List of ids (text URL)", Fields: append([]Field{
 			{Key: "url", Label: "URL", Type: "text", Required: true, Help: "Plain text, one id per line: tmdb:603, mbid:..., olid:..."},
 		}, common...)},

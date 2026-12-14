@@ -12,6 +12,7 @@ import (
 	"github.com/macklus/arrgo/internal/auth"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
@@ -127,7 +128,7 @@ func (s *Server) newRequest(ctx context.Context, u store.User, r store.Request) 
 			return r, fmt.Errorf("%s is already in the library", views.EntityTitle(e))
 		}
 		if r.Title == "" && s.B.Meta != nil {
-			if e, err := s.B.Meta.Get(ctx, r.Kind, id); err == nil {
+			if e, err := s.B.Meta.Get(ctx, r.Kind, metadata.GetID(r.ProviderID)); err == nil {
 				r.Title, r.Year = e.Title, e.Year
 			}
 		}
@@ -155,11 +156,10 @@ func (s *Server) approve(ctx context.Context, r *store.Request, by, rootID, prof
 	}
 	var ent core.Entity
 	if r.ProviderID != "" {
-		_, id, _ := strings.Cut(r.ProviderID, ":")
 		if s.B.Meta == nil {
 			return errors.New("no metadata provider")
 		}
-		got, err := s.B.Meta.Get(ctx, r.Kind, id)
+		got, err := s.B.Meta.Get(ctx, r.Kind, metadata.GetID(r.ProviderID))
 		if err != nil {
 			return fmt.Errorf("cannot load %s: %w", r.ProviderID, err)
 		}

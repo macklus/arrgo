@@ -16,6 +16,8 @@ type CatalogService interface {
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
 	StartCatalog(prov string) error
 	StartCatalogPrebuilt(prov string) error
+	// SaveLive switches a live provider on or off and stores its fields (nil keeps them).
+	SaveLive(ctx context.Context, prov string, enabled bool, fields map[string]string) error
 }
 
 func (s *Server) providerRoutes(admin *echo.Group) {
@@ -46,6 +48,9 @@ func (s *Server) providersPage(c *echo.Context) error {
 			d.Selected = cat.Provider
 		}
 	}
+	if l, ok := d.LiveByName(c.QueryParam("p")); ok {
+		d.Selected = l.Name
+	}
 	return render(c, http.StatusOK, views.ProvidersPage(s.settingsPage(c, "Metadata providers"), d))
 }
 
@@ -75,6 +80,9 @@ func (s *Server) providersConnect(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 	prov := c.Param("prov")
+	if l, ok := cs.CatalogInfo(ctx).LiveByName(prov); ok {
+		return s.liveSave(c, cs, l, true)
+	}
 	var cat views.Catalog
 	found := false
 	for _, x := range cs.CatalogInfo(ctx).Catalogs {
@@ -124,6 +132,13 @@ func (s *Server) providersDisconnect(c *echo.Context) error {
 		return echo.ErrNotFound
 	}
 	prov := c.Param("prov")
+	if _, ok := cs.CatalogInfo(c.Request().Context()).LiveByName(prov); ok {
+		if err := cs.SaveLive(c.Request().Context(), prov, false, nil); err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		}
+		s.Log.Info("provider disconnected", "provider", prov, "by", currentUser(c).Username)
+		return s.redirect(c, providerPanel(prov), "Disconnected.")
+	}
 	if err := cs.SaveCatalog(c.Request().Context(), prov, false, nil); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
@@ -138,6 +153,9 @@ func (s *Server) providersSave(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 	prov := c.Param("prov")
+	if l, ok := cs.CatalogInfo(ctx).LiveByName(prov); ok {
+		return s.liveSave(c, cs, l, l.Enabled)
+	}
 	opts := map[string]string{}
 	for _, cat := range cs.CatalogInfo(ctx).Catalogs {
 		if cat.Provider == prov {
@@ -209,4 +227,37 @@ func (s *Server) providersTMDBKey(c *echo.Context) error {
 		}
 	}
 	return s.redirect(c, providerPanel("tmdb"), "TMDB key saved.")
+}
+
+// liveSave stores a live provider's fields from its panel and switches it on or keeps its
+// state. An empty secret keeps the saved one; "clear_<field>" removes it.
+func (s *Server) liveSave(c *echo.Context, cs CatalogService, l views.LiveProvider, enabled bool) error {
+	ctx := c.Request().Context()
+	fields := map[string]string{}
+	for _, f := range l.Fields {
+		v := strings.TrimSpace(c.FormValue("f_" + f.Name))
+		switch {
+		case formBool(c, "clear_"+f.Name):
+			fields[f.Name] = ""
+		case f.Secret && v == "":
+			// keep the saved secret
+		default:
+			fields[f.Name] = v
+		}
+	}
+	if err := cs.SaveLive(ctx, l.Name, enabled, fields); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	back := providerPanel(l.Name)
+	now, _ := cs.CatalogInfo(ctx).LiveByName(l.Name)
+	switch {
+	case !enabled:
+		return s.redirect(c, back, "Saved.")
+	case now.Missing != "":
+		return s.redirect(c, back, l.Label+" needs "+now.Missing+".")
+	case !l.Enabled:
+		s.Log.Info("provider connected", "provider", l.Name, "by", currentUser(c).Username)
+		return s.redirect(c, back, l.Label+" connected.")
+	}
+	return s.redirect(c, back, "Saved.")
 }

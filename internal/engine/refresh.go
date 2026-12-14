@@ -14,6 +14,20 @@ type MetaGetter interface {
 	Get(ctx context.Context, kind core.MediaKind, id string) (*core.Entity, error)
 }
 
+// refreshKey is the id a series is refreshed by: its TMDB id, else the id of the live
+// provider it was added from ("tvmaze:82"), which the metadata chain routes to it.
+func refreshKey(series core.Entity) string {
+	if id := series.IDs["tmdb"]; id != "" {
+		return id
+	}
+	for _, p := range []string{"tvmaze", "anilist", "mal", "anidb"} {
+		if id := series.IDs[p]; id != "" {
+			return p + ":" + id
+		}
+	}
+	return ""
+}
+
 // RefreshSeries updates the episodes of a series from its provider: new episodes are added
 // (monitored according to the series' monitor option) and titles and air dates are updated.
 func (e *Engine) RefreshSeries(ctx context.Context, id int64) (added int, err error) {
@@ -21,10 +35,11 @@ func (e *Engine) RefreshSeries(ctx context.Context, id int64) (added int, err er
 	if err != nil {
 		return 0, err
 	}
-	if series.Kind != core.KindTV || series.IDs["tmdb"] == "" || e.Meta == nil {
+	key := refreshKey(series)
+	if series.Kind != core.KindTV || key == "" || e.Meta == nil {
 		return 0, nil
 	}
-	fresh, err := e.Meta.Get(ctx, core.KindTV, series.IDs["tmdb"])
+	fresh, err := e.Meta.Get(ctx, core.KindTV, key)
 	if err != nil {
 		return 0, fmt.Errorf("refresh %s: %w", series.Title, err)
 	}

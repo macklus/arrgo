@@ -1,0 +1,90 @@
+package metadata
+
+import (
+	"context"
+
+	"github.com/macklus/arrgo/internal/core"
+)
+
+// Roles of a live provider in Settings → Providers.
+const (
+	RoleSearch = "search" // finds titles and gives their details (core.MetadataProvider)
+	RoleEnrich = "enrich" // adds artwork, ratings, genres or ids (core.Enricher)
+	RoleLists  = "lists"  // import lists
+)
+
+// Field is a credential or option a live provider asks for in its panel.
+type Field struct {
+	Name     string // settings key: provider.<provider>.<name>
+	Label    string
+	Help     string
+	Secret   bool // shown as a password field
+	Required bool // the provider is not usable without it
+}
+
+// Info describes a live provider for Settings → Providers.
+type Info struct {
+	Name      string // also the id key of search providers (Entity.IDs[Name])
+	Label     string
+	Kinds     []core.MediaKind
+	Role      string
+	About     string // what it adds, one or two sentences
+	SignupURL string // where to get the key ("" = none needed)
+	Terms     string // limits or conditions worth knowing (rate limits, non-commercial use)
+	Fields    []Field
+}
+
+// Creds reads a field of the provider's settings ("" when not set).
+type Creds func(field string) string
+
+// Missing reports the first required field without a value ("" = none).
+func (i Info) Missing(cred Creds) string {
+	for _, f := range i.Fields {
+		if f.Required && cred(f.Name) == "" {
+			return f.Label
+		}
+	}
+	return ""
+}
+
+// Gate switches a search provider on and off without rebuilding the chain: while off it
+// answers ErrNotConfigured, which the chain skips.
+type Gate struct {
+	core.MetadataProvider
+	On func() bool
+}
+
+func (g Gate) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
+	if !g.On() {
+		return nil, ErrNotConfigured
+	}
+	return g.MetadataProvider.Lookup(ctx, q)
+}
+
+func (g Gate) Get(ctx context.Context, k core.MediaKind, id string) (*core.Entity, error) {
+	if !g.On() {
+		return nil, ErrNotConfigured
+	}
+	return g.MetadataProvider.Get(ctx, k, id)
+}
+
+// IDKey forwards the wrapped provider's id key.
+func (g Gate) IDKey() string {
+	if ik, ok := g.MetadataProvider.(core.IDKeyer); ok {
+		return ik.IDKey()
+	}
+	return ""
+}
+
+// EnrichGate is Gate for enrichers.
+type EnrichGate struct {
+	core.Enricher
+	On func() bool
+}
+
+func (g EnrichGate) Enrich(ctx context.Context, e *core.Entity) error {
+	if !g.On() {
+		return nil
+	}
+	return g.Enricher.Enrich(ctx, e)
+}

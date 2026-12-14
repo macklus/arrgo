@@ -465,6 +465,17 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Dev container `reload.sh` (`make reload`): restarts only what changed since the running build; static files served from `/src` need no restart; a failed build keeps the running arrgo (`TestStaticAssetsFromDevDir`)
 
+- [x] Live metadata providers (17): search (TVmaze, AniList, MyAnimeList, AniDB, Discogs, Deezer, Google Books, Hardcover, BookBrainz), enrich (Fanart.tv, OMDb, Last.fm, TheAudioDB, ListenBrainz, Wikidata, Anime-Lists), Trakt import lists; tiles and panels in Settings → Providers; keyed ids routed by the chain (`TestLiveProviders`, `TestChainRoutesKeyedIDs`, `TestChainLookupByPrefix`, `TestTraktLists`, `TestRefreshKey`, one test file per provider package)
+
+### How to test (live providers)
+
+1. **Settings → Providers → Metadata providers**: below the catalogs, **Live providers** under Movies and series, Anime, Music, Books, Several kinds; all amber.
+2. Click **TVmaze** → **Connect** (no key): green. **TV → Add**, search `tvmaze: Severance`: results from TVmaze; add one: its episodes appear.
+3. Click **Discogs** → Connect without a token: "Discogs needs Token". Paste a personal token (discogs.com/settings/developers) → connected; **Music → Add** `discogs: Nirvana - Nevermind`.
+4. Connect **Fanart.tv** (free key) and **OMDb** (free key), add a movie: it is stored with logo/background images and IMDb/RT ratings (`rating_imdb`, `rating_rt` in its extra data; the pages do not show them yet).
+5. Connect **Trakt** (client id of an app at trakt.tv/oauth/applications); **Settings → Import lists** → Trakt popular, movies, 5 → sync: five movies added.
+6. **Disconnect** any of them: the tile turns amber and searches with its prefix answer "not configured".
+
 ### How to test (media providers)
 
 1. **Settings → Providers → Metadata providers**: free space shown; with no key, "No TMDB key in use".

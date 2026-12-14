@@ -12,6 +12,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/textnorm"
 )
@@ -403,11 +404,8 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 			if err == nil {
 				for _, r := range res {
 					if media.YearClose(r.Year, p.Year) && containsNorm(media.AltTitles(r), norm) && creator(r) {
-						for _, prov := range []string{"tmdb", "mbid", "olid"} {
-							if k := r.IDs[prov]; k != "" {
-								ent, _ = s.Meta.Get(ctx, root.Kind, k)
-								break
-							}
+						if k := metadata.Key(r); k != "" {
+							ent, _ = s.Meta.Get(ctx, root.Kind, metadata.GetID(k))
 						}
 						if ent == nil {
 							rr := r

@@ -1,5 +1,5 @@
-// Package importlist adds items from external lists (a TMDB list, TMDB's popular titles, or
-// a plain-text file of ids) to the library, skipping what is already there and the
+// Package importlist adds items from external lists (a TMDB list, TMDB's popular titles, a
+// Trakt list, watchlist or chart, or a plain-text file of ids) to the library, skipping what is already there and the
 // exclusion list.
 package importlist
 
@@ -24,11 +24,21 @@ type Lists interface {
 	Popular(ctx context.Context, kind core.MediaKind) ([]core.Entity, error)
 }
 
+// TraktLists is what import lists need from Trakt (public data only). Entities carry
+// their tmdb, imdb and tvdb ids.
+type TraktLists interface {
+	List(ctx context.Context, user, slug string) ([]core.Entity, error)
+	Watchlist(ctx context.Context, user string) ([]core.Entity, error)
+	Popular(ctx context.Context, kind core.MediaKind, limit int) ([]core.Entity, error)
+	Trending(ctx context.Context, kind core.MediaKind, limit int) ([]core.Entity, error)
+}
+
 // Runner syncs the enabled import lists.
 type Runner struct {
-	App  store.App
-	TMDB Lists
-	Meta interface {
+	App   store.App
+	TMDB  Lists
+	Trakt TraktLists // nil: Trakt lists fail with "Trakt is not connected"
+	Meta  interface {
 		Get(ctx context.Context, kind core.MediaKind, id string) (*core.Entity, error)
 	}
 	Add   func(ctx context.Context, e core.Entity, search bool) (int64, error)
@@ -66,6 +76,37 @@ func (r *Runner) entries(ctx context.Context, c store.Component) ([]candidate, e
 		for i, e := range ents {
 			if limit > 0 && i >= limit {
 				break
+			}
+			e := e
+			out = append(out, candidate{kind: e.Kind, prov: "tmdb", id: e.IDs["tmdb"], ent: &e})
+		}
+	case "trakt_list", "trakt_watchlist", "trakt_popular", "trakt_trending":
+		if r.Trakt == nil {
+			return nil, errors.New("trakt is not connected (Settings → Providers → Metadata providers)")
+		}
+		var ents []core.Entity
+		var err error
+		limit := c.Int("limit", 0)
+		switch c.Type {
+		case "trakt_list":
+			ents, err = r.Trakt.List(ctx, c.Get("user"), c.Get("list"))
+		case "trakt_watchlist":
+			ents, err = r.Trakt.Watchlist(ctx, c.Get("user"))
+		case "trakt_popular":
+			ents, err = r.Trakt.Popular(ctx, kind, limit)
+		default:
+			ents, err = r.Trakt.Trending(ctx, kind, limit)
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range ents {
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+			// Details come from TMDB: entries without a tmdb id cannot be added.
+			if e.IDs["tmdb"] == "" || (e.Kind != core.KindMovie && e.Kind != core.KindTV) {
+				continue
 			}
 			e := e
 			out = append(out, candidate{kind: e.Kind, prov: "tmdb", id: e.IDs["tmdb"], ent: &e})

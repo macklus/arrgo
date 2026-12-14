@@ -279,15 +279,8 @@ func yearSuffix(q string) int {
 	return y
 }
 
-// lookupKey is the provider id used to add a lookup result: "tmdb:438631".
-func lookupKey(e core.Entity) string {
-	for _, p := range []string{"tmdb", "mbid", "olid", "isbn"} {
-		if v := e.IDs[p]; v != "" {
-			return p + ":" + v
-		}
-	}
-	return ""
-}
+// lookupKey is the provider id used to add a lookup result: "tmdb:438631", "tvmaze:82".
+func lookupKey(e core.Entity) string { return metadata.Key(e) }
 
 func (s *Server) addSubmit(c *echo.Context, k core.MediaKind) error {
 	ctx := c.Request().Context()
@@ -318,7 +311,7 @@ func (s *Server) entityFromForm(ctx context.Context, c *echo.Context, k core.Med
 		if s.B.Meta == nil {
 			return ent, errors.New("no metadata provider")
 		}
-		got, err := s.B.Meta.Get(ctx, k, id)
+		got, err := s.B.Meta.Get(ctx, k, metadata.GetID(key))
 		if err != nil {
 			return ent, fmt.Errorf("cannot load %s: %w", key, err)
 		}
