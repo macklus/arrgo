@@ -142,6 +142,8 @@ library and whether names are forced to it. Stored in the database (`metadata.la
   renamed to the translated title, like **Organize** does. These bulk renames do not notify media
   servers: pause the automatic scanning of Plex or Jellyfin while it runs and refresh their library
   once at the end. The log says `library language applied` with the number of files renamed.
+  The setup does not offer this option yet (it shows it as coming soon and stores *only for what
+  is new*); turn it on in Settings → General.
 - **Force … only for what is new**: items added from then on (search, requests, import lists) get
   folders and files in that language; what is already there keeps its names.
 - Without a translation the original title is kept. Music and books are not translated.

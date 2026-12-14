@@ -66,7 +66,8 @@ templ setupSteps(step int) {
 }
 
 // languageFields are the library language choice: the language and what to force to it.
-templ languageFields(f LanguageForm) {
+// In the setup, renaming what the library already has is not offered yet (coming soon).
+templ languageFields(f LanguageForm, setup bool) {
 	<label>
 		Library language
 		<select name="language">
@@ -80,17 +81,28 @@ templ languageFields(f LanguageForm) {
 	<fieldset>
 		<legend>Force my library to be in this language</legend>
 		<small>Folders and files are named with the title in this language.</small>
-		<label>
-			<input type="radio" name="force_language" value="all" checked?={ f.Force == ForceAll } onchange="document.getElementById('force-all-note').hidden=!this.checked"/>
-			<span>For what I have and what is new<br/><small>Existing folders and files are renamed after the first scan; new items are named in this language.</small></span>
-		</label>
-		<label>
-			<input type="radio" name="force_language" value="new" checked?={ f.Force != ForceAll } onchange="document.getElementById('force-all-note').hidden=this.checked"/>
-			<span>Only for what is new<br/><small>What you already have keeps its names.</small></span>
-		</label>
-		<p role="alert" id="force-all-note" hidden?={ f.Force != ForceAll }>
-			Before the first scan, turn off the automatic scanning of Plex or Jellyfin (or stop them) while arrgo renames your existing files, and refresh the library from Plex or Jellyfin once at the end. Otherwise they rescan every renamed folder, several times.
-		</p>
+		if setup {
+			<label>
+				<input type="radio" name="force_language" value="all" disabled/>
+				<span>For what I have and what is new<br/><small>Coming soon: renaming the folders and files you already have will be available here shortly.</small></span>
+			</label>
+			<label>
+				<input type="radio" name="force_language" value="new" checked/>
+				<span>Only for what is new<br/><small>What you already have keeps its names.</small></span>
+			</label>
+		} else {
+			<label>
+				<input type="radio" name="force_language" value="all" checked?={ f.Force == ForceAll } onchange="document.getElementById('force-all-note').hidden=!this.checked"/>
+				<span>For what I have and what is new<br/><small>Existing folders and files are renamed after the first scan; new items are named in this language.</small></span>
+			</label>
+			<label>
+				<input type="radio" name="force_language" value="new" checked?={ f.Force != ForceAll } onchange="document.getElementById('force-all-note').hidden=this.checked"/>
+				<span>Only for what is new<br/><small>What you already have keeps its names.</small></span>
+			</label>
+			<p role="alert" id="force-all-note" hidden?={ f.Force != ForceAll }>
+				Before the first scan, turn off the automatic scanning of Plex or Jellyfin (or stop them) while arrgo renames your existing files, and refresh the library from Plex or Jellyfin once at the end. Otherwise they rescan every renamed folder, several times.
+			</p>
+		}
 	</fieldset>
 }
 
@@ -104,7 +116,7 @@ templ SetupLanguage(p Page, f LanguageForm) {
 		</div>
 		<form method="post" action="/setup/language">
 			@csrfField(p)
-			@languageFields(f)
+			@languageFields(f, true)
 			<button type="submit" class="primary">Continue</button>
 		</form>
 	}

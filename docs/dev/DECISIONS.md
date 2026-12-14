@@ -274,3 +274,8 @@ Decision: the section pill points to `/settings/providers`; the subnav lists Met
 Logos: `static/providers/<provider>.svg` are simple marks drawn for arrgo in each provider's colours, not the official logos (their brand terms vary; IMDb's is restrictive). Dropping an official SVG with the same name replaces one.
 Rejected: client-side tabs or a modal (the rest of the UI is server-rendered htmx and the panel must survive a reload); keeping the separate Save and Start first indexing steps for unconnected providers (the user asked for one action).
 
+
+## 2026-12-14 — Setup: renaming existing items is coming soon
+Context: the user asked that the setup's "Force my library to be in this language" not allow its first option ("For what I have and what is new") and say it will be available soon.
+Decision: only the setup step changes. The first radio is rendered `disabled` with "Coming soon: renaming the folders and files you already have will be available here shortly.", the second is always checked, and the Plex/Jellyfin note is not shown. The setup POST stores `library.force_language = new` whatever is sent, so a crafted form cannot turn it on. Settings → General keeps both options unchanged.
+Rejected: hiding the option (the user asked for it to be shown with the notice); also disabling it in Settings → General (the user only named the setup).

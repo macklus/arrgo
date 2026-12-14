@@ -146,7 +146,7 @@ func TestSetupLoginHome(t *testing.T) {
 	}
 	// Step 2: the library language and what to force to it.
 	if resp, body := b.get("/setup/language"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Force my library to be in this language") ||
-		!strings.Contains(body, "Plex or Jellyfin") {
+		!strings.Contains(body, "Coming soon") || !strings.Contains(body, `value="all" disabled`) {
 		t.Fatalf("language step: %d", resp.StatusCode)
 	}
 	if resp, _ := b.post("/setup/language", url.Values{"_csrf": {tok}, "language": {"xx-XX"}}); resp.StatusCode != http.StatusBadRequest {
@@ -159,8 +159,8 @@ func TestSetupLoginHome(t *testing.T) {
 	if resp, _ := b.get("/setup/catalogs"); resp.Header.Get("Location") != "/setup/library" {
 		t.Fatalf("catalogs step without catalogs → %q", resp.Header.Get("Location"))
 	}
-	if a.Setting(context.Background(), SettingLanguage, "") != "es-ES" || a.Setting(context.Background(), SettingForceLanguage, "") != "all" {
-		t.Fatal("language settings not stored")
+	if a.Setting(context.Background(), SettingLanguage, "") != "es-ES" || a.Setting(context.Background(), SettingForceLanguage, "") != "new" {
+		t.Fatal("language settings not stored (the setup only forces new items)")
 	}
 	// Step 2 until finished: the rest of the app waits.
 	if resp, _ := b.get("/"); resp.Header.Get("Location") != "/setup/library" {

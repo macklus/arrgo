@@ -136,9 +136,7 @@ func (s *Server) setupLanguageForm(c *echo.Context) error {
 		return err
 	}
 	f := s.languageForm(c.Request().Context())
-	if f.Force == "" {
-		f.Force = views.ForceNew
-	}
+	f.Force = views.ForceNew
 	return render(c, http.StatusOK, views.SetupLanguage(s.page(c, "Library language"), f))
 }
 
@@ -148,6 +146,10 @@ func (s *Server) setupLanguageSubmit(c *echo.Context) error {
 		return err
 	}
 	if err := s.saveLanguage(c); err != nil {
+		return err
+	}
+	// Renaming what the library already has is not offered in the setup yet.
+	if err := s.App.SetSetting(ctx, SettingForceLanguage, views.ForceNew); err != nil {
 		return err
 	}
 	if err := s.App.SetSetting(ctx, SettingSetupStep, stepCatalogs); err != nil {

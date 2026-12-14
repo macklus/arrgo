@@ -38,11 +38,12 @@ On the first start every page leads to the setup, four steps:
    full access, so do that only on a trusted network. Either choice can be changed later in
    **Settings → Users → Access**.
 2. **Library language.** The language of titles and overviews of movies and series (from TMDB's
-   translations), and **Force my library to be in this language**: *for what I have and what is
-   new* renames your existing folders and files after the first scan and names new items in that
-   language; *only for what is new* leaves what you have untouched. With the first option, turn off
-   the automatic scanning of Plex or Jellyfin (or stop them) before finishing the setup and refresh
-   the library from them once the rename ends: otherwise they rescan every renamed folder several
+   translations), and **Force my library to be in this language**: in the setup only *only for
+   what is new* can be chosen (new items are named in that language and what you have is left
+   untouched); *for what I have and what is new*, which also renames your existing folders and
+   files, is shown as coming soon here and can be turned on later in **Settings → General**. With
+   that option, turn off the automatic scanning of Plex or Jellyfin (or stop them) and refresh the
+   library from them once the rename ends: otherwise they rescan every renamed folder several
    times. See [library language](library.md#library-language).
 3. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb is ticked
    by default: minutes, no key, and it lets arrgo use its shared TMDB key). Each shows what it
