@@ -10,14 +10,15 @@ Docker with Compose v2 and make. Go 1.26 on the host is optional: everything run
 | --- | --- | --- |
 | `make up` | host | Start the test stack, open a shell in `arrgo`, stop everything on exit (interactive). The `arrgo` container builds and runs arrgo on :7878 by itself; while it compiles (a minute or two after `make clean`) :7878 shows an "arrgo is starting" page and the shell says so. |
 | `make logs` | host | Follow the log of the arrgo run by the dev container (also in `/config/logs/arrgo-dev.log`). |
-| `make restart` | container | Rebuild and restart that arrgo after a code change. |
+| `reload.sh` / `make reload` | container | Apply what changed since the running build, restarting only when needed: CSS/JS/images are served from `/src` (`ARRGO_DEV_STATIC_DIR`), so a browser refresh is enough; templ views or Go/SQL/config changes are built first and arrgo restarts only if the build succeeds (a failed build leaves it running). `reload.sh --force` always rebuilds. |
+| `make restart` | container | Rebuild and restart that arrgo unconditionally. |
 | `make stack` / `make down` | host | Start / stop the stack in the background. |
 | `make shell` | host | Shell in the running `arrgo` container. |
 | `make it` | host | Start the stack, run `make check` and the integration tests inside `arrgo`, stop the stack. |
 | `make clean` | host | Remove containers, volumes, local images and build artifacts. |
 | `make check` | container/host | gofmt + vet + templ generate + unit tests. |
 | `make test` | container/host | Unit tests only. |
-| `make run` | host | Run arrgo with `config.dev.yaml` on :7878 (in the container use `make restart`: :7878 is taken). |
+| `make run` | host | Run arrgo with `config.dev.yaml` on :7878 (in the container use `reload.sh`: :7878 is taken). |
 | `make build` | container/host | Static binary in `bin/arrgo`. |
 | `make assets` | container/host | Download the pinned `htmx.min.js`. |
 

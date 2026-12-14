@@ -463,6 +463,8 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Prebuilt catalogs: `arrgo catalog build`, weekly workflow publishing to `catalog-<provider>` releases, download with hash checks and online restore into the open meta DB, fallback to indexing (`TestPackDownloadRestore`, `TestPrebuiltCatalog`)
 
+- [x] Dev container `reload.sh` (`make reload`): restarts only what changed since the running build; static files served from `/src` need no restart; a failed build keeps the running arrgo (`TestStaticAssetsFromDevDir`)
+
 ### How to test (media providers)
 
 1. **Settings → Providers → Metadata providers**: free space shown; with no key, "No TMDB key in use".

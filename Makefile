@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up clean stack down shell it logs generate assets check test build run restart
+.PHONY: help up clean stack down shell it logs generate assets check test build run restart reload
 
 help: ## list targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -61,6 +61,9 @@ build: generate assets ## static binary in bin/arrgo
 
 restart: ## inside the dev container: rebuild and restart the running arrgo
 	pkill -x arrgo-dev || true
+
+reload: ## inside the dev container: apply what changed (static: nothing; views/code: rebuild + restart)
+	deploy/dev/reload.sh
 
 run: generate assets ## run arrgo with config.dev.yaml on :7878
 	go run ./cmd/arrgo -config $${ARRGO_CONFIG:-./config.dev.yaml}

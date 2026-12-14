@@ -9,11 +9,12 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.dev
     working_dir: /src
-    command: ["/src/deploy/dev/arrgo-dev.sh"]   # builds and runs arrgo on :7878; `make restart` inside rebuilds it
+    command: ["/src/deploy/dev/arrgo-dev.sh"]   # builds and runs arrgo on :7878; `reload.sh` inside applies changes
     init: true
     environment:
       ARRGO_AUTOSTART: ${ARRGO_AUTOSTART:-1}
       ARRGO_CONFIG: /src/config.dev.yaml
+      ARRGO_DEV_STATIC_DIR: /src/internal/web/views/static   # CSS/JS served from disk: no rebuild (reload.sh)
       # Service URLs for `go test -tags=integration` (make it).
       ARRGO_IT_QBITTORRENT: http://qbittorrent:8080
       ARRGO_IT_JELLYFIN: http://jellyfin:8096

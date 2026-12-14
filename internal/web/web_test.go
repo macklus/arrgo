@@ -379,3 +379,23 @@ func TestStaticAssets(t *testing.T) {
 		}
 	}
 }
+
+// In the dev container ARRGO_DEV_STATIC_DIR serves the static files from disk, so CSS/JS edits
+// need no rebuild.
+func TestStaticAssetsFromDevDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.css"), []byte("/* edited */"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARRGO_DEV_STATIC_DIR", dir)
+	ts, _ := testServer(t)
+	resp, err := http.Get(ts.URL + "/static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "/* edited */" {
+		t.Fatalf("dev static: %d %q", resp.StatusCode, body)
+	}
+}

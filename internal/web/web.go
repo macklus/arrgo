@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -147,6 +148,9 @@ func New(o Options) *Server {
 		},
 	}))
 	staticFS, _ := fs.Sub(views.Static, "static")
+	if dir := os.Getenv("ARRGO_DEV_STATIC_DIR"); dir != "" {
+		staticFS = os.DirFS(dir) // dev container: CSS/JS edits show on a browser refresh
+	}
 	ui.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
 	ui.GET("/setup", s.setupForm)
 	ui.POST("/setup", s.setupSubmit)
