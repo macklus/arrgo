@@ -72,12 +72,17 @@ table.filtered th { vertical-align: top; }
 .ptiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 4px 0 20px; }
 .ptile { aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center; color: var(--text); background: var(--surface); border: 3px solid var(--upg); border-radius: var(--radius-lg); }
 .ptile.on { border-color: var(--ok); }
+.ptile.off { border-color: var(--border-strong); background: var(--surface-2); color: var(--off); }
+.ptile.off img { filter: grayscale(1); opacity: .55; }
+.ptile.err { border-color: var(--miss); }
 .ptile:hover { text-decoration: none; box-shadow: var(--shadow); }
 .ptile[aria-current="true"] { outline: 3px solid var(--focus); outline-offset: 3px; }
 .ptile img { width: 45%; max-width: 128px; height: auto; }
 .ptile strong { font-size: 17px; }
 .ptile small { color: var(--upg); font-weight: 600; }
 .ptile.on small { color: var(--ok); }
+.ptile.off small { color: var(--off); }
+.ptile.err small { color: var(--miss); }
 .ppanel { padding: 16px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--header-h) + 12px); }
 .ppanel form > p > .hint { font-weight: 400; }
 @media (max-width: 640px) {

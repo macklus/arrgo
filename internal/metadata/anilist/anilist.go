@@ -77,6 +77,13 @@ const searchQuery = `query ($search: String, $year: Int) {
   }
 }`
 
+const pageQuery = `query ($page: Int) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    media(type: ANIME, isAdult: false, sort: ID) { popularity ` + mediaFields + ` }
+  }
+}`
+
 const getQuery = `query ($id: Int) { Media(id: $id, type: ANIME) { ` + mediaFields + ` } }`
 
 type media struct {
@@ -101,7 +108,8 @@ type media struct {
 		ExtraLarge string `json:"extraLarge"`
 		Large      string `json:"large"`
 	} `json:"coverImage"`
-	BannerImage string `json:"bannerImage"`
+	BannerImage string  `json:"bannerImage"`
+	Popularity  float64 `json:"popularity"` // users with it in their lists (page query only)
 }
 
 type gqlError struct {
@@ -239,4 +247,31 @@ func (c *Client) Get(ctx context.Context, _ core.MediaKind, id string) (*core.En
 		}
 	}
 	return &e, nil
+}
+
+// IndexEntry is one anime of AniList's full catalogue, with its popularity.
+type IndexEntry struct {
+	Entity     core.Entity
+	Popularity float64
+}
+
+// Page returns one page (50 anime, by id) of AniList's whole anime catalogue, for a local
+// copy, and whether more pages follow.
+func (c *Client) Page(ctx context.Context, page int) ([]IndexEntry, bool, error) {
+	var data struct {
+		Page struct {
+			PageInfo struct {
+				HasNextPage bool `json:"hasNextPage"`
+			} `json:"pageInfo"`
+			Media []media `json:"media"`
+		} `json:"Page"`
+	}
+	if err := c.post(ctx, pageQuery, map[string]any{"page": page}, time.Hour, &data); err != nil {
+		return nil, false, err
+	}
+	out := make([]IndexEntry, 0, len(data.Page.Media))
+	for _, m := range data.Page.Media {
+		out = append(out, IndexEntry{Entity: m.entity(), Popularity: m.Popularity})
+	}
+	return out, data.Page.PageInfo.HasNextPage, nil
 }

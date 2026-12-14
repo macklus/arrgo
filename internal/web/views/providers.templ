@@ -21,6 +21,9 @@ type LiveProvider struct {
 	Fields                                      []LiveField
 	Enabled                                     bool
 	Missing                                     string // label of a required field without a value
+	Error                                       string // last failed call ("" = none since the last success)
+	ErrorAt                                     time.Time
+	Catalog                                     *Catalog // its local copy, if it has one
 }
 
 // LiveField is a key or option of a live provider.
@@ -60,6 +63,14 @@ func (d Providers) LiveGroups() []LiveGroup {
 	return out
 }
 
+// LocalCopy returns the local copy of a live provider, if it has one.
+func (d Providers) LocalCopy(name string) (Catalog, bool) {
+	if l, ok := d.LiveByName(name); ok && l.Catalog != nil {
+		return *l.Catalog, true
+	}
+	return Catalog{}, false
+}
+
 // LiveByName returns a live provider by name.
 func (d Providers) LiveByName(name string) (LiveProvider, bool) {
 	for _, l := range d.Live {
@@ -72,6 +83,14 @@ func (d Providers) LiveByName(name string) (LiveProvider, bool) {
 
 func liveTileStatus(l LiveProvider) string {
 	switch {
+	case l.Connected() && l.Error != "":
+		return "Connected · last call failed"
+	case l.Connected() && l.Catalog != nil && l.Catalog.Enabled && l.Catalog.Error != "":
+		return "Connected · local copy failed"
+	case l.Connected() && l.Catalog != nil && l.Catalog.Running:
+		return "Connected · copying…"
+	case l.Connected() && l.Catalog != nil && l.Catalog.Enabled && l.Catalog.Indexed():
+		return "Connected · " + thousands(l.Catalog.Items) + " titles local"
 	case l.Connected():
 		return "Connected · live"
 	case l.Enabled:
@@ -88,7 +107,7 @@ func liveRole(l LiveProvider) string {
 	case "enrich":
 		return "Adds to what the other providers find when you add or refresh an item. It never replaces what they give."
 	default:
-		return "Import lists: once connected, add a Trakt list, watchlist, popular or trending chart in Settings → Import lists."
+		return "Import lists: once connected, add its lists in Settings → Import lists."
 	}
 }
 
@@ -106,6 +125,7 @@ type Catalog struct {
 	Phase                         string // what a running sync is doing (prebuilt download)
 	Prebuilt                      bool   // a prebuilt catalog is published for this provider
 	PrebuiltNote                  string // what the prebuilt catalog holds
+	Live                          bool   // local copy of a live provider: shown in its panel
 }
 
 // CatalogOption is a setting of a catalog (filters of the first indexing).
@@ -120,6 +140,36 @@ func (c Catalog) Indexed() bool { return !c.LastSync.IsZero() }
 // in use (asked live).
 func (d Providers) Connected(c Catalog) bool {
 	return c.Enabled || c.Provider == "tmdb" && d.TMDBKeySource != ""
+}
+
+// Tile states: connected (green border), off (the whole tile grey) and failed (red border).
+const (
+	tileOn  = "on"
+	tileOff = "off"
+	tileErr = "err"
+)
+
+// tileState is the state of a catalog's tile.
+func (d Providers) tileState(c Catalog) string {
+	switch {
+	case !d.Connected(c):
+		return tileOff
+	case c.Error != "":
+		return tileErr
+	}
+	return tileOn
+}
+
+// liveTileState is the state of a live provider's tile: failed when its last call or its
+// local copy failed.
+func liveTileState(l LiveProvider) string {
+	switch {
+	case !l.Connected():
+		return tileOff
+	case l.Error != "" || l.Catalog != nil && l.Catalog.Enabled && l.Catalog.Error != "":
+		return tileErr
+	}
+	return tileOn
 }
 
 // tileStatus is the line under a provider's name.
@@ -156,6 +206,9 @@ templ ProvidersPage(p Page, d Providers) {
 		<div id="providers">
 			<nav class="ptiles" aria-label="Metadata providers">
 				for _, c := range d.Catalogs {
+					if c.Live {
+						continue
+					}
 					<a
 						href={ templ.SafeURL(providerHref(c.Provider)) }
 						hx-get={ providerHref(c.Provider) }
@@ -163,7 +216,7 @@ templ ProvidersPage(p Page, d Providers) {
 						hx-target="#providers"
 						hx-swap="outerHTML show:#provider-panel:top"
 						hx-push-url="true"
-						class={ "ptile", templ.KV("on", d.Connected(c)) }
+						class={ "ptile", d.tileState(c) }
 						if d.Selected == c.Provider {
 							aria-current="true"
 						}
@@ -175,7 +228,7 @@ templ ProvidersPage(p Page, d Providers) {
 				}
 			</nav>
 			for _, c := range d.Catalogs {
-				if c.Provider == d.Selected {
+				if c.Provider == d.Selected && !c.Live {
 					@providerPanel(p, d, c)
 				}
 			}
@@ -194,7 +247,7 @@ templ ProvidersPage(p Page, d Providers) {
 							hx-target="#providers"
 							hx-swap="outerHTML show:#provider-panel:top"
 							hx-push-url="true"
-							class={ "ptile", templ.KV("on", l.Connected()) }
+							class={ "ptile", liveTileState(l) }
 							if d.Selected == l.Name {
 								aria-current="true"
 							}
@@ -406,6 +459,9 @@ templ livePanel(p Page, l LiveProvider) {
 		if l.Terms != "" {
 			<p class="hint">{ l.Terms }</p>
 		}
+		if l.Connected() && l.Error != "" {
+			<p role="alert">Last call failed at { l.ErrorAt.Format("15:04") }: { l.Error }</p>
+		}
 		<form method="post" action={ templ.SafeURL("/settings/providers/" + l.Name + ifElse(l.Enabled, "", "/connect")) }>
 			@csrfField(p)
 			for _, f := range l.Fields {
@@ -442,6 +498,9 @@ templ livePanel(p Page, l LiveProvider) {
 				}
 			</p>
 		</form>
+		if l.Catalog != nil && l.Connected() {
+			@liveCopy(p, *l.Catalog)
+		}
 		if l.Enabled {
 			<form method="post" action={ templ.SafeURL("/settings/providers/" + l.Name + "/disconnect") }
 				data-confirm={ "Disconnect " + l.Label + "? arrgo stops asking it; its keys stay saved." }>
@@ -450,4 +509,25 @@ templ livePanel(p Page, l LiveProvider) {
 			</form>
 		}
 	</section>
+}
+
+// liveCopy is the local copy section of a live provider's panel.
+templ liveCopy(p Page, c Catalog) {
+	<h3>Local copy</h3>
+	<p class="hint">{ c.About } { c.Download }; { c.Disk }.</p>
+	if c.Enabled {
+		@CatalogStatus(p, c)
+		<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/local") }
+			data-confirm={ "Stop keeping a local copy of " + c.Label + "? Searches go to the live API again; the copy stays on disk." }>
+			@csrfField(p)
+			<p><button type="submit">Turn off the local copy</button></p>
+		</form>
+	} else {
+		<p>Off: every search asks { c.Label } live.</p>
+		<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/local") }>
+			@csrfField(p)
+			<input type="hidden" name="enabled" value="on"/>
+			<p><button type="submit" class="primary">Keep a local copy</button></p>
+		</form>
+	}
 }

@@ -7,8 +7,8 @@ from, see [sources](sources.md)).
 
 **Metadata providers** shows one tile per provider: first the local catalogs (IMDb, TMDB, MusicBrainz and
 Open Library), then the [live providers](#live-providers) grouped by kind. A green
-border means connected (with its state: titles stored, indexing, updating, failed); an amber border and
-**Click to connect** mean it is not. Clicking a tile opens its panel below the tiles.
+border means connected (with its state: titles stored, indexing, updating); a grey tile with
+**Click to connect** means it is not; a red border means its last run or call failed. Clicking a tile opens its panel below the tiles.
 
 Connecting a provider downloads its complete catalog to this server. Titles found in your sources are
 then recognised locally, without asking the provider every time, and arrgo can use its shared TMDB key.
@@ -119,52 +119,50 @@ and always takes precedence. How to request one: [getting started](getting-start
 
 ## Live providers
 
-Below the catalogs, **Live providers** are asked over the internet when needed, without downloading a
-catalog. They are all free; some need a free key or account from their site. Each tile opens a panel
-with what it adds, its conditions, the fields it needs and a link to get the key. **Connect** switches it
-on (saving the key); **Save** changes the key (leave a key field empty to keep the saved one);
-**Disconnect** switches it off and keeps the key. No restart is needed. Keys are stored in the database
-(`provider.<name>.<field>` settings) and never shown again.
+Below the catalogs, **Live providers** are asked over the internet when needed. None needs a key, so they
+are **connected from the first start** (turn that off with `catalog.live_providers: false`); an admin
+can **Disconnect** any of them in its panel, and **Connect** it again. No restart is needed.
 
-They play one of three roles:
+They play one of two roles:
 
 - **Search**: finds titles and gives their details. Asked after the local catalogs and TMDB, only when
   they find nothing. To search one provider directly, start the search on an **Add** page with its
-  name: `tvmaze: Severance`, `anilist: Frieren`, `discogs: Nirvana - Nevermind`,
-  `hardcover: Le Guin - The Dispossessed`. Items added from it keep its id (`tvmaze:82`), and series
-  added from TVmaze or an anime provider refresh their episodes from it.
-- **Enrich**: adds to what other providers found, whenever an item is added or refreshed: artwork,
-  ratings, genres, popularity or missing ids. It never replaces what the main provider gave.
-- **Lists**: Trakt feeds import lists (**Settings → Import lists**: Trakt list, watchlist, popular and
-  trending). Only public lists and watchlists: no Trakt login.
+  name: `tvmaze: Severance`, `anilist: Frieren`, `deezer: Nirvana - Nevermind`,
+  `bookbrainz: The Dispossessed`. Items added from it keep its id (`tvmaze:82`), and series added from
+  TVmaze or AniList refresh their episodes from it.
+- **Enrich**: adds to what other providers found, whenever an item is added or refreshed: popularity
+  or missing ids. It never replaces what the main provider gave.
 
-| Provider | Kinds | Role | Needs | Adds |
+| Provider | Kinds | Role | Local copy | Adds |
 | --- | --- | --- | --- | --- |
-| TVmaze | series | search | nothing | Series with every episode and air date, IMDb and TVDB ids |
-| OMDb | movies, series | enrich | free key (1,000 calls a day) | IMDb, Rotten Tomatoes and Metacritic ratings, rating, awards |
-| Trakt | movies, series | lists | free app client id | Import lists from public Trakt lists, watchlists and charts |
-| AniList | anime | search | nothing | Anime series and films: romaji, English and native titles, cover, MAL id |
-| MyAnimeList | anime | search | free client id | Anime series and films with episode counts |
-| AniDB | anime | search | registered client name and version | Anime with every episode (absolute numbers) |
-| Anime-Lists | anime | enrich | nothing | AniDB ↔ TVDB ↔ TMDB ↔ IMDb ↔ MAL ↔ AniList ids |
-| Discogs | music | search | free personal token | Albums (masters and releases), label, catalogue number |
-| Deezer | music | search | nothing | Albums with large covers, track count, label, genres |
-| Last.fm | music | enrich | free key | Genres (top tags), listeners and plays, album summary |
-| TheAudioDB | music | enrich | key (free test key `123`) | Album covers, disc art, artist fanart, description |
-| ListenBrainz | music | enrich | nothing | Popularity: total listens and listeners |
-| Google Books | books | search | nothing (key optional) | Books by title, author or ISBN, also in Spanish |
-| Hardcover | books | search | free account token | Books with their series and position, editions, genres |
-| BookBrainz | books | search | nothing | Open book data from MetaBrainz |
-| Fanart.tv | movies, series, music | enrich | free personal key | Logos, clear art, banners, backgrounds, posters, disc art |
-| Wikidata | all | enrich | nothing | Missing cross ids (IMDb, TMDB, TVDB, MusicBrainz, Open Library, anime ids, Discogs) |
+| TVmaze | series | search | yes | Series with every episode and air date, IMDb and TVDB ids |
+| AniList | anime | search | yes | Anime series and films: romaji, English and native titles, cover, MAL id |
+| Anime-Lists | anime | enrich | whole file, daily | AniDB ↔ TVDB ↔ TMDB ↔ IMDb ↔ MAL ↔ AniList ids |
+| Deezer | music | search | no | Albums with large covers, track count, label, genres |
+| ListenBrainz | music | enrich | no | Popularity: total listens and listeners |
+| BookBrainz | books | search | no | Open book data from MetaBrainz |
+| Wikidata | all | enrich | no | Missing cross ids (IMDb, TMDB, TVDB, MusicBrainz, Open Library, anime ids) |
+
+### Local copies
+
+**TVmaze** and **AniList** list their whole catalogue page by page, so arrgo keeps a **local copy**:
+every show TVmaze knows (about 90,000, a few minutes) and every anime on AniList (about 20,000, 5 to 15
+minutes). The copy starts by itself when the provider is connected, is read again every day (TVmaze) or
+week (AniList), and answers searches without asking the API; episodes and details are still asked live,
+and the copy answers if the API fails. Library scans do not wait for these copies. Their state, an
+**Update now** button and **Turn off the local copy** / **Keep a local copy** are in the provider's
+panel. Anime-Lists downloads its whole mapping file (7.5 MB) once a day.
+
+The others offer no practical copy: Wikidata's dumps weigh hundreds of GB, BookBrainz publishes only
+PostgreSQL dumps, and Deezer and ListenBrainz have no download for this.
+
+### Tiles
+
+A **green** border means connected, a **grey** tile means not connected, and a **red** border means it
+failed: the last indexing of a catalog or copy, or the last call to a live provider (its panel shows the
+error and when; the next successful call clears it).
 
 Notes:
 
-- Several are **non-commercial** only (AniList, MyAnimeList, AniDB, Last.fm, OMDb, Trakt); their panels
-  say so. TVmaze data is CC BY-SA and Discogs and Fanart.tv ask to be credited: arrgo names them in
-  their panels and here.
-- **AniDB** bans clients that ask too often: arrgo waits 2 s between calls and downloads its title
-  list at most once a day. Register a client name at anidb.net (HTTP API) before connecting it.
-- Hardcover tokens expire every year; paste a new one in its panel.
-- Answers are cached (searches a day, details a week), so connecting many providers does not slow
-  down normal use.
+- AniList is for non-commercial use only. TVmaze data is CC BY-SA: arrgo names it in its panel and here.
+- Answers are cached (searches a day, details a week).

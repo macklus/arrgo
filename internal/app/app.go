@@ -98,6 +98,7 @@ type App struct {
 	OpenLibrary *openlibrary.Client
 	ctx         context.Context // of Start: background work started from the web
 	catalogs    catalogRunner
+	liveErrs    liveErrors
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -168,7 +169,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	}, Language: func() string { return a.Repo.Setting(context.Background(), web.SettingLanguage, "") }}
 	a.MetaDBs = map[string]*metadb.DB{}
 	for prov, kinds := range map[string][]core.MediaKind{"tmdb": {core.KindMovie, core.KindTV}, "imdb": {core.KindMovie, core.KindTV},
-		"musicbrainz": {core.KindMusic}, "openlibrary": {core.KindBook}} {
+		"musicbrainz": {core.KindMusic}, "openlibrary": {core.KindBook},
+		"tvmaze": {core.KindTV}, "anilist": {core.KindTV, core.KindMovie}} {
 		if a.MetaDBs[prov], err = metadb.Open(ctx, cfg.MetaPath(prov), prov, kinds); err != nil {
 			a.Close()
 			return nil, err
@@ -214,8 +216,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
 	a.Engine.NameNew = a.nameNew
 	a.Engine.WriteNFO = func() bool { return a.Repo.Setting(context.Background(), "write_nfo", "") == "true" }
-	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log,
-		Trakt: a.traktLists()}
+	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log}
 	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log}
 	a.Engine.Announce = a.Notify
 	a.Engine.Unpack = &unpack.Xtractr{TmpDir: filepath.Join(cfg.DataDir, ".tmp", "unpack"),

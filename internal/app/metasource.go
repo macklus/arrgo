@@ -3,7 +3,9 @@ package app
 import (
 	"strings"
 
+	"github.com/macklus/arrgo/internal/metadata/anilist"
 	"github.com/macklus/arrgo/internal/metadata/openlibrary"
+	"github.com/macklus/arrgo/internal/metadata/tvmaze"
 	"github.com/macklus/arrgo/internal/metanode"
 )
 
@@ -11,6 +13,10 @@ import (
 func (a *App) metaSource(prov string, ol *openlibrary.Client) metanode.Source {
 	m := a.Cfg.Metanode
 	switch prov {
+	case "tvmaze": // local copies of live providers: their pages are not cached in cache.db
+		return &metanode.TVmazeSource{API: tvmaze.New(liveURL("tvmaze"), nil, nil)}
+	case "anilist":
+		return &metanode.AniListSource{API: anilist.New(liveURL("anilist"), nil, nil)}
 	case "musicbrainz":
 		return &metanode.MusicBrainzSource{DumpURL: m.MusicBrainz.DumpURL, Types: strings.Split(m.MusicBrainz.Types, ","),
 			MaxItems: m.MusicBrainz.MaxItems, Log: a.Log}

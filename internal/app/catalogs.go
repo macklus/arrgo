@@ -36,6 +36,10 @@ type catalogDef struct {
 	Prebuilt map[string]string
 	// PrebuiltNote says what the prebuilt catalog holds and weighs.
 	PrebuiltNote string
+	// Live marks the local copy of a live provider (TVmaze, AniList): shown in that
+	// provider's panel instead of a tile of its own, on while the provider is connected
+	// (unless turned off), indexed by itself, and library scans do not wait for it.
+	Live bool
 }
 
 var catalogDefs = []catalogDef{
@@ -55,6 +59,14 @@ var catalogDefs = []catalogDef{
 		About:    "Every book (about 40 million works) with its authors, from Open Library's monthly dumps, then its daily changes. No key needed.",
 		Download: "about 4.7 GB, read as it downloads", Disk: "15 to 25 GB for everything (2 to 4 GB with the cover filter)",
 		Every: 24 * time.Hour, Prebuilt: map[string]string{"require_cover": "true"}, PrebuiltNote: "books with a cover"},
+	{Provider: "tvmaze", Label: "TVmaze", Kinds: []core.MediaKind{core.KindTV}, Live: true,
+		About:    "Every show TVmaze knows (about 90,000) with its ids, genres and popularity, read from its public show index. Searches are answered from it; episodes are still asked live.",
+		Download: "about 400 pages of the show index (a few minutes)", Disk: "about 100 MB",
+		Every: 24 * time.Hour},
+	{Provider: "anilist", Label: "AniList", Kinds: []core.MediaKind{core.KindTV, core.KindMovie}, Live: true,
+		About:    "Every anime AniList knows (about 20,000 series and films) with their romaji, English and native titles, MAL ids and popularity. Searches are answered from it; details are still asked live.",
+		Download: "about 450 pages of 50 anime (5 to 15 minutes, AniList limits the pace)", Disk: "about 60 MB",
+		Every: 7 * 24 * time.Hour},
 }
 
 // Settings of the catalogs.
@@ -93,9 +105,15 @@ func catalogDefOf(prov string) (catalogDef, bool) {
 	return catalogDef{}, false
 }
 
-// CatalogEnabled reports whether the local catalog of a provider is enabled.
+// CatalogEnabled reports whether the local catalog of a provider is enabled. A live
+// provider's local copy is on while the provider is connected, unless turned off.
 func (a *App) CatalogEnabled(prov string) bool {
-	return a.Repo.Setting(context.Background(), catalogKey(prov, "enabled"), "") == "true"
+	v := a.Repo.Setting(context.Background(), catalogKey(prov, "enabled"), "")
+	if d, ok := catalogDefOf(prov); ok && d.Live {
+		ld, ok := liveDefOf(prov)
+		return ok && v != "false" && a.liveOn(ld)()
+	}
+	return v == "true"
 }
 
 // catalogSource builds the source of a provider with the catalog options set in the web
@@ -272,6 +290,12 @@ func (a *App) resumeCatalogs(ctx context.Context) {
 		}
 		a.Log.Info("catalog first indexing started at start-up", "provider", d.Provider, "method", first)
 	}
+	// Local copies of connected live providers index themselves.
+	for _, d := range catalogDefs {
+		if d.Live {
+			a.startLiveCopy(ctx, d.Provider)
+		}
+	}
 }
 
 // catalogLoop keeps the enabled catalogs that finished their first indexing up to date.
@@ -308,7 +332,7 @@ func (a *App) CatalogFirstIndexing(kind core.MediaKind) bool {
 	a.catalogs.mu.Unlock()
 	for _, prov := range running {
 		for _, d := range catalogDefs {
-			if d.Provider != prov || !slices.Contains(d.Kinds, kind) {
+			if d.Provider != prov || d.Live || !slices.Contains(d.Kinds, kind) {
 				continue
 			}
 			if db := a.MetaDBs[prov]; db != nil && db.State(context.Background(), "last_sync") == "" {
@@ -353,9 +377,10 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 		phase[k] = v
 	}
 	a.catalogs.mu.Unlock()
+	var copies []views.Catalog
 	for _, d := range catalogDefs {
 		c := views.Catalog{Provider: d.Provider, Label: d.Label, About: d.About, Download: d.Download, Disk: d.Disk,
-			NeedsKey: d.NeedsKey, Enabled: a.CatalogEnabled(d.Provider), Error: a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "")}
+			NeedsKey: d.NeedsKey, Live: d.Live, Enabled: a.CatalogEnabled(d.Provider), Error: a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "")}
 		var kinds []string
 		for _, k := range d.Kinds {
 			kinds = append(kinds, string(k))
@@ -392,9 +417,13 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 				Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "require_cover"), strconv.FormatBool(a.Cfg.Metanode.OpenLibrary.RequireCover)),
 				Help:  "Open Library has about 40 million works; most without a cover are stubs. Off: much bigger database."}}
 		}
+		if d.Live {
+			copies = append(copies, c) // shown in the live provider's panel
+			continue
+		}
 		out.Catalogs = append(out.Catalogs, c)
 	}
-	out.Live = a.liveInfo(ctx)
+	out.Live = a.liveInfo(ctx, copies)
 	return out
 }
 

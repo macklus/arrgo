@@ -465,16 +465,15 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Dev container `reload.sh` (`make reload`): restarts only what changed since the running build; static files served from `/src` need no restart; a failed build keeps the running arrgo (`TestStaticAssetsFromDevDir`)
 
-- [x] Live metadata providers (17): search (TVmaze, AniList, MyAnimeList, AniDB, Discogs, Deezer, Google Books, Hardcover, BookBrainz), enrich (Fanart.tv, OMDb, Last.fm, TheAudioDB, ListenBrainz, Wikidata, Anime-Lists), Trakt import lists; tiles and panels in Settings → Providers; keyed ids routed by the chain (`TestLiveProviders`, `TestChainRoutesKeyedIDs`, `TestChainLookupByPrefix`, `TestTraktLists`, `TestRefreshKey`, one test file per provider package)
+- [x] Live metadata providers, keyless and connected from the first start (`catalog.live_providers`): search (TVmaze, AniList, Deezer, BookBrainz), enrich (ListenBrainz, Wikidata, Anime-Lists); local copies of TVmaze and AniList; tiles green / grey / red (`TestLiveProviders`, `TestLiveProvidersAutoconnect`, `TestAniListSource`, `TestChainRoutesKeyedIDs`, `TestChainLookupByPrefix`, `TestRefreshKey`). OMDb, Trakt, MyAnimeList, AniDB, Discogs, Last.fm, TheAudioDB, Google Books, Hardcover and Fanart.tv are written but not offered for now
 
 ### How to test (live providers)
 
-1. **Settings → Providers → Metadata providers**: below the catalogs, **Live providers** under Movies and series, Anime, Music, Books, Several kinds; all amber.
-2. Click **TVmaze** → **Connect** (no key): green. **TV → Add**, search `tvmaze: Severance`: results from TVmaze; add one: its episodes appear.
-3. Click **Discogs** → Connect without a token: "Discogs needs Token". Paste a personal token (discogs.com/settings/developers) → connected; **Music → Add** `discogs: Nirvana - Nevermind`.
-4. Connect **Fanart.tv** (free key) and **OMDb** (free key), add a movie: it is stored with logo/background images and IMDb/RT ratings (`rating_imdb`, `rating_rt` in its extra data; the pages do not show them yet).
-5. Connect **Trakt** (client id of an app at trakt.tv/oauth/applications); **Settings → Import lists** → Trakt popular, movies, 5 → sync: five movies added.
-6. **Disconnect** any of them: the tile turns amber and searches with its prefix answer "not configured".
+1. Fresh `/config`: **Settings → Providers → Metadata providers** shows the catalogs grey and the live providers green. TVmaze and AniList say "copying…" and then "N titles local" (a few minutes; AniList up to 15).
+2. **TV → Add**, search `tvmaze: Severance`: answered from the local copy; add it: its episodes come live.
+3. Open **TVmaze** → **Turn off the local copy**: the same search now asks TVmaze live. **Keep a local copy** turns it back on.
+4. Stop the network (or block api.tvmaze.com) and search `tvmaze: …` with the copy off: the tile turns red and its panel shows "Last call failed". A successful call turns it green again.
+5. **Disconnect** a provider: its tile turns grey and searches with its prefix answer "not configured". With `ARRGO_CATALOG_LIVE_PROVIDERS=false` on a fresh `/config` they all start grey.
 
 ### How to test (media providers)
 

@@ -59,6 +59,7 @@ type show struct {
 	Genres    []string `json:"genres"`
 	Status    string   `json:"status"`
 	Runtime   int      `json:"runtime"`
+	Weight    float64  `json:"weight"` // TVmaze's popularity, 0-100
 	AvgRun    int      `json:"averageRuntime"`
 	Premiered string   `json:"premiered"`
 	Summary   string   `json:"summary"`
@@ -193,4 +194,24 @@ func (c *Client) Get(ctx context.Context, _ core.MediaKind, id string) (*core.En
 		e.Children = append(e.Children, child)
 	}
 	return &e, nil
+}
+
+// IndexEntry is one show of TVmaze's full index, with its popularity.
+type IndexEntry struct {
+	Entity     core.Entity
+	Popularity float64
+}
+
+// Index returns one page (250 shows, by id) of TVmaze's full show index, for a local copy.
+// A page past the end answers core.ErrNotFound.
+func (c *Client) Index(ctx context.Context, page int) ([]IndexEntry, error) {
+	var shows []show
+	if err := c.G.Get(ctx, c.BaseURL+"/shows?page="+strconv.Itoa(page), time.Hour, &shows); err != nil {
+		return nil, err
+	}
+	out := make([]IndexEntry, 0, len(shows))
+	for _, s := range shows {
+		out = append(out, IndexEntry{Entity: s.entity(), Popularity: s.Weight})
+	}
+	return out, nil
 }

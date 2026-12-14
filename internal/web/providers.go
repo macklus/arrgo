@@ -27,6 +27,7 @@ func (s *Server) providerRoutes(admin *echo.Group) {
 	admin.POST("/providers/:prov/connect", s.providersConnect)
 	admin.POST("/providers/:prov/disconnect", s.providersDisconnect)
 	admin.POST("/providers/:prov/start", s.providersStart)
+	admin.POST("/providers/:prov/local", s.providersLocal)
 	admin.POST("/providers/:prov/prebuilt", s.providersPrebuilt)
 	admin.GET("/providers/:prov/status", s.providersStatus)
 }
@@ -204,10 +205,14 @@ func (s *Server) providersStatus(c *echo.Context) error {
 	if cs == nil {
 		return echo.ErrNotFound
 	}
-	for _, cat := range cs.CatalogInfo(c.Request().Context()).Catalogs {
+	d := cs.CatalogInfo(c.Request().Context())
+	for _, cat := range d.Catalogs {
 		if cat.Provider == c.Param("prov") {
 			return render(c, http.StatusOK, views.CatalogStatus(s.page(c, ""), cat))
 		}
+	}
+	if cat, ok := d.LocalCopy(c.Param("prov")); ok {
+		return render(c, http.StatusOK, views.CatalogStatus(s.page(c, ""), cat))
 	}
 	return echo.ErrNotFound
 }
@@ -260,4 +265,32 @@ func (s *Server) liveSave(c *echo.Context, cs CatalogService, l views.LiveProvid
 		return s.redirect(c, back, l.Label+" connected.")
 	}
 	return s.redirect(c, back, "Saved.")
+}
+
+// providersLocal turns a live provider's local copy on (indexing it if it never was) or off.
+func (s *Server) providersLocal(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	ctx := c.Request().Context()
+	prov := c.Param("prov")
+	cat, ok := cs.CatalogInfo(ctx).LocalCopy(prov)
+	if !ok {
+		return echo.ErrNotFound
+	}
+	on := formBool(c, "enabled")
+	if err := cs.SaveCatalog(ctx, prov, on, nil); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if !on {
+		return s.redirect(c, providerPanel(prov), "Local copy turned off: searches ask "+cat.Label+" live.")
+	}
+	if !cat.Indexed() {
+		if err := cs.StartCatalog(prov); err != nil {
+			return s.redirect(c, providerPanel(prov), "Local copy on, but it did not start: "+err.Error())
+		}
+		return s.redirect(c, providerPanel(prov), "Local copy on: it is being copied in the background.")
+	}
+	return s.redirect(c, providerPanel(prov), "Local copy on.")
 }

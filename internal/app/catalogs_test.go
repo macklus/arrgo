@@ -51,7 +51,7 @@ func TestLocalCatalogFirstIndexing(t *testing.T) {
 		return string(b)
 	}
 	p := get("/settings/providers")
-	if n := 4 + len(liveDefs); strings.Count(p, `class="ptile"`) != n || strings.Count(p, "Click to connect") != n || strings.Contains(p, `id="provider-panel"`) {
+	if n := 4 + len(liveDefs); strings.Count(p, `class="ptile off"`) != n || strings.Count(p, "Click to connect") != n || strings.Contains(p, `id="provider-panel"`) {
 		t.Fatalf("tiles before connecting: %s", p)
 	}
 	for _, s := range []string{"/static/providers/imdb.svg", "/static/providers/tmdb.svg", "/static/providers/musicbrainz.svg", "/static/providers/openlibrary.svg"} {

@@ -159,6 +159,9 @@ type Config struct {
 		OpenLibraryRequireCover bool    `yaml:"openlibrary_require_cover"` // only works with a cover
 		PrebuiltURL             string  `yaml:"prebuilt_url"`              // releases holding the prebuilt catalogs ("" = off)
 		Autostart               string  `yaml:"autostart"`                 // catalogs enabled and indexed at start-up, comma separated (prebuilt when published)
+		// LiveProviders connects the live providers that need no key from the first start,
+		// and their local copies index by themselves (false: connect them by hand).
+		LiveProviders bool `yaml:"live_providers"`
 	} `yaml:"catalog"`
 }
 
@@ -167,6 +170,7 @@ func Defaults() Config {
 	var c Config
 	c.Mode = "serve"
 	c.Catalog.PrebuiltURL = "https://github.com/macklus/arrgo/releases/download"
+	c.Catalog.LiveProviders = true
 	c.Listen = ":7878"
 	c.LogLevel = "info"
 	c.ConfigDir = "/config"

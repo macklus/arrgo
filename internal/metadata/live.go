@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"errors"
 
 	"github.com/macklus/arrgo/internal/core"
 )
@@ -48,24 +49,37 @@ func (i Info) Missing(cred Creds) string {
 }
 
 // Gate switches a search provider on and off without rebuilding the chain: while off it
-// answers ErrNotConfigured, which the chain skips.
+// answers ErrNotConfigured, which the chain skips. Report, when set, hears the outcome of
+// each call (nil on success; "not found" and "not configured" are not reported).
 type Gate struct {
 	core.MetadataProvider
-	On func() bool
+	On     func() bool
+	Report func(err error)
+}
+
+func report(r func(error), err error) {
+	if r == nil || errors.Is(err, ErrNotConfigured) || errors.Is(err, core.ErrNotFound) {
+		return
+	}
+	r(err)
 }
 
 func (g Gate) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
 	if !g.On() {
 		return nil, ErrNotConfigured
 	}
-	return g.MetadataProvider.Lookup(ctx, q)
+	res, err := g.MetadataProvider.Lookup(ctx, q)
+	report(g.Report, err)
+	return res, err
 }
 
 func (g Gate) Get(ctx context.Context, k core.MediaKind, id string) (*core.Entity, error) {
 	if !g.On() {
 		return nil, ErrNotConfigured
 	}
-	return g.MetadataProvider.Get(ctx, k, id)
+	e, err := g.MetadataProvider.Get(ctx, k, id)
+	report(g.Report, err)
+	return e, err
 }
 
 // IDKey forwards the wrapped provider's id key.
@@ -79,12 +93,51 @@ func (g Gate) IDKey() string {
 // EnrichGate is Gate for enrichers.
 type EnrichGate struct {
 	core.Enricher
-	On func() bool
+	On     func() bool
+	Report func(err error)
 }
 
 func (g EnrichGate) Enrich(ctx context.Context, e *core.Entity) error {
 	if !g.On() {
 		return nil
 	}
-	return g.Enricher.Enrich(ctx, e)
+	err := g.Enricher.Enrich(ctx, e)
+	report(g.Report, err)
+	return err
+}
+
+// WithLocal is a live provider with a local copy of its catalogue: searches are answered
+// by the copy once it is ready (no API call), details and episodes by the live API, falling
+// back to the copy when the API fails.
+type WithLocal struct {
+	core.MetadataProvider // the live API
+	Local                 core.MetadataProvider
+	Ready                 func() bool
+}
+
+func (w WithLocal) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
+	if w.Ready() {
+		if res, err := w.Local.Lookup(ctx, q); err == nil && len(res) > 0 {
+			return res, nil
+		}
+	}
+	return w.MetadataProvider.Lookup(ctx, q)
+}
+
+func (w WithLocal) Get(ctx context.Context, k core.MediaKind, id string) (*core.Entity, error) {
+	e, err := w.MetadataProvider.Get(ctx, k, id)
+	if err != nil && w.Ready() {
+		if le, lerr := w.Local.Get(ctx, k, id); lerr == nil {
+			return le, nil
+		}
+	}
+	return e, err
+}
+
+// IDKey forwards the live provider's id key.
+func (w WithLocal) IDKey() string {
+	if ik, ok := w.MetadataProvider.(core.IDKeyer); ok {
+		return ik.IDKey()
+	}
+	return ""
 }
