@@ -88,3 +88,16 @@ table.filtered th { vertical-align: top; }
 @media (max-width: 640px) {
   .ptiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 }
+
+/* Second-level tabs (Activity; Settings → Providers): a bar of their own under the section
+   pills, bigger than the pills, with the current tab tinted in the accent colour. */
+.subnav { width: fit-content; max-width: 100%; gap: 4px; margin: 18px 0 8px; padding: 4px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-md); overflow-y: hidden; box-shadow: var(--shadow); }
+.subnav a { font-size: 15px; font-weight: 600; padding: 10px 20px; border-radius: var(--radius); border-bottom: 0; margin-bottom: 0; }
+.subnav a:hover { background: var(--surface-2); }
+.subnav a[aria-current="page"] { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 0 -3px 0 var(--accent); }
+@media (max-width: 640px) {
+  .subnav { width: 100%; }
+  .subnav a { flex: 1; text-align: center; padding: 10px 12px; }
+}

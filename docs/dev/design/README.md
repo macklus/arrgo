@@ -15,8 +15,10 @@ integrated into the templ views.
 
 - Layout (`layout.templ`): `.hdr` header with brand, search (`.search-wrap`, live results in
   `.dd` through htmx `/ui/search`), theme switch and user menu; `.nav` main menu with
-  `aria-current`; `.subnav` for Activity (Queue, Wanted, History, Blocklist) and `.pills` for the
-  Settings sections; `.ftr` footer. Login and setup use `body.auth` + `.auth-card`.
+  `aria-current`; `.subnav` for Activity (Queue, Wanted, History, Blocklist) and Settings →
+  Providers (Metadata providers, Sources), restyled in `app.css` as a tab bar of its own (card,
+  15px tabs, current tab tinted with the accent and underlined; full width on phones), and `.pills`
+  for the Settings sections; `.ftr` footer. Login and setup use `body.auth` + `.auth-card`.
 - Statuses: `StatusClass` in `ui.templ` maps library and job states to `st-ok/miss/dl/upg/off`.
 - Libraries: `.posters` grid (`.square` for music) or a list (`?view=list`), `table.stack` turns
   tables into cards on phones (secondary cells carry `data-label`).
