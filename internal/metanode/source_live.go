@@ -35,7 +35,12 @@ func (s *TVmazeSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) e
 	bt := newBatcher(db, now)
 	pages := 0
 	for page := 0; page < maxPages; page++ {
-		entries, err := s.API.Index(ctx, page)
+		var entries []tvmaze.IndexEntry
+		err := retryLimited(ctx, func() error {
+			var err error
+			entries, err = s.API.Index(ctx, page)
+			return err
+		})
 		if errors.Is(err, core.ErrNotFound) {
 			break // past the last page
 		}
@@ -66,7 +71,13 @@ func (s *AniListSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) 
 	bt := newBatcher(db, now)
 	pages := 0
 	for page := 1; page <= maxPages; page++ {
-		entries, more, err := s.API.Page(ctx, page)
+		var entries []anilist.IndexEntry
+		var more bool
+		err := retryLimited(ctx, func() error {
+			var err error
+			entries, more, err = s.API.Page(ctx, page)
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("anilist page %d: %w", page, err)
 		}
@@ -81,6 +92,32 @@ func (s *AniListSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) 
 		}
 	}
 	return finishLive(ctx, db, bt, s.Kinds(), now, pages)
+}
+
+// Retries of a rate-limited page, and the longest wait honoured.
+const (
+	limitRetries = 5
+	maxLimitWait = 5 * time.Minute
+)
+
+// limitPause is added to the wait a provider asks for (tests set it to zero).
+var limitPause = 2 * time.Second
+
+// retryLimited runs fn again when the provider answers "rate limited", after the wait it asks
+// for (Retry-After), so a long listing slows down instead of failing.
+func retryLimited(ctx context.Context, fn func() error) error {
+	for try := 0; ; try++ {
+		err := fn()
+		var ra *core.RetryAfterError
+		if !errors.As(err, &ra) || try >= limitRetries {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(ra.After, maxLimitWait) + limitPause):
+		}
+	}
 }
 
 func liveRecord(e core.Entity, key string, pop float64) metadb.Record {

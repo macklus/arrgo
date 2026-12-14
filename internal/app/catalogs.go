@@ -68,7 +68,7 @@ var catalogDefs = []catalogDef{
 		Every: 24 * time.Hour},
 	{Provider: "anilist", Label: "AniList", Kinds: []core.MediaKind{core.KindTV, core.KindMovie}, Live: true,
 		About:    "Every anime AniList knows (about 20,000 series and films) with their romaji, English and native titles, MAL ids and popularity. Searches are answered from it; details are still asked live.",
-		Download: "about 450 pages of 50 anime (5 to 15 minutes, AniList limits the pace)", Disk: "about 60 MB",
+		Download: "about 450 pages of 50 anime (about 16 minutes: AniList allows 30 calls a minute)", Disk: "about 60 MB",
 		Every: 7 * 24 * time.Hour},
 	{Provider: "libretro", Label: "Retro games", Kinds: []core.MediaKind{core.KindGame}, Default: true,
 		About:    "Every cartridge and disc game of about 40 retro platforms (NES to PS3, arcade, home computers) from the No-Intro, Redump and FBNeo lists in libretro-database, with years, developers and genres, and the hashes that mark imported ROMs and discs as verified dumps. No key needed.",

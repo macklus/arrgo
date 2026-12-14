@@ -16,10 +16,14 @@ import (
 	"github.com/macklus/arrgo/internal/metadata/metadb"
 )
 
-// The AniList copy reads every page until hasNextPage is false, keeps films and series
-// apart, and an empty listing fails without emptying the copy.
+// The AniList copy reads every page until hasNextPage is false, waits and retries a page
+// AniList refuses for its rate limit, keeps films and series apart, and an empty listing
+// fails without emptying the copy.
 func TestAniListSource(t *testing.T) {
-	empty := false
+	old := limitPause
+	limitPause = 0
+	defer func() { limitPause = old }()
+	empty, limited := false, 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Variables struct {
@@ -29,6 +33,12 @@ func TestAniListSource(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&body)
 		if empty {
 			io.WriteString(w, `{"data":{"Page":{"pageInfo":{"hasNextPage":false},"media":[]}}}`)
+			return
+		}
+		if body.Variables.Page == 2 && limited == 0 {
+			limited++
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		id, format, more := body.Variables.Page, "TV", true
@@ -46,8 +56,9 @@ func TestAniListSource(t *testing.T) {
 	}
 	defer db.Close()
 	src := &AniListSource{API: anilist.New(srv.URL, nil, nil)}
-	if err := src.Sync(ctx, db, time.Now()); err != nil {
-		t.Fatal(err)
+	src.API.G.Interval = 0
+	if err := src.Sync(ctx, db, time.Now()); err != nil || limited != 1 {
+		t.Fatalf("sync: %v (rate limited %d times)", err, limited)
 	}
 	if n := db.Count(ctx); n[core.KindTV] != 1 || n[core.KindMovie] != 1 {
 		t.Fatalf("counts: %v", n)

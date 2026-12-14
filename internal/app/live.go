@@ -175,13 +175,13 @@ func (a *App) SaveLive(ctx context.Context, prov string, enabled bool, fields ma
 	return nil
 }
 
-// startLiveCopy starts the first indexing of a provider's local copy when it is on and was
-// never indexed (nor failed).
+// startLiveCopy starts the first indexing of a keyless local copy (TVmaze, AniList, Retro
+// games) when it is on and was never indexed. Unlike the big catalogs, one that failed (a
+// provider's rate limit, a network cut) is tried again: at every start-up and on Connect.
 func (a *App) startLiveCopy(ctx context.Context, prov string) {
 	def, ok := catalogDefOf(prov)
 	db := a.MetaDBs[prov]
-	if !ok || !def.Live && !def.Default || db == nil || !a.CatalogEnabled(prov) || db.State(ctx, "last_sync") != "" ||
-		a.Repo.Setting(ctx, catalogKey(prov, "error"), "") != "" {
+	if !ok || !def.Live && !def.Default || db == nil || !a.CatalogEnabled(prov) || db.State(ctx, "last_sync") != "" {
 		return
 	}
 	if err := a.StartCatalog(prov); err == nil {

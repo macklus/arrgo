@@ -16,6 +16,10 @@ import (
 	"github.com/macklus/arrgo/internal/metadata"
 )
 
+// Interval between calls: AniList allows 90 a minute, but only 30 while it runs degraded
+// (as it has for long stretches), so arrgo stays under 30.
+const Interval = 2100 * time.Millisecond
+
 // DefaultURL is the AniList GraphQL endpoint.
 const DefaultURL = "https://graphql.anilist.co"
 
@@ -26,7 +30,7 @@ var Info = metadata.Info{
 	Kinds: []core.MediaKind{core.KindTV, core.KindMovie},
 	Role:  metadata.RoleSearch,
 	About: "Finds anime series and films by romaji, English or native title, with their MyAnimeList id, cover art and episode count.",
-	Terms: "Free, no key, 90 requests per minute (lower while AniList is degraded). Non-commercial use; commercial use needs AniList's permission.",
+	Terms: "Free, no key. arrgo asks at most 28 times a minute (AniList allows 90, or 30 while degraded) and waits when told to. Non-commercial use; commercial use needs AniList's permission.",
 }
 
 // Client is the AniList provider (anime).
@@ -41,7 +45,7 @@ func New(base string, cache metadata.Cache, _ metadata.Creds) *Client {
 	if base == "" {
 		base = DefaultURL
 	}
-	g := &metadata.JSONGetter{Name: Info.Name, Cache: cache, Interval: 700 * time.Millisecond}
+	g := &metadata.JSONGetter{Name: Info.Name, Cache: cache, Interval: Interval}
 	// GraphQL may report errors with HTTP 200: return them and keep them out of the cache.
 	g.Check = func(b []byte) error {
 		var res struct {
