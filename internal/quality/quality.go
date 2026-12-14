@@ -16,6 +16,9 @@ var (
 		"HDTV-2160p", "WEBRip-2160p", "WEBDL-2160p", "Bluray-2160p", "Remux-2160p"}
 	MusicScale = []string{"MP3-192", "MP3-320", "FLAC", "FLAC-24bit"}
 	BookScale  = []string{"pdf", "mobi", "azw3", "epub"}
+	// GameScale: missing content, compressed installer, scene release, full image,
+	// DRM-free installer, image matching a No-Intro / Redump DAT (see internal/parse/game.go).
+	GameScale = []string{"Rip", "Repack", "Scene", "Image", "DRM-free", "Verified"}
 )
 
 // ScaleFor returns the default scale for a media kind.
@@ -25,6 +28,8 @@ func ScaleFor(kind string) []string {
 		return MusicScale
 	case "book":
 		return BookScale
+	case "game":
+		return GameScale
 	default:
 		return VideoScale
 	}
@@ -49,7 +54,7 @@ type Preferences struct {
 // Profile is a quality profile.
 type Profile struct {
 	Name      string      `yaml:"name" json:"name"`
-	Kind      string      `yaml:"kind" json:"kind"`           // movie | tv | music | book (empty = video)
+	Kind      string      `yaml:"kind" json:"kind"`           // movie | tv | music | book | game (empty = video)
 	Qualities []string    `yaml:"qualities" json:"qualities"` // lowest → highest
 	Min       string      `yaml:"min" json:"min"`
 	Max       string      `yaml:"max" json:"max"`

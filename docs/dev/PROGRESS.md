@@ -467,6 +467,17 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Live metadata providers, keyless and connected from the first start (`catalog.live_providers`): search (TVmaze, AniList, Deezer, BookBrainz), enrich (ListenBrainz, Wikidata, Anime-Lists); local copies of TVmaze and AniList; tiles green / grey / red (`TestLiveProviders`, `TestLiveProvidersAutoconnect`, `TestAniListSource`, `TestChainRoutesKeyedIDs`, `TestChainLookupByPrefix`, `TestRefreshKey`). OMDb, Trakt, MyAnimeList, AniDB, Discogs, Last.fm, TheAudioDB, Google Books, Hardcover and Fanart.tv are written but not offered for now
 
+- [x] Games: `core.KindGame`, platform registry, release parser (scene, repacks, GOG, No-Intro/Redump), handler (Platform/Title (Year), whole download, archives kept, empty files skipped), qualities with Verified by hash, Games profile, web section with platform picker and filter, requests with platform, Torznab console/PC search; providers Retro games catalog (libretro-database), Steam, Wikidata games (`TestGame`, `TestMatchByPlatform`, `TestPlanKeepsTheRelease`, `TestPlanVerified`, `TestParsePath`, `TestRetroGamesCatalog`, provider package tests)
+
+### How to test (games)
+
+1. Fresh `/config`: **Settings → Providers** shows **Retro games** indexing, then "N titles"; **Steam** and **Wikidata (games)** green under Games.
+2. **Games → Add**, search `Chrono Trigger` with Platform *Super Nintendo*: result from Retro games; add it: folder `Super Nintendo/Chrono Trigger (1995)`.
+3. Search `Elden Ring` (any platform): results from Steam and Wikidata; add the Wikidata one choosing *PlayStation 5*.
+4. With an indexer that has console/PC categories, **Search** on a game: releases for other platforms are rejected; a `…NSW-GROUP` release imports as Image, a GOG one as DRM-free.
+5. Import a No-Intro ROM (`.sfc`, or a `.zip` with one ROM) for a Retro games entry: its quality is **Verified**.
+6. Put `Super Nintendo/Super Mario World (1990)/Super Mario World (USA).sfc` in the games root and run a library scan: it is recognised with platform Super Nintendo.
+
 ### How to test (live providers)
 
 1. Fresh `/config`: **Settings → Providers → Metadata providers** shows the catalogs grey and the live providers green. TVmaze and AniList say "copying…" and then "N titles local" (a few minutes; AniList up to 15).

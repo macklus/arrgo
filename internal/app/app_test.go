@@ -31,7 +31,7 @@ func TestNewSeedsDefaults(t *testing.T) {
 	repo := store.App{DB: a.AppDB}
 	ps, _ := repo.Profiles(ctx)
 	rs, _ := repo.RootFolders(ctx, "")
-	if len(ps) != len(DefaultProfiles()) || len(rs) != 4 {
+	if len(ps) != len(DefaultProfiles()) || len(rs) != 5 {
 		t.Fatalf("seeded %d profiles and %d roots", len(ps), len(rs))
 	}
 	for _, r := range rs {
@@ -62,7 +62,12 @@ func TestSeedFromConfig(t *testing.T) {
 	repo := store.App{DB: a.AppDB}
 	rs, _ := repo.RootFolders(ctx, "")
 	ps, _ := repo.Profiles(ctx)
-	if len(ps) != 1 || len(rs) != 1 || rs[0].ProfileID != ps[0].ID {
+	// The config's profile, plus the games profile every install gets.
+	mine := map[string]int64{}
+	for _, p := range ps {
+		mine[p.Kind] = p.ID
+	}
+	if len(ps) != 2 || mine["game"] == 0 || len(rs) != 1 || rs[0].ProfileID != mine["movie"] {
 		t.Fatalf("config seed: %+v %+v", ps, rs)
 	}
 }

@@ -296,6 +296,7 @@ var setupKinds = []struct {
 	{core.KindTV, "TV", "One folder per series, then seasons"},
 	{core.KindMusic, "Music", "Artist / album folders"},
 	{core.KindBook, "Books", "Author / book folders"},
+	{core.KindGame, "Games", "Platform / game folders"},
 }
 
 // setupAdmin lets steps after the first through: anyone in open mode, the administrator with

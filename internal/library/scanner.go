@@ -400,7 +400,7 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 			if who := p.Artist + p.Author; who != "" {
 				text = who + " - " + p.Title
 			}
-			res, err := s.Meta.Lookup(ctx, core.Query{Kind: root.Kind, Text: text, Year: p.Year})
+			res, err := s.Meta.Lookup(ctx, core.Query{Kind: root.Kind, Text: text, Year: p.Year, Platform: p.Platform})
 			if err == nil {
 				for _, r := range res {
 					if media.YearClose(r.Year, p.Year) && containsNorm(media.AltTitles(r), norm) && creator(r) {
@@ -436,6 +436,12 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 		if p.Author != "" {
 			ent.Extra["author"] = p.Author
 		}
+	}
+	if p.Platform != "" { // games: the platform folder it was found in
+		if ent.Extra == nil {
+			ent.Extra = map[string]string{}
+		}
+		ent.Extra["platform"] = p.Platform
 	}
 	ent.Kind, ent.RootID, ent.Path, ent.Monitored = root.Kind, root.ID, folder, s.monitorNew()
 	eid, err := s.App.SaveEntity(ctx, *ent)

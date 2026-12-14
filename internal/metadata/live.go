@@ -141,3 +141,27 @@ func (w WithLocal) IDKey() string {
 	}
 	return ""
 }
+
+// Keyed gives a provider whose ids are not unique on their own (a local catalog keyed
+// "snes:super-mario-world") an id key, so the chain routes "<key>:<id>" to it only, and
+// applies Query.Platform to its game results.
+type Keyed struct {
+	core.MetadataProvider
+	Key string
+}
+
+func (k Keyed) IDKey() string { return k.Key }
+
+func (k Keyed) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
+	res, err := k.MetadataProvider.Lookup(ctx, q)
+	if err != nil || q.Platform == "" {
+		return res, err
+	}
+	out := res[:0]
+	for _, e := range res {
+		if pl := e.Extra["platform"]; pl == "" || pl == q.Platform {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}

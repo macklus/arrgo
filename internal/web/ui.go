@@ -27,6 +27,7 @@ func (s *Server) dashboard(c *echo.Context) error {
 	d.Series = s.App.CountEntities(ctx, core.KindTV)
 	d.Albums = s.App.CountEntities(ctx, core.KindMusic)
 	d.Books = s.App.CountEntities(ctx, core.KindBook)
+	d.Games = s.App.CountEntities(ctx, core.KindGame)
 	wanted, _ := s.App.Jobs(ctx, 0, core.StateWanted)
 	d.Wanted = len(wanted)
 	d.Queue = len(s.queueRows(ctx))

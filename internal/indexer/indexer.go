@@ -38,6 +38,8 @@ func DefaultParse(title string, category int, kind core.MediaKind) (core.Parsed,
 		return parse.Music(title)
 	case core.KindBook:
 		return parse.Book(title)
+	case core.KindGame:
+		return parse.GameIn(title, category)
 	}
 	return parse.Guess(title, category)
 }

@@ -51,7 +51,7 @@ func TestLocalCatalogFirstIndexing(t *testing.T) {
 		return string(b)
 	}
 	p := get("/settings/providers")
-	if n := 4 + len(liveDefs); strings.Count(p, `class="ptile off"`) != n || strings.Count(p, "Click to connect") != n || strings.Contains(p, `id="provider-panel"`) {
+	if n := tileCatalogs() + len(liveDefs); strings.Count(p, `class="ptile off"`) != n || strings.Count(p, "Click to connect") != n || strings.Contains(p, `id="provider-panel"`) {
 		t.Fatalf("tiles before connecting: %s", p)
 	}
 	for _, s := range []string{"/static/providers/imdb.svg", "/static/providers/tmdb.svg", "/static/providers/musicbrainz.svg", "/static/providers/openlibrary.svg"} {
@@ -88,7 +88,7 @@ func TestLocalCatalogFirstIndexing(t *testing.T) {
 	}
 	// IMDb and TMDB (shared key) are green; the other two still ask to connect.
 	p = get("/settings/providers?p=imdb")
-	if strings.Count(p, `class="ptile on"`) != 2 || strings.Count(p, "Click to connect") != 2+len(liveDefs) || !strings.Contains(p, "/settings/providers/imdb/disconnect") {
+	if strings.Count(p, `class="ptile on"`) != 2 || strings.Count(p, "Click to connect") != tileCatalogs()-2+len(liveDefs) || !strings.Contains(p, "/settings/providers/imdb/disconnect") {
 		t.Fatalf("tiles after connecting IMDb: %s", p)
 	}
 	if p := get("/settings/providers?p=tmdb"); !strings.Contains(p, "shared TMDB key") || !strings.Contains(p, "Download the TMDB catalog") {
@@ -105,7 +105,7 @@ func TestLocalCatalogFirstIndexing(t *testing.T) {
 	if a.CatalogEnabled("imdb") || a.MetaDBs["imdb"].Count(ctx)["movie"] == 0 {
 		t.Fatal("disconnect")
 	}
-	if p := get("/settings/providers"); strings.Count(p, "Click to connect") != 4+len(liveDefs) {
+	if p := get("/settings/providers"); strings.Count(p, "Click to connect") != tileCatalogs()+len(liveDefs) {
 		t.Fatalf("tiles after disconnecting: %s", p)
 	}
 }

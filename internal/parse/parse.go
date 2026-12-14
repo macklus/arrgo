@@ -645,7 +645,8 @@ func Book(raw string) (core.Parsed, bool) {
 }
 
 // Guess parses a title without knowing its kind, using the category hint when present
-// (Newznab/Torznab categories: 2000 movies, 5000 TV, 3000 audio, 7000 books).
+// (Newznab/Torznab categories: 2000 movies, 5000 TV, 3000 audio, 7000 books, 1000 consoles
+// and 4050 PC games).
 func Guess(raw string, category int) (core.Parsed, bool) {
 	switch {
 	case category >= 2000 && category < 3000:
@@ -659,6 +660,8 @@ func Guess(raw string, category int) (core.Parsed, bool) {
 		return Music(raw)
 	case category >= 7000 && category < 8000:
 		return Book(raw)
+	case category >= 1000 && category < 2000, category == 4000, category == 4050:
+		return GameIn(raw, category)
 	}
 	if p, ok := TV(raw); ok {
 		return p, true

@@ -27,6 +27,7 @@ import (
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/book"
+	"github.com/macklus/arrgo/internal/media/game"
 	"github.com/macklus/arrgo/internal/media/movie"
 	"github.com/macklus/arrgo/internal/media/music"
 	"github.com/macklus/arrgo/internal/media/tv"
@@ -170,7 +171,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.MetaDBs = map[string]*metadb.DB{}
 	for prov, kinds := range map[string][]core.MediaKind{"tmdb": {core.KindMovie, core.KindTV}, "imdb": {core.KindMovie, core.KindTV},
 		"musicbrainz": {core.KindMusic}, "openlibrary": {core.KindBook},
-		"tvmaze": {core.KindTV}, "anilist": {core.KindTV, core.KindMovie}} {
+		"tvmaze": {core.KindTV}, "anilist": {core.KindTV, core.KindMovie}, "libretro": {core.KindGame}} {
 		if a.MetaDBs[prov], err = metadb.Open(ctx, cfg.MetaPath(prov), prov, kinds); err != nil {
 			a.Close()
 			return nil, err
@@ -184,8 +185,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	// Live providers (Settings → Providers) come after, each only while it is connected.
 	liveSearch, liveEnrich := a.liveProviders()
 	a.Meta = &metadata.Chain{Providers: append([]core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
-		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol}, liveSearch...), Enrichers: liveEnrich}
-	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}, core.KindMusic: music.Handler{}, core.KindBook: book.Handler{}}
+		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol,
+		metadata.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}}, liveSearch...), Enrichers: liveEnrich}
+	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}, core.KindMusic: music.Handler{}, core.KindBook: book.Handler{},
+		core.KindGame: game.Handler{Verify: a.verifyGame}}
 
 	key, err := pack.LoadOrCreateKey(filepath.Join(cfg.ConfigDir, "keys", "ed25519"))
 	if err != nil {

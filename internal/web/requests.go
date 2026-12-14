@@ -164,6 +164,12 @@ func (s *Server) approve(ctx context.Context, r *store.Request, by, rootID, prof
 			return fmt.Errorf("cannot load %s: %w", r.ProviderID, err)
 		}
 		ent = *got
+		if pl := r.Extra["platform"]; pl != "" { // games: the platform the user asked for
+			if ent.Extra == nil {
+				ent.Extra = map[string]string{}
+			}
+			ent.Extra["platform"] = pl
+		}
 	} else {
 		ent = core.Entity{Title: r.Title, Year: r.Year, IDs: map[string]string{}, Extra: map[string]string{}}
 		for k, v := range r.Extra {
@@ -201,7 +207,7 @@ func (s *Server) requestCreate(c *echo.Context) error {
 	ctx := c.Request().Context()
 	r := store.Request{Kind: core.MediaKind(c.FormValue("kind")), ProviderID: strings.TrimSpace(c.FormValue("key")),
 		Title: strings.TrimSpace(c.FormValue("title")), Year: int(formInt(c, "year")), Extra: map[string]string{}}
-	for _, f := range []string{"artist", "author"} {
+	for _, f := range []string{"artist", "author", "platform"} {
 		if v := strings.TrimSpace(c.FormValue(f)); v != "" {
 			r.Extra[f] = v
 		}

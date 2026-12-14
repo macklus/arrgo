@@ -21,7 +21,7 @@ func (s *Server) newznab(c *echo.Context) error {
 		return c.XMLBlob(http.StatusOK, []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <caps><server title="arrgo"/><limits max="100" default="50"/>
 <searching><search available="yes" supportedParams="q"/><tv-search available="yes" supportedParams="q"/><movie-search available="yes" supportedParams="q"/><music-search available="yes" supportedParams="q"/><book-search available="yes" supportedParams="q"/></searching>
-<categories><category id="2000" name="Movies"/><category id="5000" name="TV"/><category id="3000" name="Audio"/><category id="7000" name="Books"/></categories></caps>`))
+<categories><category id="2000" name="Movies"/><category id="5000" name="TV"/><category id="3000" name="Audio"/><category id="7000" name="Books"/><category id="1000" name="Console"/><category id="4000" name="PC"/></categories></caps>`))
 	}
 	if t != "search" && t != "movie" && t != "tvsearch" && t != "music" && t != "book" {
 		return c.XMLBlob(http.StatusOK, []byte(`<error code="202" description="No such function"/>`))

@@ -21,7 +21,15 @@ func DefaultProfiles() []quality.Profile {
 			Min: "HDTV-720p", Max: "Bluray-1080p", Cutoff: "WEBDL-1080p", Upgrades: true},
 		{Name: "Lossless", Kind: "music", Qualities: quality.MusicScale, Min: "MP3-320", Max: "FLAC-24bit", Cutoff: "FLAC", Upgrades: true},
 		{Name: "Ebooks", Kind: "book", Qualities: quality.BookScale, Min: "pdf", Max: "epub", Upgrades: true},
+		gamesProfile(),
 	}
+}
+
+// gamesProfile takes any complete release and never replaces it by itself: updates,
+// patches, DLC and trainers are not games.
+func gamesProfile() quality.Profile {
+	return quality.Profile{Name: "Games", Kind: "game", Qualities: quality.GameScale, Min: "Repack", Max: "Verified",
+		Prefer: quality.Preferences{Blocked: []string{"Update", "Patch", "Crackfix", "Hotfix", "DLC", "Trainer", "OST", "Soundtrack"}}}
 }
 
 // Seed fills empty settings tables from config.yaml, or with defaults. Tables that already
@@ -45,6 +53,20 @@ func Seed(ctx context.Context, a store.App, cfg config.Config) error {
 			return err
 		}
 	}
+	// Games came after the first release: an existing install without a games profile gets
+	// the default one (its root folder is added in Settings → Root folders or the setup).
+	hasGames := false
+	for _, p := range ps {
+		hasGames = hasGames || p.Kind == "game"
+	}
+	if !hasGames {
+		if _, err := a.SaveProfile(ctx, store.Profile{Profile: gamesProfile()}); err != nil {
+			return fmt.Errorf("seed games profile: %w", err)
+		}
+		if ps, err = a.Profiles(ctx); err != nil {
+			return err
+		}
+	}
 	byName := map[string]int64{}
 	byKind := map[string]int64{}
 	for _, p := range ps {
@@ -60,7 +82,7 @@ func Seed(ctx context.Context, a store.App, cfg config.Config) error {
 	if len(roots) == 0 {
 		src := cfg.RootFolders
 		if len(src) == 0 {
-			for _, k := range []struct{ kind, dir string }{{"movie", "movies"}, {"tv", "tv"}, {"music", "music"}, {"book", "books"}} {
+			for _, k := range []struct{ kind, dir string }{{"movie", "movies"}, {"tv", "tv"}, {"music", "music"}, {"book", "books"}, {"game", "games"}} {
 				src = append(src, config.RootFolder{Kind: k.kind, Path: filepath.Join(cfg.DataDir, "media", k.dir)})
 			}
 		}

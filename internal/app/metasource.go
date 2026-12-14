@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/macklus/arrgo/internal/metadata/anilist"
+	"github.com/macklus/arrgo/internal/metadata/libretro"
 	"github.com/macklus/arrgo/internal/metadata/openlibrary"
 	"github.com/macklus/arrgo/internal/metadata/tvmaze"
 	"github.com/macklus/arrgo/internal/metanode"
@@ -17,6 +18,8 @@ func (a *App) metaSource(prov string, ol *openlibrary.Client) metanode.Source {
 		return &metanode.TVmazeSource{API: tvmaze.New(liveURL("tvmaze"), nil, nil)}
 	case "anilist":
 		return &metanode.AniListSource{API: anilist.New(liveURL("anilist"), nil, nil)}
+	case "libretro":
+		return &metanode.LibretroSource{API: libretro.New(liveURL("libretro")), Log: a.Log}
 	case "musicbrainz":
 		return &metanode.MusicBrainzSource{DumpURL: m.MusicBrainz.DumpURL, Types: strings.Split(m.MusicBrainz.Types, ","),
 			MaxItems: m.MusicBrainz.MaxItems, Log: a.Log}

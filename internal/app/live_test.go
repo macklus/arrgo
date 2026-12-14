@@ -61,7 +61,7 @@ func TestLiveProviders(t *testing.T) {
 	w.setup()
 
 	p := w.page("/settings/providers")
-	if !strings.Contains(p, "Live providers") || strings.Count(p, `class="ptile off"`) != 4+len(liveDefs) {
+	if !strings.Contains(p, "Live providers") || strings.Count(p, `class="ptile off"`) != tileCatalogs()+len(liveDefs) {
 		t.Fatalf("every tile grey before connecting: %s", p)
 	}
 	for _, d := range liveDefs {
@@ -113,7 +113,7 @@ func TestLiveProviders(t *testing.T) {
 	}
 
 	w.post("/settings/providers/tvmaze/disconnect", url.Values{})
-	if p := w.page("/settings/providers"); strings.Count(p, `class="ptile off"`) != 4+len(liveDefs) {
+	if p := w.page("/settings/providers"); strings.Count(p, `class="ptile off"`) != tileCatalogs()+len(liveDefs) {
 		t.Fatalf("tvmaze still connected: %s", p)
 	}
 }
@@ -136,4 +136,16 @@ func TestLiveProvidersAutoconnect(t *testing.T) {
 	if err := a.SaveLive(ctx, "wikidata", false, nil); err != nil || a.liveOn(d)() {
 		t.Fatalf("disconnect did not win: %v", err)
 	}
+}
+
+// tileCatalogs is how many catalogs have a tile of their own (local copies are shown in
+// their provider's panel).
+func tileCatalogs() int {
+	n := 0
+	for _, d := range catalogDefs {
+		if !d.Live {
+			n++
+		}
+	}
+	return n
 }

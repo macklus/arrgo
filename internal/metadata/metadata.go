@@ -72,17 +72,14 @@ func (c *Chain) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error)
 			provs, q.Text = []core.MetadataProvider{p}, strings.TrimSpace(text)
 		}
 	}
+	if q.Kind == core.KindGame && len(provs) > 1 {
+		return c.lookupAll(ctx, q, provs)
+	}
 	var last error = ErrNotConfigured
 	for _, p := range provs {
 		res, err := p.Lookup(ctx, q)
 		if err == nil && len(res) > 0 {
-			if ik, ok := p.(core.IDKeyer); ok {
-				for i := range res {
-					if id := res[i].IDs[ik.IDKey()]; id != "" {
-						Fill(&res[i], nil, nil, map[string]string{ExtraLookupKey: ik.IDKey() + ":" + id})
-					}
-				}
-			}
+			markKeyed(p, res)
 			return res, nil
 		}
 		if err != nil {
@@ -92,6 +89,47 @@ func (c *Chain) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error)
 		}
 	}
 	return nil, last
+}
+
+// gameResults is how many results each provider adds to a game search.
+const gameResults = 10
+
+// lookupAll asks every provider and puts their results together: game providers cover
+// different platforms (a retro catalog, Steam, Wikidata), so the first answer is not the
+// whole answer.
+func (c *Chain) lookupAll(ctx context.Context, q core.Query, provs []core.MetadataProvider) ([]core.Entity, error) {
+	var out []core.Entity
+	var last error = ErrNotConfigured
+	for _, p := range provs {
+		res, err := p.Lookup(ctx, q)
+		if err != nil {
+			last = err
+			continue
+		}
+		if len(res) > gameResults {
+			res = res[:gameResults]
+		}
+		markKeyed(p, res)
+		out = append(out, res...)
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	if last == ErrNotConfigured {
+		return nil, nil
+	}
+	return nil, last
+}
+
+// markKeyed records in each result of a keyed provider the key to add it by.
+func markKeyed(p core.MetadataProvider, res []core.Entity) {
+	if ik, ok := p.(core.IDKeyer); ok {
+		for i := range res {
+			if id := res[i].IDs[ik.IDKey()]; id != "" {
+				Fill(&res[i], nil, nil, map[string]string{ExtraLookupKey: ik.IDKey() + ":" + id})
+			}
+		}
+	}
 }
 
 // ExtraLookupKey marks a lookup result found by a keyed provider with the key to add it by.

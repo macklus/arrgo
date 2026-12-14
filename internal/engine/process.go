@@ -111,6 +111,9 @@ func (e *Engine) verify(t target, j *core.Job) error {
 		}
 		if t.handler.MediaFile(f, info.Size()) || unpack.IsArchive(f) {
 			if info.Size() == 0 {
+				if t.ent.Kind == core.KindGame {
+					continue // game folders may hold empty files; they are not the game
+				}
 				return fmt.Errorf("empty file %s", filepath.Base(f))
 			}
 			keep = append(keep, f)
@@ -126,8 +129,9 @@ func (e *Engine) verify(t target, j *core.Job) error {
 // unpack extracts archives when the download has no media files of its own.
 func (e *Engine) unpack(ctx context.Context, t target, j *core.Job) (func(), error) {
 	var media, archives []string
+	keeper, _ := t.handler.(core.ArchiveKeeper)
 	for _, f := range j.Files {
-		if unpack.IsArchive(f) {
+		if unpack.IsArchive(f) && (keeper == nil || !keeper.KeepArchive(f)) {
 			if unpack.FirstVolume(f) {
 				archives = append(archives, f)
 			}
@@ -215,6 +219,9 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 	if top.Path == "" && len(keep) > 0 {
 		top.Path = media.TopFolder(keep[0].Rel, core.FolderDepth(t.handler))
 		_, _ = e.App.SaveEntity(ctx, top)
+	}
+	if t.ent.Kind == core.KindGame {
+		return nil // no .nfo and no media server for games
 	}
 	if e.WriteNFO != nil && e.WriteNFO() {
 		e.writeNFO(ctx, t, keep)

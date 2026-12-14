@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 
+	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/store"
 )
 
@@ -166,6 +167,9 @@ templ RequestNew(p Page, f RequestForm) {
 							<input type="hidden" name="key" value={ r.Key }/>
 							<input type="hidden" name="title" value={ r.Entity.Title }/>
 							<input type="hidden" name="year" value={ fmt.Sprint(r.Entity.Year) }/>
+							if f.Kind == "game" {
+								@platformField(r.Entity, "")
+							}
 							<button type="submit">Request</button>
 						</form>
 					}
@@ -182,6 +186,9 @@ templ RequestNew(p Page, f RequestForm) {
 				}
 				if f.Kind == "book" {
 					<p><label>Author <input name="author" required/></label></p>
+				}
+				if f.Kind == "game" {
+					@platformField(core.Entity{}, "")
 				}
 				<p><label>Title <input name="title" required/></label></p>
 				<p><label>Year <input name="year" type="number" min="1880" max="2100"/></label></p>

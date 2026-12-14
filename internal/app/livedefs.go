@@ -8,6 +8,7 @@ import (
 	"github.com/macklus/arrgo/internal/metadata/bookbrainz"
 	"github.com/macklus/arrgo/internal/metadata/deezer"
 	"github.com/macklus/arrgo/internal/metadata/listenbrainz"
+	"github.com/macklus/arrgo/internal/metadata/steam"
 	"github.com/macklus/arrgo/internal/metadata/tvmaze"
 	"github.com/macklus/arrgo/internal/metadata/wikidata"
 )
@@ -42,6 +43,14 @@ var liveDefs = []liveDef{
 	{Info: bookbrainz.Info, Group: "Books",
 		search: func(c metadata.Cache, cr metadata.Creds) core.MetadataProvider {
 			return bookbrainz.New(liveURL("bookbrainz"), c, cr)
+		}},
+	{Info: steam.Info, Group: "Games",
+		search: func(c metadata.Cache, cr metadata.Creds) core.MetadataProvider {
+			return steam.New(liveURL("steam"), c, cr)
+		}},
+	{Info: wikidata.GamesInfo, Group: "Games",
+		search: func(c metadata.Cache, cr metadata.Creds) core.MetadataProvider {
+			return wikidata.NewGames(liveURL("wikidata-games"), c, cr)
 		}},
 	{Info: wikidata.Info, Group: "Several kinds",
 		enrich: func(c metadata.Cache, cr metadata.Creds) core.Enricher {

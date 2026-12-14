@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/metadata/anilist"
+	"github.com/macklus/arrgo/internal/metadata/libretro"
 	"github.com/macklus/arrgo/internal/metadata/metadb"
 	"github.com/macklus/arrgo/internal/metadata/tvmaze"
 )
@@ -96,4 +99,68 @@ func finishLive(ctx context.Context, db *metadb.DB, bt *batcher, kinds []core.Me
 	}
 	_, err := db.Sweep(ctx, kinds, now)
 	return err
+}
+
+// LibretroSource copies the game DATs of libretro-database (No-Intro, Redump, FBNeo...):
+// one entity per title and platform, and the hashes of every known dump, which mark
+// imported ROMs and discs as verified. Each sync reads every platform again (DATs change
+// weekly at most); a platform that fails is logged and keeps what it had (no sweep then).
+type LibretroSource struct {
+	API *libretro.Client
+	Log *slog.Logger
+}
+
+func (s *LibretroSource) Provider() string        { return "libretro" }
+func (s *LibretroSource) Kinds() []core.MediaKind { return []core.MediaKind{core.KindGame} }
+
+func (s *LibretroSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) error {
+	slugs := make([]string, 0, len(libretro.Systems))
+	for slug := range libretro.Systems {
+		slugs = append(slugs, slug)
+	}
+	slices.Sort(slugs)
+	bt := newBatcher(db, now)
+	failed := 0
+	for _, slug := range slugs {
+		games, err := s.API.Fetch(ctx, slug)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			failed++
+			if s.Log != nil {
+				s.Log.Warn("retro games catalog: platform not read", "platform", slug, "err", err)
+			}
+			continue
+		}
+		ids := make([]string, 0, len(games))
+		var hashes []metadb.ROMHash
+		for _, g := range games {
+			e := g.Entity
+			if err := bt.add(ctx, metadb.Record{Kind: core.KindGame, ID: g.ID, Entity: &e}); err != nil {
+				return err
+			}
+			ids = append(ids, g.ID)
+			for _, r := range g.ROMs {
+				hashes = append(hashes, metadb.ROMHash{SHA1: r.SHA1, CRC: r.CRC, Size: r.Size, Kind: core.KindGame, ID: g.ID, Name: r.Name})
+			}
+		}
+		if err := bt.flush(ctx); err != nil {
+			return err
+		}
+		if err := db.SetHashes(ctx, core.KindGame, ids, hashes); err != nil {
+			return err
+		}
+	}
+	if bt.n == 0 {
+		return errors.New("no platform could be read")
+	}
+	if failed > 0 {
+		// The platforms that failed keep what they had: nothing is swept this time.
+		return nil
+	}
+	if _, err := db.Sweep(ctx, s.Kinds(), now); err != nil {
+		return err
+	}
+	return db.PruneHashes(ctx)
 }

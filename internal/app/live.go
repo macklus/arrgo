@@ -180,7 +180,7 @@ func (a *App) SaveLive(ctx context.Context, prov string, enabled bool, fields ma
 func (a *App) startLiveCopy(ctx context.Context, prov string) {
 	def, ok := catalogDefOf(prov)
 	db := a.MetaDBs[prov]
-	if !ok || !def.Live || db == nil || !a.CatalogEnabled(prov) || db.State(ctx, "last_sync") != "" ||
+	if !ok || !def.Live && !def.Default || db == nil || !a.CatalogEnabled(prov) || db.State(ctx, "last_sync") != "" ||
 		a.Repo.Setting(ctx, catalogKey(prov, "error"), "") != "" {
 		return
 	}

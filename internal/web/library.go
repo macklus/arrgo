@@ -20,6 +20,7 @@ import (
 	"github.com/macklus/arrgo/internal/indexpack"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/metadata"
+	"github.com/macklus/arrgo/internal/platform"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/telegram"
@@ -64,10 +65,10 @@ type HealthChecker interface {
 }
 
 // kindPaths maps media kinds to their URL segment.
-var kindPaths = map[core.MediaKind]string{core.KindMovie: "movies", core.KindTV: "tv", core.KindMusic: "music", core.KindBook: "books"}
+var kindPaths = map[core.MediaKind]string{core.KindMovie: "movies", core.KindTV: "tv", core.KindMusic: "music", core.KindBook: "books", core.KindGame: "games"}
 
 func kindTitle(k core.MediaKind) string {
-	return map[core.MediaKind]string{core.KindMovie: "Movies", core.KindTV: "TV", core.KindMusic: "Music", core.KindBook: "Books"}[k]
+	return map[core.MediaKind]string{core.KindMovie: "Movies", core.KindTV: "TV", core.KindMusic: "Music", core.KindBook: "Books", core.KindGame: "Games"}[k]
 }
 
 func (s *Server) libraryRoutes(viewer, user, admin *echo.Group) {
@@ -231,6 +232,9 @@ func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
 		return render(c, http.StatusOK, views.NotYet(p, kindTitle(k)))
 	}
 	f := views.AddForm{Kind: string(k), KindPath: kindPaths[k], Query: strings.TrimSpace(c.QueryParam("q"))}
+	if pl, ok := platform.BySlug(c.QueryParam("platform")); ok && k == core.KindGame {
+		f.Platform = pl.Slug
+	}
 	f.Roots, _ = s.App.RootFolders(ctx, k)
 	f.Profiles, _ = s.App.Profiles(ctx)
 	f.MetaAvailable = s.B.Meta != nil && s.B.Meta.Available(k) && (k != core.KindMovie && k != core.KindTV || s.B.TMDBConfigured == nil || s.B.TMDBConfigured())
@@ -240,7 +244,7 @@ func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
 		if m := yearSuffix(q); m > 0 {
 			year, q = m, strings.TrimSpace(q[:len(q)-4])
 		}
-		res, err := s.B.Meta.Lookup(ctx, core.Query{Kind: k, Text: q, Year: year})
+		res, err := s.B.Meta.Lookup(ctx, core.Query{Kind: k, Text: q, Year: year, Platform: f.Platform})
 		if err != nil && !errors.Is(err, metadata.ErrNotConfigured) {
 			f.Error = "Lookup failed: " + err.Error()
 		}
@@ -334,6 +338,17 @@ func (s *Server) entityFromForm(ctx context.Context, c *echo.Context, k core.Med
 		}
 	}
 	ent.Kind = k
+	if k == core.KindGame {
+		if ent.Extra == nil {
+			ent.Extra = map[string]string{}
+		}
+		if pl, ok := platform.BySlug(c.FormValue("platform")); ok {
+			ent.Extra["platform"] = pl.Slug
+		}
+		if ent.Extra["platform"] == "" {
+			return ent, errors.New("choose the game's platform")
+		}
+	}
 	ent.Monitored = formBool(c, "monitored")
 	ent.RootID = formInt(c, "root_id")
 	ent.ProfileID = formInt(c, "profile_id")

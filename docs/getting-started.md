@@ -51,7 +51,7 @@ On the first start every page leads to the setup, four steps:
    TMDB asks for your own key. **Continue** starts the first indexing of the ticked catalogs in the
    background; **Skip for now** leaves them off (Settings → Providers → Metadata providers later). See
    [local catalogs](catalogs.md).
-4. **Your current library.** The folders of your existing movies, series, music and books, as
+4. **Your current library.** The folders of your existing movies, series, music, books and games, as
    arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
    writable; leave one empty to skip that kind. **Browse** opens a list of the folders inside the
    typed path (`/data` when empty): click a folder to open it and use it, `..` to go up, **Done** to
@@ -59,7 +59,7 @@ On the first start every page leads to the setup, four steps:
    disk monitored (searched for missing parts and upgrades). **Finish and scan library** saves them
    and scans in the background; **Skip for now** finishes without touching folders. The folders of a
    kind whose catalog is still in its first indexing are scanned when it finishes (movies and TV wait
-   for IMDb or TMDB, music for MusicBrainz, books for Open Library), so they are identified against
+   for IMDb or TMDB, music for MusicBrainz, books for Open Library, games for the Retro games catalog), so they are identified against
    the catalog instead of being left without a match; the page says which catalogs are indexing.
 
 You land on the home page. The setup is closed from then on.

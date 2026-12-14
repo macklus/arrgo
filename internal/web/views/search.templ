@@ -39,7 +39,7 @@ func (d SearchData) CountLibrary(k any) int {
 	return n
 }
 
-var searchTabs = []struct{ Kind, Label string }{{"", "All"}, {"movie", "Movies"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Books"}}
+var searchTabs = []struct{ Kind, Label string }{{"", "All"}, {"movie", "Movies"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Books"}, {"game", "Games"}}
 
 func searchURL(path, q, kind string) string {
 	v := url.Values{"q": {q}}

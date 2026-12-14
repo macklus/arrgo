@@ -17,6 +17,10 @@ each kind waits until its catalog's first indexing ends.
 
 ## Catalogs
 
+The **Retro games** catalog (games of about 40 retro platforms, from libretro-database) is keyless and
+on from the first start (with `catalog.live_providers`); it also verifies imported ROMs. See
+[games](games.md).
+
 By default every catalog downloads **everything** the provider has; each one has a filter to make it
 smaller.
 
@@ -141,6 +145,8 @@ They play one of two roles:
 | Deezer | music | search | no | Albums with large covers, track count, label, genres |
 | ListenBrainz | music | enrich | no | Popularity: total listens and listeners |
 | BookBrainz | books | search | no | Open book data from MetaBrainz |
+| Steam | games | search | no (no keyless app list) | PC games with dates, genres, developer, platforms |
+| Wikidata (games) | games | search | no | Games of every platform with their platforms, Steam and IGDB ids |
 | Wikidata | all | enrich | no | Missing cross ids (IMDb, TMDB, TVDB, MusicBrainz, Open Library, anime ids) |
 
 ### Local copies

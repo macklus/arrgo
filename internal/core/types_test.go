@@ -35,7 +35,7 @@ func TestImportedIsFinal(t *testing.T) {
 }
 
 func TestKindValid(t *testing.T) {
-	if !KindMovie.Valid() || MediaKind("game").Valid() {
+	if !KindMovie.Valid() || !KindGame.Valid() || MediaKind("comic").Valid() {
 		t.Fatal("Valid() is wrong")
 	}
 }

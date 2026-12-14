@@ -25,7 +25,7 @@ func (s *Server) availablePage(c *echo.Context) error {
 		Quality: c.QueryParam("quality"), Codec: c.QueryParam("codec"), Audio: c.QueryParam("audio"),
 		Lang: c.QueryParam("lang"), Subs: c.QueryParam("subs")}
 	switch core.MediaKind(f.Kind) {
-	case core.KindMovie, core.KindTV, core.KindMusic, core.KindBook:
+	case core.KindMovie, core.KindTV, core.KindMusic, core.KindBook, core.KindGame:
 	default:
 		f.Kind = ""
 	}

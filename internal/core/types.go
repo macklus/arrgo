@@ -14,10 +14,11 @@ const (
 	KindTV    MediaKind = "tv"
 	KindMusic MediaKind = "music"
 	KindBook  MediaKind = "book"
+	KindGame  MediaKind = "game" // Extra["platform"] holds the platform slug (internal/platform)
 )
 
 // Kinds lists every known media kind in display order.
-var Kinds = []MediaKind{KindMovie, KindTV, KindMusic, KindBook}
+var Kinds = []MediaKind{KindMovie, KindTV, KindMusic, KindBook, KindGame}
 
 // Valid reports whether k is a known media kind.
 func (k MediaKind) Valid() bool {
@@ -61,6 +62,7 @@ type Parsed struct {
 	Absolute   int    // anime absolute episode number
 	Artist     string // music
 	Author     string // books
+	Platform   string // games: platform slug (internal/platform), "" = unknown
 	Quality    string
 	Codec      string
 	Audio      string // audio codec and channels: "DTS-HD MA 5.1", "AAC 2.0"

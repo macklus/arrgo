@@ -8,6 +8,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/platform"
 	"github.com/macklus/arrgo/internal/store"
 )
 
@@ -50,6 +51,29 @@ type AddForm struct {
 	Profiles      []store.Profile
 	MetaAvailable bool
 	Error         string
+	Platform      string // games: the platform the search is narrowed to ("" = any)
+}
+
+// GamePlatforms lists the platforms to offer when adding a game: those its provider names
+// first, then every other one; sel is the one to preselect.
+func GamePlatforms(e core.Entity) (opts []platform.Platform, sel string) {
+	seen := map[string]bool{}
+	for _, slug := range strings.Split(e.Extra["platforms"], ",") {
+		if p, ok := platform.BySlug(strings.TrimSpace(slug)); ok && !seen[p.Slug] {
+			seen[p.Slug] = true
+			opts = append(opts, p)
+		}
+	}
+	for _, p := range platform.All {
+		if !seen[p.Slug] {
+			opts = append(opts, p)
+		}
+	}
+	sel = e.Extra["platform"]
+	if sel == "" && e.Extra["platforms"] != "" {
+		sel = strings.TrimSpace(strings.Split(e.Extra["platforms"], ",")[0])
+	}
+	return opts, sel
 }
 
 // EntityTitle renders "Title (Year)" or "Artist - Album (Year)".
@@ -91,7 +115,10 @@ func when(t interface{ IsZero() bool; Format(string) string }) string {
 
 func ids(e core.Entity) string {
 	var parts []string
-	for _, k := range []string{"tmdb", "imdb", "tvdb", "mbid", "olid", "isbn"} {
+	if e.Kind == core.KindGame && e.Extra["platform"] != "" {
+		parts = append(parts, platform.Name(e.Extra["platform"]))
+	}
+	for _, k := range []string{"tmdb", "imdb", "tvdb", "mbid", "olid", "isbn", "steam", "wikidata", "libretro"} {
 		if v := e.IDs[k]; v != "" {
 			parts = append(parts, k+": "+v)
 		}
@@ -135,11 +162,11 @@ func (f LibraryFilter) url(seg, filter string, list bool) string {
 var libraryFilters = []struct{ Value, Label string }{{"", "All"}, {"missing", "Missing"}, {"have", "Downloaded"}, {"upgradable", "Upgradable"}, {"unmonitored", "Unmonitored"}}
 
 func addLabel(kind string) string {
-	return map[string]string{"movie": "Add movie", "tv": "Add series", "music": "Add album", "book": "Add book"}[kind]
+	return map[string]string{"movie": "Add movie", "tv": "Add series", "music": "Add album", "book": "Add book", "game": "Add game"}[kind]
 }
 
 func noArt(kind string) string {
-	if kind == "music" || kind == "book" {
+	if kind == "music" || kind == "book" || kind == "game" {
 		return "No cover"
 	}
 	return "No poster"
@@ -365,6 +392,17 @@ templ Add(p Page, f AddForm) {
 			<form method="get" action={ templ.SafeURL("/" + f.KindPath + "/add") } role="search">
 				<p>
 					<label>Search <input name="q" value={ f.Query } placeholder="title, title year, or an id like tmdb:438631" required/></label>
+					if f.Kind == "game" {
+						<label>
+							Platform
+							<select name="platform">
+								<option value="">any</option>
+								for _, pl := range platform.All {
+									<option value={ pl.Slug } selected?={ pl.Slug == f.Platform }>{ pl.Name }</option>
+								}
+							</select>
+						</label>
+					}
 					<button type="submit">Search</button>
 				</p>
 			</form>
@@ -391,6 +429,9 @@ templ Add(p Page, f AddForm) {
 									<form method="post" action={ templ.SafeURL("/" + f.KindPath + "/add") } style="padding: 16px">
 										@csrfField(p)
 										<input type="hidden" name="key" value={ r.Key }/>
+										if f.Kind == "game" {
+											@platformField(r.Entity, f.Platform)
+										}
 										<div class="row2">
 											@rootProfileFields(f)
 										</div>
@@ -414,6 +455,9 @@ templ Add(p Page, f AddForm) {
 				}
 				if f.Kind == "book" {
 					<p><label>Author <input name="author" required/></label></p>
+				}
+				if f.Kind == "game" {
+					@platformField(core.Entity{}, f.Platform)
 				}
 				<p><label>Title <input name="title" required/></label></p>
 				<p><label>Year <input name="year" type="number" min="1880" max="2100"/></label></p>
@@ -742,4 +786,25 @@ templ historyTable(h []store.HistoryEntry) {
 			}
 		</tbody>
 	</table>
+}
+
+// platformField picks the platform of a game being added: the provider's platforms first.
+templ platformField(e core.Entity, prefer string) {
+	{{ opts, sel := GamePlatforms(e) }}
+	if prefer != "" {
+		{{ sel = prefer }}
+	}
+	<p>
+		<label>
+			Platform
+			<select name="platform" required>
+				if sel == "" {
+					<option value="">choose…</option>
+				}
+				for _, pl := range opts {
+					<option value={ pl.Slug } selected?={ pl.Slug == sel }>{ pl.Name }</option>
+				}
+			</select>
+		</label>
+	</p>
 }

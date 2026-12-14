@@ -16,7 +16,7 @@ import (
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
-var searchKinds = []core.MediaKind{core.KindMovie, core.KindTV, core.KindMusic, core.KindBook}
+var searchKinds = []core.MediaKind{core.KindMovie, core.KindTV, core.KindMusic, core.KindBook, core.KindGame}
 
 // search is the results page of the header search box.
 func (s *Server) search(c *echo.Context) error {
@@ -123,7 +123,7 @@ func (s *Server) searchData(c *echo.Context, perKind int) views.SearchData {
 }
 
 func kindName(k core.MediaKind) string {
-	return map[core.MediaKind]string{core.KindMovie: "Movie", core.KindTV: "Series", core.KindMusic: "Album", core.KindBook: "Book"}[k]
+	return map[core.MediaKind]string{core.KindMovie: "Movie", core.KindTV: "Series", core.KindMusic: "Album", core.KindBook: "Book", core.KindGame: "Game"}[k]
 }
 
 func searchTitle(e core.Entity) string { return e.Title }

@@ -23,6 +23,7 @@ type Dashboard struct {
 	Series   int
 	Albums   int
 	Books    int
+	Games    int
 	Wanted   int
 	Queue    int
 	Health   []HealthItem
@@ -58,6 +59,7 @@ templ DashboardFragment(d Dashboard, today string) {
 		@statCard("/tv", fmt.Sprint(d.Series), "Series", "", "")
 		@statCard("/music", fmt.Sprint(d.Albums), "Albums", "", "")
 		@statCard("/books", fmt.Sprint(d.Books), "Books", "", "")
+		@statCard("/games", fmt.Sprint(d.Games), "Games", "", "")
 		@statCard("/wanted", fmt.Sprint(d.Wanted), "Wanted", "Missing & monitored", ifElse(d.Wanted > 0, "color: var(--miss)", ""))
 		@statCard("/queue", fmt.Sprint(d.Queue), "In queue", "", ifElse(d.Queue > 0, "color: var(--dl)", ""))
 	</div>
@@ -324,7 +326,7 @@ func humanBytes(n int64) string {
 
 templ kindSelect(current string) {
 	<select name="kind">
-		for _, k := range []string{"movie", "tv", "music", "book"} {
+		for _, k := range []string{"movie", "tv", "music", "book", "game"} {
 			<option value={ k } selected?={ k == current }>{ k }</option>
 		}
 	</select>

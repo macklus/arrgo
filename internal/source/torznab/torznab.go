@@ -385,6 +385,11 @@ func (s *Source) Search(ctx context.Context, q core.Query) ([]core.Item, error) 
 		v.Set("t", "book")
 		v.Set("cat", "7000")
 		v.Set("q", text)
+	case q.Kind == core.KindGame:
+		// No game search mode in Newznab: a plain search in the console and PC categories.
+		v.Set("t", "search")
+		v.Set("cat", "1000,4000")
+		v.Set("q", text)
 	default:
 		v.Set("t", "search")
 		v.Set("q", strings.TrimSpace(fmt.Sprintf("%s %s", text, yearStr(q.Year))))

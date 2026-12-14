@@ -48,6 +48,8 @@ func section(path string) string {
 		return "music"
 	case under(path, "/books"):
 		return "books"
+	case under(path, "/games"):
+		return "games"
 	case under(path, "/queue"), under(path, "/wanted"), under(path, "/history"), under(path, "/blocklist"):
 		return "activity"
 	case under(path, "/requests"):
@@ -233,6 +235,7 @@ templ header(p Page) {
 			<a href="/tv" { current(section(p.Path) == "tv")... }>TV</a>
 			<a href="/music" { current(section(p.Path) == "music")... }>Music</a>
 			<a href="/books" { current(section(p.Path) == "books")... }>Books</a>
+			<a href="/games" { current(section(p.Path) == "games")... }>Games</a>
 			<a href="/queue" { current(section(p.Path) == "activity")... }>Activity</a>
 			<a href="/requests" { current(section(p.Path) == "requests")... }>Requests</a>
 			<a href="/calendar" { current(section(p.Path) == "calendar")... }>Calendar</a>

@@ -14,6 +14,8 @@ type Query struct {
 	Season  int
 	Episode int
 	IDs     map[string]string // tmdb, imdb, tvdb, mbid, isbn
+	// Platform narrows a game search to one platform slug (internal/platform); "" = any.
+	Platform string
 }
 
 // Source is a source of items: Torznab, RSS, Telegram...
@@ -191,6 +193,12 @@ type MediaHandler interface {
 // (season/episode, track) from the file.
 type PathParser interface {
 	ParsePath(rel string) (Parsed, bool)
+}
+
+// ArchiveKeeper is implemented by kinds for which some archive formats are the media itself
+// (a game's .iso disc image or .zip ROM): those files are imported as they are, not unpacked.
+type ArchiveKeeper interface {
+	KeepArchive(name string) bool
 }
 
 // FolderDepther is implemented by kinds whose item folder is more than one level deep
