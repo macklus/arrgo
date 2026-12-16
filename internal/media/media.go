@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/macklus/arrgo/internal/core"
@@ -147,4 +148,29 @@ func TopFolder(rel string, depth int) string {
 func SameName(a, b string) bool {
 	na, nb := textnorm.Title(a), textnorm.Title(b)
 	return na != "" && (na == nb || strings.HasPrefix(na, nb+" ") || strings.HasPrefix(nb, na+" "))
+}
+
+// Identifies reports whether a metadata result is the title a parsed name speaks of: one of
+// its titles (original, local and alternative ones too), a year within one when both are
+// known, and the same artist or author when both are known.
+func Identifies(r core.Entity, p core.Parsed) bool {
+	if !YearClose(r.Year, p.Year) || !slices.Contains(AltTitles(r), textnorm.Title(p.Title)) {
+		return false
+	}
+	for _, k := range []struct{ have, want string }{{r.Extra["artist"], p.Artist}, {r.Extra["author"], p.Author}} {
+		if k.have != "" && k.want != "" && !SameName(k.have, k.want) {
+			return false
+		}
+	}
+	return true
+}
+
+// Identify returns the first result that Identifies the parsed name.
+func Identify(results []core.Entity, p core.Parsed) (core.Entity, bool) {
+	for _, r := range results {
+		if Identifies(r, p) {
+			return r, true
+		}
+	}
+	return core.Entity{}, false
 }

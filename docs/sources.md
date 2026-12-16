@@ -20,14 +20,18 @@ and the load goes on by itself, also after a restart (the progress is saved). Th
 ## Available
 
 **Available** (main menu, every user) lists what the sources have indexed, newest first, 100 per
-page. The column headers are the filters: release (title, full-text), type, quality, video codec,
-audio, language, subtitles and source (with its item count); choosing a value applies it at once and
+page. The column headers are the filters: release (title, full-text), type, identified as, quality,
+video codec, audio, language, subtitles and source (with its item count); choosing a value applies it at once and
 **None** lists the items where that column is empty. Filters combine and are kept in the address, so a
 filtered view can be bookmarked; **Clear filters** resets them.
 
 Movies show their title and year. Episodes show the episode, not the series: `S01E02 · Episode title`
 when the series is in your library (the title comes from its metadata), otherwise `S01E02`,
 `Episode 12` (absolute numbering) or `Season 3` for packs. The raw release name is under each row.
+
+**Identified as** shows what the release is in the metadata providers (title, year, a link to the
+provider's page and its key, such as `tmdb:550`), *Waiting* while it is not checked yet and *Not
+found* when no provider knows it; see [Identification](identification.md).
 
 ## Torznab (Jackett, Prowlarr) and Newznab
 

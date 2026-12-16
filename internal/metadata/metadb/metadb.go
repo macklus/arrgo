@@ -361,13 +361,13 @@ func (d *DB) Name() string            { return "meta-" + d.Provider }
 func (d *DB) Kinds() []core.MediaKind { return d.Kinds_ }
 
 // Lookup searches the local titles (FTS), best year match and popularity first. "tmdb:123"
-// looks up by id.
+// looks up by id; a title with a colon ("Alien: Romulus") is a title.
 func (d *DB) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
 	text := strings.TrimSpace(q.Text)
 	if strings.HasPrefix(text, "tt") && !strings.Contains(text, " ") {
 		text = "imdb:" + text
 	}
-	if prov, id, ok := strings.Cut(text, ":"); ok && !strings.Contains(prov, " ") {
+	if prov, id, ok := strings.Cut(text, ":"); ok && id != "" && !strings.ContainsAny(prov, " \t") && !strings.ContainsAny(id, " \t") {
 		var e *core.Entity
 		var err error
 		if prov == d.Provider {

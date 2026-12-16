@@ -23,7 +23,10 @@ func (s *Server) availablePage(c *echo.Context) error {
 	f := views.AvailableFilter{SourceID: queryInt(c, "source", 0), Kind: c.QueryParam("kind"),
 		Query: strings.TrimSpace(c.QueryParam("q")), Page: max(int(queryInt(c, "page", 1)), 1),
 		Quality: c.QueryParam("quality"), Codec: c.QueryParam("codec"), Audio: c.QueryParam("audio"),
-		Lang: c.QueryParam("lang"), Subs: c.QueryParam("subs")}
+		Lang: c.QueryParam("lang"), Subs: c.QueryParam("subs"), Identified: c.QueryParam("identified")}
+	if f.Identified != "yes" && f.Identified != "no" {
+		f.Identified = ""
+	}
 	switch core.MediaKind(f.Kind) {
 	case core.KindMovie, core.KindTV, core.KindMusic, core.KindBook, core.KindGame:
 	default:
@@ -52,14 +55,27 @@ func (s *Server) availablePage(c *echo.Context) error {
 	}
 	v.Facets = facets
 	items, err := s.B.Index.Browse(ctx, store.ItemFilter{SourceID: f.SourceID, Kind: core.MediaKind(f.Kind), Text: f.Query,
-		Quality: f.Quality, Codec: f.Codec, Audio: f.Audio, Lang: f.Lang, Subs: f.Subs,
+		Quality: f.Quality, Codec: f.Codec, Audio: f.Audio, Lang: f.Lang, Subs: f.Subs, Identified: f.Identified,
 		Limit: availablePageSize, Offset: (f.Page - 1) * availablePageSize})
 	if err != nil {
 		return err
 	}
 	episodes := s.episodeTitles(ctx, items)
+	subjects := make([]string, 0, len(items))
 	for _, it := range items {
-		v.Rows = append(v.Rows, views.AvailableRow{IndexedItem: it, Source: names[it.SourceID], Episode: episodes[it.ID]})
+		subjects = append(subjects, it.Subject)
+	}
+	idents, err := s.B.Index.Idents(ctx, subjects)
+	if err != nil {
+		return err
+	}
+	v.Idents, _ = s.B.Index.IdentStats(ctx)
+	for _, it := range items {
+		row := views.AvailableRow{IndexedItem: it, Source: names[it.SourceID], Episode: episodes[it.ID]}
+		if id, ok := idents[it.Subject]; ok {
+			row.Ident = &id
+		}
+		v.Rows = append(v.Rows, row)
 	}
 	return render(c, http.StatusOK, views.AvailablePage(s.page(c, "Available"), v))
 }

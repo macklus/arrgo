@@ -22,7 +22,8 @@ deletes anything. Renaming only happens through **Organize**, with a preview.
    - exactly, when the folder carries a provider id: `Dune (2021) {tmdb-438631}`;
    - by normalised title and year (`Dune (2021)`, `Dune.2021.1080p.BluRay.mkv` in the root);
    - unknown titles are looked up in the metadata provider (TMDB for movies and TV) and **added to the
-     library** as monitored items; without a provider they are created from the folder name.
+     library** as monitored items; without a provider they are created from the folder name, and
+     are [identified](identification.md) later, when a catalog or provider knows them.
    - TV files are matched to their episodes by `SxxEyy`, air date or absolute number inside the
      series folder (`Show (2019)/Season 01/Show - S01E02.mkv`); episodes unknown to the provider
      are created.

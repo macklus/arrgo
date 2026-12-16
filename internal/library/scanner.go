@@ -401,18 +401,12 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 				text = who + " - " + p.Title
 			}
 			res, err := s.Meta.Lookup(ctx, core.Query{Kind: root.Kind, Text: text, Year: p.Year, Platform: p.Platform})
-			if err == nil {
-				for _, r := range res {
-					if media.YearClose(r.Year, p.Year) && containsNorm(media.AltTitles(r), norm) && creator(r) {
-						if k := metadata.Key(r); k != "" {
-							ent, _ = s.Meta.Get(ctx, root.Kind, metadata.GetID(k))
-						}
-						if ent == nil {
-							rr := r
-							ent = &rr
-						}
-						break
-					}
+			if r, ok := media.Identify(res, p); err == nil && ok {
+				if k := metadata.Key(r); k != "" {
+					ent, _ = s.Meta.Get(ctx, root.Kind, metadata.GetID(k))
+				}
+				if ent == nil {
+					ent = &r
 				}
 			}
 		}
@@ -457,15 +451,6 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 	_ = s.App.AddHistory(ctx, eid, "added", ent.Title, map[string]string{"by": "library scan", "folder": folder})
 	ent.ID = eid
 	return *ent, true, nil
-}
-
-func containsNorm(list []string, v string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
 }
 
 // episode returns (or creates) the child of a series for a parsed file.

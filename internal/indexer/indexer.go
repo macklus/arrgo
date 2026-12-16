@@ -548,13 +548,14 @@ func (m *Manager) reparsePass(ctx context.Context) {
 	}
 }
 
-// Purge drops items older than retention that match nothing in the library.
+// Purge drops items older than retention that match nothing in the library: neither by
+// title nor identified as one of its items.
 func (m *Manager) Purge(ctx context.Context, retention time.Duration) (int64, error) {
 	ents, err := m.App.Entities(ctx, store.EntityFilter{ParentID: -1})
 	if err != nil {
 		return 0, err
 	}
-	var keep []string
+	var keep, keepIDs []string
 	seen := map[string]bool{}
 	for _, e := range ents {
 		for _, t := range []string{e.Title, e.Extra["original_title"]} {
@@ -564,6 +565,12 @@ func (m *Manager) Purge(ctx context.Context, retention time.Duration) (int64, er
 				keep = append(keep, n)
 			}
 		}
+		for p, id := range e.IDs {
+			if k := p + ":" + id; id != "" && !seen[k] {
+				seen[k] = true
+				keepIDs = append(keepIDs, k)
+			}
+		}
 	}
-	return m.Index.Purge(ctx, time.Now().Add(-retention), keep)
+	return m.Index.Purge(ctx, time.Now().Add(-retention), keep, keepIDs)
 }

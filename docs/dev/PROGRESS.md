@@ -494,6 +494,25 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 4. Enable **TMDB** without your own key and start it: refused, it asks for your own key.
 5. Start-up: with a fresh `/config` and `ARRGO_CATALOG_AUTOSTART=musicbrainz`, the log shows "catalog enabled by catalog.autostart" and "prebuilt catalog download started"; the MusicBrainz tile is green and its panel shows the download. Restart arrgo in the middle: it starts again (log "catalog first indexing started at start-up").
 
+## After iteration 11 — Identification
+
+- [x] Subjects for indexed releases (index migration 0004, backfill of existing rows), `idents` and `ident_ids` (`TestSubject`, `TestIdentsLifecycle`, `TestBackfillSubjects`)
+- [x] `internal/identify`: local catalogs for every title, live providers within `index.identify.live_per_minute`, movie → series fallback, retry after `retry_days`, live failures wait (`TestIndexedReleasesIdentified`, `TestLiveFailureWaits`, `TestCatalogsOnlyWithoutLive`)
+- [x] Library items without provider ids identified: ids, overview, artwork, episodes; duplicates left alone (`TestLibraryItemsIdentified`)
+- [x] Engine finds releases by provider ids (translated titles); newly identified releases search their monitored items; retention keeps them (`TestIdentifiedReleaseUnderAnotherTitle`, `TestPurgeKeepsIdentifiedReleases`)
+- [x] Available page: *Identified as* column and filter, progress line (app `TestIndexedReleasesIdentified`)
+- [x] Shared match rule `media.Identify` (scanner uses it); fix: local catalogs found no title with a colon (`TestLookupTitleWithColon`)
+- [x] Docs (`docs/identification.md`, sources, library, configuration), README, DECISIONS
+
+### How to test (identification)
+
+1. `make up` with a local catalog that has data (IMDb or TMDB in **Settings → Providers**) and a source with movies or series.
+2. **Available**: the new *Identified as* column fills in within a minute or two (*Waiting* first); the line above the table shows "N identified (P%) as T titles · W titles waiting to be identified".
+3. Click an identified title: it opens its page at the provider (TMDB, IMDb, TVmaze…). Filter *Identified as → Not identified* to see what nobody knows.
+4. Add to the library a movie that your indexer has under a translated title (e.g. *Fight Club*, with releases named `El.Club.De.La.Lucha.1999…`): its **Interactive search** lists those releases.
+5. Library item without ids: put `/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.mkv` with no catalog indexed and scan (the item has no TMDB link); index a catalog that knows it: within half an hour (or after the next scan) the item gets its ids, overview and poster, and its history says *identified*.
+6. `ARRGO_INDEX_IDENTIFY_LIVE_PER_MINUTE=0`: only the local catalogs are asked (no TMDB/MusicBrainz calls in the log).
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

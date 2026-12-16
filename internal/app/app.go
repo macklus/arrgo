@@ -21,6 +21,7 @@ import (
 	"github.com/macklus/arrgo/internal/events"
 	"github.com/macklus/arrgo/internal/fetch"
 	"github.com/macklus/arrgo/internal/health"
+	"github.com/macklus/arrgo/internal/identify"
 	"github.com/macklus/arrgo/internal/importlist"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/indexpack"
@@ -94,6 +95,7 @@ type App struct {
 	Nodes    []*metanode.Node
 	Feeds    *metanode.Subscriber
 	Lists    *importlist.Runner
+	Identify *identify.Identifier
 	Web      *web.Server
 
 	OpenLibrary *openlibrary.Client
@@ -187,6 +189,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Meta = &metadata.Chain{Providers: append([]core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
 		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol,
 		metadata.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}}, liveSearch...), Enrichers: liveEnrich}
+	a.Identify = &identify.Identifier{Index: a.Index, App: a.Repo, Details: a.Meta, Log: log,
+		RetryAfter: time.Duration(cfg.Index.Identify.RetryDays) * 24 * time.Hour,
+		// The local catalogs, each asked on its own (no API calls)...
+		Local: []core.MetadataProvider{a.MetaTMDB, a.MetaDBs["imdb"], a.MetaDBs["musicbrainz"], a.MetaDBs["openlibrary"],
+			metadata.Keyed{MetadataProvider: a.MetaDBs["tvmaze"], Key: "tvmaze"},
+			metadata.Keyed{MetadataProvider: a.MetaDBs["anilist"], Key: "anilist"},
+			metadata.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}},
+		// ...then the provider APIs for what they do not know, a few a minute.
+		Live:          append([]core.MetadataProvider{a.TMDB, mb, ol}, liveSearch...),
+		LivePerMinute: func() int { return cfg.Index.Identify.LivePerMinute }}
 	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}, core.KindMusic: music.Handler{}, core.KindBook: book.Handler{},
 		core.KindGame: game.Handler{Verify: a.verifyGame}}
 
@@ -236,6 +248,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		MonitorNew: func() bool { return a.Repo.Setting(context.Background(), "scan.monitor_found", "") != "false" },
 		Hold:       a.CatalogFirstIndexing,
 		Changed: func(ctx context.Context, ids []int64) {
+			a.Identify.WakeLibrary() // items found without provider ids
 			for _, id := range ids {
 				if err := a.Engine.EnsureJobs(ctx, id); err != nil {
 					log.Debug("ensure jobs after scan", "entity_id", id, "err", err)
@@ -255,7 +268,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	}
 	a.Indexer.OnNew = func(ctx context.Context, items []store.IndexedItem) {
 		go a.Engine.RSSSync(context.WithoutCancel(ctx), items)
+		a.Identify.Wake()
 	}
+	a.Identify.Identified = a.searchIdentified
 
 	a.Health = &health.Checker{App: a.Repo, ConfigDir: cfg.ConfigDir, SolverURL: cfg.Solver.URL, FFprobe: a.Engine.Probe != nil,
 		Clients:      func() []core.Downloader { return a.Registry.Router().Clients },
@@ -312,6 +327,34 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		}
 	}
 	return a, nil
+}
+
+// searchIdentified searches the monitored library items that newly identified releases
+// belong to: releases under a title the item is not known by are found this way.
+func (a *App) searchIdentified(ctx context.Context, ids []store.Ident) {
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		pairs := map[string]string{}
+		for p, v := range id.IDs {
+			pairs[p] = v
+		}
+		if p, v, ok := strings.Cut(id.Key, ":"); ok {
+			pairs[p] = v
+		}
+		for p, v := range pairs {
+			e, err := a.Repo.EntityByProviderID(ctx, id.Kind, p, v)
+			if err != nil || seen[e.ID] {
+				continue
+			}
+			seen[e.ID] = true
+			if !e.Monitored {
+				continue
+			}
+			if err := a.Engine.SearchEntity(ctx, e.ID, false); err != nil {
+				a.Log.Debug("search after identification", "entity_id", e.ID, "err", err)
+			}
+		}
+	}
 }
 
 // Close closes the databases.
@@ -378,6 +421,7 @@ func (a *App) Start(ctx context.Context) {
 	}
 	go a.Engine.Run(ctx, time.Duration(a.Cfg.Engine.TickSeconds)*time.Second, time.Duration(a.Cfg.Engine.BacklogIntervalMin)*time.Minute)
 	go a.Scanner.Run(ctx, time.Duration(a.Cfg.Scan.IntervalMin)*time.Minute, a.Cfg.Scan.Watch)
+	go a.Identify.Run(ctx, time.Minute)
 	go a.dailyBackup(ctx)
 	go a.maintenance(ctx)
 	go a.Health.Loop(ctx, 15*time.Minute)

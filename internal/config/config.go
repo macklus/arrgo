@@ -98,6 +98,11 @@ type Config struct {
 
 	Index struct {
 		RetentionDays int `yaml:"retention_days"` // drop unmatched items older than this
+		// Identification of indexed releases and library items in the metadata providers.
+		Identify struct {
+			LivePerMinute int `yaml:"live_per_minute"` // live API lookups a minute for titles the catalogs do not know (0 = catalogs only)
+			RetryDays     int `yaml:"retry_days"`      // titles not found are tried again after this many days
+		} `yaml:"identify"`
 	} `yaml:"index"`
 
 	Recycle struct {
@@ -182,6 +187,8 @@ func Defaults() Config {
 	c.Engine.NotifyWindowSec = 30
 	c.Engine.StalledMin = 360
 	c.Index.RetentionDays = 180
+	c.Index.Identify.LivePerMinute = 20
+	c.Index.Identify.RetryDays = 7
 	c.Backup.Keep = 7
 	c.Recycle.Days = 7
 	c.Login.MaxAttempts = 10

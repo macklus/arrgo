@@ -53,7 +53,9 @@ Booleans accept `true/false/1/0`.
 | `engine.backlog_interval_min` | `360` | Interval of the backlog search: every monitored item that is missing or below the cutoff is searched actively on the sources. |
 | `engine.notify_window_seconds` | `30` | Media server notifications for one folder are grouped in this window. |
 | `engine.stalled_minutes` | `360` | A download without progress for this long fails. |
-| `index.retention_days` | `180` | Indexed items that match nothing are dropped after this many days. |
+| `index.retention_days` | `180` | Indexed items that match nothing (by title or by [identification](identification.md)) are dropped after this many days. |
+| `index.identify.live_per_minute` | `20` | Live provider lookups a minute to [identify](identification.md) titles the local catalogs do not know (`0` = catalogs only). |
+| `index.identify.retry_days` | `7` | Titles nobody identified are tried again after this many days. |
 | `recycle.days` | `7` | Recycle bin folders older than this are deleted daily (0 = keep). |
 | `backup.keep` | `7` | Daily `app.db` backups kept in `/config/backups`. |
 | `login.max_attempts` | `10` | Failed logins allowed per IP in the window. |

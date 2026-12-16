@@ -380,9 +380,25 @@ func (e *Engine) Candidates(ctx context.Context, entityID int64, active bool) (d
 }
 
 func (e *Engine) candidates(ctx context.Context, t target, active bool) ([]decide.Candidate, error) {
-	items, err := e.Index.ByTitles(ctx, t.ent.Kind, t.handler.Titles(t.ent, t.parent), 0)
+	titles := t.handler.Titles(t.ent, t.parent)
+	items, err := e.Index.ByTitles(ctx, t.ent.Kind, titles, 0)
 	if err != nil {
 		return nil, err
+	}
+	// Releases identified as this item by its provider ids, whatever title they carry (a
+	// translated title, a title the catalogs list as an alternative): they are read as
+	// releases of the item's own title.
+	ids := t.ent.IDs
+	if t.parent != nil {
+		ids = t.parent.IDs
+	}
+	if byID, err := e.Index.ByIdents(ctx, t.ent.Kind, ids); err != nil {
+		e.Log.Warn("identified releases", "entity_id", t.ent.ID, "err", err)
+	} else if len(titles) > 0 {
+		for _, it := range byID {
+			it.Parsed.Kind, it.Parsed.Title = t.ent.Kind, titles[0]
+			items = append(items, it)
+		}
 	}
 	if active && e.Search != nil {
 		found, err := e.Search.Search(ctx, t.handler.Query(t.ent, t.parent))

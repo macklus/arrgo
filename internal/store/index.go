@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +27,26 @@ type itemExtra struct {
 	Absolute   int    `json:"absolute,omitempty"`
 	Artist     string `json:"artist,omitempty"`
 	Author     string `json:"author,omitempty"`
+	Platform   string `json:"platform,omitempty"`
 	ParsedName string `json:"parsed_title,omitempty"`
+}
+
+// Subject is what identifies the title of a parsed release, whatever its quality, episode or
+// group: kind, normalised title, year, artist or author, platform. "" = nothing to identify.
+func Subject(p core.Parsed) string {
+	t := textnorm.Title(p.Title)
+	if t == "" || !p.Kind.Valid() {
+		return ""
+	}
+	return string(p.Kind) + "|" + t + "|" + strconv.Itoa(p.Year) + "|" + textnorm.Title(p.Artist+" "+p.Author) + "|" + p.Platform
+}
+
+// subjectCol is the stored form of Subject: "-" marks a computed empty one.
+func subjectCol(p core.Parsed) string {
+	if s := Subject(p); s != "" {
+		return s
+	}
+	return "-"
 }
 
 const batchSize = 1000
@@ -38,14 +58,14 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 		end := min(start+batchSize, len(items))
 		err := x.Tx(ctx, func(tx *sql.Tx) error {
 			stmt, err := tx.PrepareContext(ctx, `INSERT INTO items(source_id, guid, title, title_norm, size, published_at, source_ref,
-				kind, year, season, episode, quality, codec, lang, grp, parsed_ver, seeders, info_url, proper, extra_json, audio, subs, seen_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+				kind, year, season, episode, quality, codec, lang, grp, parsed_ver, seeders, info_url, proper, extra_json, audio, subs, subject, seen_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
 				ON CONFLICT(source_id, guid) DO UPDATE SET title = excluded.title, title_norm = excluded.title_norm,
 					size = excluded.size, source_ref = excluded.source_ref, kind = excluded.kind, year = excluded.year,
 					season = excluded.season, episode = excluded.episode, quality = excluded.quality, codec = excluded.codec,
 					lang = excluded.lang, grp = excluded.grp, parsed_ver = excluded.parsed_ver, seeders = excluded.seeders,
 					info_url = excluded.info_url, proper = excluded.proper, extra_json = excluded.extra_json,
-					audio = excluded.audio, subs = excluded.subs`)
+					audio = excluded.audio, subs = excluded.subs, subject = excluded.subject`)
 			if err != nil {
 				return err
 			}
@@ -53,14 +73,14 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 			for _, it := range items[start:end] {
 				p := it.Parsed
 				ex, _ := json.Marshal(itemExtra{Episodes: p.Episodes, FullSeason: p.FullSeason, AirDate: p.AirDate,
-					Absolute: p.Absolute, Artist: p.Artist, Author: p.Author, ParsedName: p.Title})
+					Absolute: p.Absolute, Artist: p.Artist, Author: p.Author, Platform: p.Platform, ParsedName: p.Title})
 				var pub int64
 				if !it.PublishedAt.IsZero() {
 					pub = it.PublishedAt.Unix()
 				}
 				if _, err := stmt.ExecContext(ctx, it.SourceID, it.GUID, it.Title, textnorm.Title(p.Title), it.Size, pub, string(it.Ref),
 					string(p.Kind), p.Year, p.Season, p.Episode, p.Quality, p.Codec, p.Lang, p.Group, parsedVer,
-					it.Seeders, it.InfoURL, p.Proper, string(ex), p.Audio, p.Subs); err != nil {
+					it.Seeders, it.InfoURL, p.Proper, string(ex), p.Audio, p.Subs, subjectCol(p)); err != nil {
 					return fmt.Errorf("upsert item %s: %w", it.GUID, err)
 				}
 			}
@@ -80,12 +100,13 @@ func (x Index) Upsert(ctx context.Context, items []core.Item) error {
 
 const itemCols = `id, source_id, guid, title, coalesce(size, 0), coalesce(published_at, 0), source_ref, coalesce(kind, ''),
 	coalesce(year, 0), coalesce(season, 0), coalesce(episode, 0), coalesce(quality, ''), coalesce(codec, ''), coalesce(lang, ''),
-	coalesce(grp, ''), seeders, info_url, proper, extra_json, seen_at, audio, subs`
+	coalesce(grp, ''), seeders, info_url, proper, extra_json, seen_at, audio, subs, subject`
 
 // IndexedItem is an item plus the time arrgo first saw it.
 type IndexedItem struct {
 	core.Item
-	SeenAt time.Time
+	SeenAt  time.Time
+	Subject string // see Subject; "" or "-" = nothing to identify
 }
 
 func scanItem(sc interface{ Scan(...any) error }) (IndexedItem, error) {
@@ -94,7 +115,7 @@ func scanItem(sc interface{ Scan(...any) error }) (IndexedItem, error) {
 	var ex string
 	p := &it.Parsed
 	err := sc.Scan(&it.ID, &it.SourceID, &it.GUID, &it.Title, &it.Size, &pub, &it.Ref, &p.Kind, &p.Year, &p.Season, &p.Episode,
-		&p.Quality, &p.Codec, &p.Lang, &p.Group, &it.Seeders, &it.InfoURL, &p.Proper, &ex, &seen, &p.Audio, &p.Subs)
+		&p.Quality, &p.Codec, &p.Lang, &p.Group, &it.Seeders, &it.InfoURL, &p.Proper, &ex, &seen, &p.Audio, &p.Subs, &it.Subject)
 	if err != nil {
 		return it, err
 	}
@@ -104,7 +125,7 @@ func scanItem(sc interface{ Scan(...any) error }) (IndexedItem, error) {
 	it.SeenAt = time.Unix(seen, 0)
 	var e itemExtra
 	_ = json.Unmarshal([]byte(ex), &e)
-	p.Episodes, p.FullSeason, p.AirDate, p.Absolute, p.Artist, p.Author, p.Title = e.Episodes, e.FullSeason, e.AirDate, e.Absolute, e.Artist, e.Author, e.ParsedName
+	p.Episodes, p.FullSeason, p.AirDate, p.Absolute, p.Artist, p.Author, p.Platform, p.Title = e.Episodes, e.FullSeason, e.AirDate, e.Absolute, e.Artist, e.Author, e.Platform, e.ParsedName
 	return it, nil
 }
 
@@ -223,8 +244,10 @@ func (x Index) CountBySource(ctx context.Context) map[int64]int {
 	return out
 }
 
-// Purge deletes items first seen before cutoff whose normalised title is not in keep.
-func (x Index) Purge(ctx context.Context, cutoff time.Time, keep []string) (int64, error) {
+// Purge deletes items first seen before cutoff whose normalised title is not in keep and
+// that are not identified as one of keepIDs ("<provider>:<id>": releases of a library item
+// under another title). Identifications left without items go too.
+func (x Index) Purge(ctx context.Context, cutoff time.Time, keep, keepIDs []string) (int64, error) {
 	q := `DELETE FROM items WHERE seen_at < ?`
 	args := []any{cutoff.Unix()}
 	if len(keep) > 0 {
@@ -233,11 +256,30 @@ func (x Index) Purge(ctx context.Context, cutoff time.Time, keep []string) (int6
 			args = append(args, k)
 		}
 	}
+	if len(keepIDs) > 0 {
+		q += ` AND subject NOT IN (SELECT subject FROM ident_ids WHERE provider || ':' || pid IN (` +
+			strings.TrimSuffix(strings.Repeat("?,", len(keepIDs)), ",") + `))`
+		for _, k := range keepIDs {
+			args = append(args, k)
+		}
+	}
 	res, err := x.W.ExecContext(ctx, q, args...)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return n, err
+	}
+	for _, q := range []string{
+		`DELETE FROM idents WHERE NOT EXISTS (SELECT 1 FROM items WHERE items.subject = idents.subject)`,
+		`DELETE FROM ident_ids WHERE NOT EXISTS (SELECT 1 FROM idents WHERE idents.subject = ident_ids.subject)`,
+	} {
+		if _, err := x.W.ExecContext(ctx, q); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 // DeleteSource removes the items and cursor of a source.
@@ -261,8 +303,10 @@ type ItemFilter struct {
 	Text     string // full-text over titles
 	// Exact values of the parsed columns (as Facets returns them).
 	Quality, Codec, Audio, Lang, Subs string
-	Limit                             int
-	Offset                            int
+	// Identified: "yes" only items identified in the metadata providers, "no" the others.
+	Identified string
+	Limit      int
+	Offset     int
 }
 
 // facetCols are the item columns the Available page filters on.
@@ -315,6 +359,12 @@ func (x Index) Browse(ctx context.Context, f ItemFilter) ([]IndexedItem, error) 
 			q += ` AND ` + col + ` = ?`
 			args = append(args, v)
 		}
+	}
+	switch f.Identified {
+	case "yes":
+		q += ` AND subject IN (SELECT subject FROM idents WHERE status = 'matched')`
+	case "no":
+		q += ` AND subject NOT IN (SELECT subject FROM idents WHERE status = 'matched')`
 	}
 	if f.Text != "" {
 		fts := textnorm.FTSQuery(textnorm.Title(f.Text))

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/macklus/arrgo/internal/store"
 )
@@ -18,12 +19,14 @@ type AvailableFilter struct {
 	Audio    string
 	Lang     string
 	Subs     string
-	Page     int
+	// Identified: "yes" or "no" (identified in the metadata providers), "" = any.
+	Identified string
+	Page       int
 }
 
 // Any reports whether a filter is set.
 func (f AvailableFilter) Any() bool {
-	return f.SourceID > 0 || f.Kind != "" || f.Query != "" || f.Quality != "" || f.Codec != "" || f.Audio != "" || f.Lang != "" || f.Subs != ""
+	return f.SourceID > 0 || f.Kind != "" || f.Query != "" || f.Quality != "" || f.Codec != "" || f.Audio != "" || f.Lang != "" || f.Subs != "" || f.Identified != ""
 }
 
 // pageURL is the address of another page with the same filters.
@@ -32,7 +35,7 @@ func (f AvailableFilter) pageURL(page int) string {
 	if f.SourceID > 0 {
 		v.Set("source", strconv.FormatInt(f.SourceID, 10))
 	}
-	for k, val := range map[string]string{"kind": f.Kind, "q": f.Query, "quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs} {
+	for k, val := range map[string]string{"kind": f.Kind, "q": f.Query, "quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs, "identified": f.Identified} {
 		if val != "" {
 			v.Set(k, val)
 		}
@@ -59,6 +62,60 @@ type AvailableRow struct {
 	store.IndexedItem
 	Source  string
 	Episode string // title of the episode, when the series is in the library
+	// Ident is what the release was identified as (nil = not checked yet).
+	Ident *store.Ident
+}
+
+// identified reports whether the row was identified in the metadata providers.
+func (r AvailableRow) identified() bool { return r.Ident != nil && r.Ident.Status == store.IdentMatched }
+
+// identLabel names what a release was identified as: "The Matrix (1999)".
+func identLabel(id *store.Ident) string {
+	s := id.Title
+	if id.Year > 0 {
+		s += fmt.Sprintf(" (%d)", id.Year)
+	}
+	return s
+}
+
+// IdentURL is the page of an identified title at its provider ("" = none known).
+func IdentURL(kind, key string) string {
+	prov, id, ok := strings.Cut(key, ":")
+	if !ok || id == "" {
+		return ""
+	}
+	switch prov {
+	case "tmdb":
+		if kind == "tv" {
+			return "https://www.themoviedb.org/tv/" + id
+		}
+		return "https://www.themoviedb.org/movie/" + id
+	case "imdb":
+		return "https://www.imdb.com/title/" + id + "/"
+	case "mbid":
+		return "https://musicbrainz.org/release-group/" + id
+	case "olid":
+		return "https://openlibrary.org/works/" + id
+	case "isbn":
+		return "https://openlibrary.org/isbn/" + id
+	case "tvmaze":
+		return "https://www.tvmaze.com/shows/" + id
+	case "anilist":
+		return "https://anilist.co/anime/" + id
+	}
+	return ""
+}
+
+// identSummary is the progress line of the identification.
+func identSummary(st store.IdentStats) string {
+	if st.Items == 0 {
+		return ""
+	}
+	s := fmt.Sprintf("%d identified (%d%%) as %d titles", st.Identified, st.Identified*100/st.Items, st.Titles)
+	if st.Pending > 0 {
+		s += fmt.Sprintf(" · %d titles waiting to be identified", st.Pending)
+	}
+	return s
 }
 
 // Available is the data of the Available page.
@@ -69,6 +126,7 @@ type Available struct {
 	Rows     []AvailableRow
 	PageSize int
 	Facets   map[string][]string // distinct values of quality, codec, audio, lang, subs
+	Idents   store.IdentStats
 }
 
 var availableKinds = []struct{ Value, Label string }{
@@ -174,6 +232,9 @@ templ AvailablePage(p Page, v Available) {
 		<form id="available-filters" method="get" action="/available" role="search"></form>
 		<div class="toolbar">
 			<small>{ fmt.Sprintf("%d items indexed", v.Total) }</small>
+			if sum := identSummary(v.Idents); sum != "" {
+				<small>{ sum }</small>
+			}
 			if v.Filter.Any() {
 				<a class="btn" href="/available">Clear filters</a>
 			}
@@ -196,6 +257,16 @@ templ AvailablePage(p Page, v Available) {
 									for _, k := range availableKinds {
 										<option value={ k.Value } selected?={ v.Filter.Kind == k.Value }>{ k.Label }</option>
 									}
+								</select>
+							</label>
+						</th>
+						<th scope="col">
+							<label class="col-filter">
+								<span>Identified as</span>
+								<select name="identified" form="available-filters" data-autosubmit aria-label="Filter by identification">
+									<option value="" selected?={ v.Filter.Identified == "" }>All</option>
+									<option value="yes" selected?={ v.Filter.Identified == "yes" }>Identified</option>
+									<option value="no" selected?={ v.Filter.Identified == "no" }>Not identified</option>
 								</select>
 							</label>
 						</th>
@@ -230,7 +301,27 @@ templ AvailablePage(p Page, v Available) {
 								}
 								<br/><small><code>{ r.Title }</code></small>
 							</td>
-							<td data-label="Type">{ string(r.Parsed.Kind) }</td>
+							<td data-label="Type">
+								if r.identified() {
+									{ string(r.Ident.Kind) }
+								} else {
+									{ string(r.Parsed.Kind) }
+								}
+							</td>
+							<td data-label="Identified as">
+								if r.identified() {
+									if u := IdentURL(string(r.Ident.Kind), r.Ident.Key); u != "" {
+										<a href={ templ.SafeURL(u) } rel="noopener noreferrer" target="_blank">{ identLabel(r.Ident) }</a>
+									} else {
+										{ identLabel(r.Ident) }
+									}
+									<br/><small><code>{ r.Ident.Key }</code></small>
+								} else if r.Ident != nil {
+									<small>Not found</small>
+								} else if r.Subject != "" && r.Subject != "-" {
+									<small>Waiting</small>
+								}
+							</td>
 							<td data-label="Quality">{ r.Parsed.Quality }</td>
 							<td data-label="Video">{ r.Parsed.Codec }</td>
 							<td data-label="Audio">{ r.Parsed.Audio }</td>

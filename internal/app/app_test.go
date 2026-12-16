@@ -16,8 +16,9 @@ import (
 func testConfig(t *testing.T) config.Config {
 	c := config.Defaults()
 	c.ConfigDir, c.DataDir = t.TempDir(), t.TempDir()
-	c.Catalog.PrebuiltURL = ""      // tests never reach GitHub
-	c.Catalog.LiveProviders = false // nor TVmaze, AniList...
+	c.Catalog.PrebuiltURL = ""         // tests never reach GitHub
+	c.Catalog.LiveProviders = false    // nor TVmaze, AniList...
+	c.Index.Identify.LivePerMinute = 0 // nor MusicBrainz or Open Library to identify releases
 	return c
 }
 
