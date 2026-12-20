@@ -12,11 +12,12 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// Run scans every root folder at start and then every interval (0 = never: imports keep the
-// library up to date), aligned to the background cycle. With watch, changes seen by fsnotify
-// trigger a scan of the changed top folder after a quiet period (not for NFS/SMB).
+// Run scans every root folder every interval (0 = never), aligned to the background cycle.
+// It does not scan at start: reading a whole library (and probing its videos) is heavy on a
+// NAS, so the library is scanned only when asked (the setup's folders step, Scan now), each
+// import updates its own folder, and with watch, changes seen by fsnotify trigger a scan of
+// the changed top folder after a quiet period (not for NFS/SMB).
 func (s *Scanner) Run(ctx context.Context, interval time.Duration, watch bool) {
-	s.ScanAll(ctx)
 	if watch {
 		go s.watch(ctx, 30*time.Second)
 	}

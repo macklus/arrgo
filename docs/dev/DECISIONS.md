@@ -455,3 +455,13 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   the two collide.
 - Decision: arrgo listens on 7879 by default (`listen: ":7879"`), and the images, compose files and
   docs use it inside and outside the container.
+
+## 2026-12-20 — Nothing indexes by itself
+
+- Context: on a fresh start on a NAS, arrgo scanned the default library folders (probing every
+  video) and downloaded and indexed the TVmaze, AniList and Retro games copies before the setup,
+  loading the NAS.
+- Decision: no library scan at start-up (only the setup's folders step, Scan now, imports, watch
+  or a periodic scan when configured); no catalog or local copy indexes unless an admin turned it
+  on (the `Default` catalog flag is gone; live providers stay connected for live searches).
+- Rejected: a config switch for the start-up scan (the owner wants it never).

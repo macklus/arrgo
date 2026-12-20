@@ -40,7 +40,13 @@ func TestExistingLibraryImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	a.Start(ctx) // the start-up scan imports the library
+	a.Start(ctx)
+	// Nothing is scanned by itself at start (heavy on a NAS): the scan is asked for.
+	time.Sleep(200 * time.Millisecond)
+	if n := a.Repo.CountEntities(ctx, core.KindMovie); n != 0 {
+		t.Fatalf("the library was scanned at start: %d movies", n)
+	}
+	go a.Scanner.ScanAll(ctx)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && a.Repo.CountEntities(ctx, core.KindMovie) < 2 {
 		time.Sleep(20 * time.Millisecond)

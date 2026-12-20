@@ -44,7 +44,8 @@ same moment instead of at scattered times:
 | Series refresh, index retention, cache and recycle bin cleanup, session cleanup, backup | once a day, at 00:00 UTC; the backup is skipped when nothing changed |
 | Download tracking | every 15 s, **only while something downloads or is processed** |
 | Identification of new releases | right after new releases are indexed, otherwise once a day |
-| Library scan | at start-up and on demand (`scan.interval_min: 0`); imports update the library themselves |
+| Library scan | only when asked: the setup's folders step and **Scan now** (`scan.interval_min: 0`); imports update the library themselves; never at start-up |
+| Local catalogs and local copies | only those you turn on; nothing is downloaded or indexed by itself |
 
 Between those moments, with no browser tab open on arrgo and nothing downloading, arrgo
 neither reads nor writes its databases or the media folders.

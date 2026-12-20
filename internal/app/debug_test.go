@@ -49,6 +49,13 @@ func TestDebugModeStopsCatalogs(t *testing.T) {
 	defer a.Close()
 	a.Start(ctx)
 	db := a.MetaDBs["tvmaze"]
+	// Local copies never start by themselves: the admin turns this one on.
+	if err := a.SaveCatalog(ctx, "tvmaze", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.StartCatalog("tvmaze"); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil := func(what string, ok func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)

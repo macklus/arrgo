@@ -26,7 +26,7 @@ read. The section refreshes every 5 seconds while the tab is visible and disappe
 ## Catalogs
 
 The **Retro games** catalog (games of about 40 retro platforms, from libretro-database) is keyless and
-on from the first start (with `catalog.live_providers`); it also verifies imported ROMs. See
+indexed once you turn it on; it also verifies imported ROMs. See
 [games](games.md).
 
 By default every catalog downloads **everything** the provider has; each one has a filter to make it
@@ -161,10 +161,10 @@ They play one of two roles:
 
 **TVmaze** and **AniList** list their whole catalogue page by page, so arrgo keeps a **local copy**:
 every show TVmaze knows (about 90,000, a few minutes) and every anime on AniList (about 20,000, about 16
-minutes: AniList allows 30 calls a minute). The copy starts by itself when the provider is connected, is read again every day (TVmaze) or
+minutes: AniList allows 30 calls a minute). The copy is made only when you turn it on (**Keep a local copy** in the provider's panel), is read again every day (TVmaze) or
 week (AniList), and answers searches without asking the API; episodes and details are still asked live,
 and the copy answers if the API fails. Library scans do not wait for these copies. A copy whose
-first indexing failed is tried again at the next start (or with **Update now**). arrgo keeps to the
+first indexing failed is tried again with **Update now**. arrgo keeps to the
 providers' rate limits (AniList: under 30 calls a minute) and, when one still answers "too many
 requests", waits the time it asks for and goes on. Their state, an
 **Update now** button and **Turn off the local copy** / **Keep a local copy** are in the provider's

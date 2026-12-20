@@ -75,6 +75,12 @@ func TestLiveProviders(t *testing.T) {
 
 	w.post("/settings/providers/tvmaze/connect", url.Values{})
 	db := a.MetaDBs["tvmaze"]
+	// Connecting does not copy anything: the local copy is indexed only when turned on.
+	time.Sleep(100 * time.Millisecond)
+	if db.State(ctx, "last_sync") != "" || a.CatalogEnabled("tvmaze") {
+		t.Fatal("the local copy started by itself")
+	}
+	w.post("/settings/providers/tvmaze/local", url.Values{"enabled": {"on"}})
 	for i := 0; db.State(ctx, "last_sync") == ""; i++ {
 		if i > 100 {
 			t.Fatal("the local copy was not indexed")

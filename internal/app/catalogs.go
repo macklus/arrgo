@@ -37,12 +37,9 @@ type catalogDef struct {
 	// PrebuiltNote says what the prebuilt catalog holds and weighs.
 	PrebuiltNote string
 	// Live marks the local copy of a live provider (TVmaze, AniList): shown in that
-	// provider's panel instead of a tile of its own, on while the provider is connected
-	// (unless turned off), indexed by itself, and library scans do not wait for it.
+	// provider's panel instead of a tile of its own, usable while the provider is connected
+	// and its local copy turned on, and library scans do not wait for it.
 	Live bool
-	// Default marks a keyless catalog that is on from the first start while
-	// catalog.live_providers is on (unless an admin turned it off) and indexes by itself.
-	Default bool
 }
 
 var catalogDefs = []catalogDef{
@@ -70,7 +67,7 @@ var catalogDefs = []catalogDef{
 		About:    "Every anime AniList knows (about 20,000 series and films) with their romaji, English and native titles, MAL ids and popularity. Searches are answered from it; details are still asked live.",
 		Download: "about 450 pages of 50 anime (about 16 minutes: AniList allows 30 calls a minute)", Disk: "about 60 MB",
 		Every: 7 * 24 * time.Hour},
-	{Provider: "libretro", Label: "Retro games", Kinds: []core.MediaKind{core.KindGame}, Default: true,
+	{Provider: "libretro", Label: "Retro games", Kinds: []core.MediaKind{core.KindGame},
 		About:    "Every cartridge and disc game of about 40 retro platforms (NES to PS3, arcade, home computers) from the No-Intro, Redump and FBNeo lists in libretro-database, with years, developers and genres, and the hashes that mark imported ROMs and discs as verified dumps. No key needed.",
 		Download: "about 100 MB of game lists (a few minutes)", Disk: "about 200 MB",
 		Every: 7 * 24 * time.Hour},
@@ -128,12 +125,11 @@ func catalogDefOf(prov string) (catalogDef, bool) {
 func (a *App) CatalogEnabled(prov string) bool {
 	v := a.Repo.Setting(context.Background(), catalogKey(prov, "enabled"), "")
 	d, ok := catalogDefOf(prov)
+	// Every catalog, also the local copy of a live provider, is indexed only once the admin
+	// turns it on: nothing downloads or indexes by itself.
 	if ok && d.Live {
 		ld, ok := liveDefOf(prov)
-		return ok && v != "false" && a.liveOn(ld)()
-	}
-	if ok && d.Default && v == "" {
-		return a.Cfg.Catalog.LiveProviders
+		return ok && v == "true" && a.liveOn(ld)()
 	}
 	return v == "true"
 }
@@ -317,12 +313,6 @@ func (a *App) resumeCatalogs(ctx context.Context) {
 			continue
 		}
 		a.Log.Info("catalog first indexing started at start-up", "provider", d.Provider, "method", first)
-	}
-	// Local copies of connected live providers index themselves.
-	for _, d := range catalogDefs {
-		if d.Live || d.Default {
-			a.startLiveCopy(ctx, d.Provider)
-		}
 	}
 }
 

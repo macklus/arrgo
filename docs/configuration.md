@@ -40,7 +40,7 @@ Booleans accept `true/false/1/0`.
 | `catalog.openlibrary_require_cover` | `false` | Only Open Library works with a cover (about 10 times smaller). |
 | `catalog.prebuilt_url` | `https://github.com/macklus/arrgo/releases/download` | Where the prebuilt catalogs are published: `<url>/catalog-<provider>/manifest.json`. Empty turns the prebuilt downloads off. See [media providers](catalogs.md#prebuilt-catalogs). |
 | `catalog.autostart` | empty | Catalogs enabled at start-up, comma separated (`imdb`, `tmdb`, `musicbrainz`, `openlibrary`), e.g. `ARRGO_CATALOG_AUTOSTART=musicbrainz,openlibrary`. Their first indexing starts with arrgo, from the prebuilt catalog when one is published. A catalog an admin already turned on or off in the web is left as it is. See [media providers](catalogs.md#at-start-up). |
-| `catalog.live_providers` | `true` | The live providers that need no key (TVmaze, AniList, Anime-Lists, Deezer, ListenBrainz, BookBrainz, Steam, Wikidata) are connected from the first start, the local copies of TVmaze and AniList index by themselves, and so does the Retro games catalog. `false` (`ARRGO_CATALOG_LIVE_PROVIDERS=false`): they start disconnected; connect them in **Settings → Providers**. An admin's choice in the web always wins. See [live providers](catalogs.md#live-providers). |
+| `catalog.live_providers` | `true` | The live providers that need no key (TVmaze, AniList, Anime-Lists, Deezer, ListenBrainz, BookBrainz, Steam, Wikidata) are connected from the first start (searched live; nothing is downloaded or indexed until you turn on a catalog or a local copy). `false` (`ARRGO_CATALOG_LIVE_PROVIDERS=false`): they start disconnected; connect them in **Settings → Providers**. An admin's choice in the web always wins. See [live providers](catalogs.md#live-providers). |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |
@@ -49,7 +49,7 @@ Booleans accept `true/false/1/0`.
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
 | `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |
 | `media_servers` | none | Media servers seeded on first start. See [media servers](media-servers.md). |
-| `scan.interval_min` | `0` | Library rescan interval in minutes (0 = only at start-up and on demand: imports keep the library up to date). Aligned to the clock with the other background work. |
+| `scan.interval_min` | `0` | Library rescan interval in minutes (0 = only when asked: the setup's folders step and **Scan now**; imports keep the library up to date). arrgo never scans the library by itself at start-up. Aligned to the clock with the other background work. |
 | `scan.watch` | `false` | Watch root folders with fsnotify and rescan changed folders. Do not enable on NFS/SMB. |
 | `images.mode` | `ref` | Only `ref`: images are stored as provider references, never as bytes. |
 | `engine.tick_seconds` | `15` | Download tracking interval, only while something downloads or is processed. Idle, nothing is checked. |
