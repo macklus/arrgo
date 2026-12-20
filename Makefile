@@ -65,5 +65,5 @@ restart: ## inside the dev container: rebuild and restart the running arrgo
 reload: ## inside the dev container: apply what changed (static: nothing; views/code: rebuild + restart)
 	deploy/dev/reload.sh
 
-run: generate assets ## run arrgo with config.dev.yaml on :7879
+run: generate assets ## run arrgo with config.dev.yaml on :7890
 	go run ./cmd/arrgo -config $${ARRGO_CONFIG:-./config.dev.yaml}

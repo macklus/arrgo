@@ -1,6 +1,6 @@
 // Package fetch does HTTP in tiers: tier 1 is a client with a browser TLS fingerprint
 // (bogdanfinn/tls-client, Chrome profile); when a Cloudflare/DDoS-Guard challenge shows up,
-// tier 2 asks a FlareSolverr-compatible solver (trawl, Byparr) through its POST /v1 API.
+// tier 2 asks trawl (Cloudflare challenges and captchas) through its POST /v1 API.
 // The cookies and user agent of a solved challenge are stored per domain (cache.db) and
 // reused by tier 1, so later requests skip the solver while the clearance lasts.
 package fetch
@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Solver is a client of the FlareSolverr-compatible API (trawl, Byparr).
+// Solver is a client of trawl's API (the FlareSolverr protocol).
 type Solver struct {
 	URL  string // http://trawl:8191/v1
 	HTTP *http.Client

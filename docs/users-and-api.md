@@ -103,11 +103,11 @@ Base path `/api/v1`. JSON in and out. Errors: `{"error": "<message>"}` with the 
 Examples:
 
 ```sh
-curl -H "X-Api-Key: arrgo_..." http://localhost:7879/api/v1/profiles
-curl -H "X-Api-Key: arrgo_..." "http://localhost:7879/api/v1/lookup?kind=movie&term=arrival"
+curl -H "X-Api-Key: arrgo_..." http://localhost:7890/api/v1/profiles
+curl -H "X-Api-Key: arrgo_..." "http://localhost:7890/api/v1/lookup?kind=movie&term=arrival"
 curl -H "X-Api-Key: arrgo_..." -H "Content-Type: application/json" \
-     -d '{"key":"tmdb:329865","search":true}' http://localhost:7879/api/v1/movies
-curl -H "X-Api-Key: arrgo_..." http://localhost:7879/api/v1/queue
+     -d '{"key":"tmdb:329865","search":true}' http://localhost:7890/api/v1/movies
+curl -H "X-Api-Key: arrgo_..." http://localhost:7890/api/v1/queue
 ```
 
 ## Own Newznab/Torznab feed
@@ -115,7 +115,7 @@ curl -H "X-Api-Key: arrgo_..." http://localhost:7879/api/v1/queue
 `/api/v1/newznab/api` speaks enough Newznab/Torznab (`t=caps`, `t=search`, `t=movie`,
 `t=tvsearch`, `t=music`, `t=book`, with `q=`) for other tools (Sonarr, Radarr, another arrgo) to
 use arrgo's local index as an indexer: add it as a Torznab indexer with URL
-`http://arrgo:7879/api/v1/newznab/` and an arrgo API token as the key. Telegram items are not
+`http://arrgo:7890/api/v1/newznab/` and an arrgo API token as the key. Telegram items are not
 offered (only this instance's account can download them).
 
 Only admins may use it: the links it serves are the sources' own, which carry their API keys and

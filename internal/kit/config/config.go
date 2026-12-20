@@ -61,7 +61,7 @@ type Config struct {
 	DataDir   string `yaml:"data_dir"`   // /data
 
 	Solver struct {
-		URL string `yaml:"url"` // http://trawl:8191/v1 (FlareSolverr-compatible API)
+		URL string `yaml:"url"` // trawl: http://trawl:8191/v1
 	} `yaml:"solver"`
 
 	TMDB struct {
@@ -196,7 +196,7 @@ func Defaults() Config {
 	c.Mode = "serve"
 	c.Catalog.PrebuiltURL = "https://github.com/macklus/arrgo/releases/download"
 	c.Catalog.LiveProviders = true
-	c.Listen = ":7879"
+	c.Listen = ":7890"
 	c.LogLevel = "info"
 	c.ConfigDir = "/config"
 	c.DataDir = "/data"

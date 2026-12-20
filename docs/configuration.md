@@ -24,7 +24,7 @@ Booleans accept `true/false/1/0`.
 | Key | Default | Description |
 | --- | --- | --- |
 | `mode` | `serve` | `serve` runs the full application; `metanode` only maintains a metadata provider and publishes packs (see [packs](packs.md)). |
-| `listen` | `:7879` | HTTP listen address. |
+| `listen` | `:7890` | HTTP listen address. |
 | `secure_cookie` | `false` | Mark the session and CSRF cookies `Secure`. Set to `true` behind an HTTPS reverse proxy. |
 | `base_url` | empty | Public URL of the instance, used in links sent outside (feeds, iCal, notifications). Its host name is also accepted without login (see `allowed_hosts`). |
 | `allowed_hosts` | empty | Comma separated host names arrgo is reached under. Only checked with **no login**: IP addresses, `localhost`, single-label names and `.local`, `.lan`, `.home.arpa`, `.internal` names are always accepted; any other name must be listed here or in `base_url`. This stops a web page on another domain from driving arrgo through your browser (DNS rebinding). |
@@ -32,7 +32,7 @@ Booleans accept `true/false/1/0`.
 | `log_level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `config_dir` | `/config` | State folder: databases, Telegram sessions, keys, packs, backups, logs. |
 | `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |
-| `solver.url` | empty | FlareSolverr-compatible API used for Cloudflare challenges (trawl: `http://trawl:8191/v1`). |
+| `solver.url` | empty | trawl, the solver of Cloudflare challenges and captchas: `http://trawl:8191/v1` (the service in the compose files). The only solver arrgo supports. |
 | `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → Providers** takes precedence; without either, release builds use arrgo's shared key when a local movies/TV catalog is enabled. |
 | `catalog.imdb_min_votes` | `0` | Default minimum of IMDb votes of the local IMDb catalog (0 = everything, also unrated). Editable in Metadata providers. See [metadata providers](catalogs.md). |
 | `catalog.tmdb_min_popularity` | `0` | Default minimum TMDB popularity of the local TMDB catalog (0 = everything; one API call per title). |

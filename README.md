@@ -47,7 +47,7 @@ Only features that work today are listed here.
 - Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start; read every two hours by default, all at the same moment.
 - Local index (`index.db`) with full-text search; active searches by IMDb/TMDB id when the indexer supports them.
 - Identification of every indexed release in the metadata providers (kind, title, year, provider ids): local catalogs first, live providers a few a minute, one lookup per title; releases under translated or alternative titles are found by the library item they are; the Available page shows and filters it; library items found without provider ids get them later.
-- Requests with a Chrome TLS fingerprint (tls-client); Cloudflare challenges solved through trawl (FlareSolverr API) with the clearance cookies reused per domain.
+- Requests with a Chrome TLS fingerprint (tls-client); Cloudflare challenges and captchas solved through trawl with the clearance cookies reused per domain.
 
 ### Downloads
 - qBittorrent: magnets and `.torrent` links (fetched by arrgo), category, save path, seeding limits, remote path mapping, removal after seeding.
@@ -127,7 +127,7 @@ Requirements: Docker with Compose v2 and make.
 
 ```sh
 make up      # starts arrgo, trawl, qBittorrent, Jackett and Jellyfin and opens a shell in arrgo
-             # arrgo is already running: http://localhost:7879 → the setup (access, library folders)
+             # arrgo is already running: http://localhost:7890 → the setup (access, library folders)
 # inside the shell:
 reload.sh    # apply changes: CSS/JS need only a browser refresh, views and code are rebuilt and
              # arrgo restarts if the build succeeds (`make logs` on the host follows its log)
@@ -135,7 +135,7 @@ exit         # leaving the shell stops everything
 make clean   # removes volumes, local images and build artifacts
 ```
 
-Ports (localhost only): arrgo 7879, qBittorrent 8080, Jackett 9117, Jellyfin 8096, trawl 8191.
+Ports (localhost only): arrgo 7890, qBittorrent 8080, Jackett 9117, Jellyfin 8096, trawl 8191.
 
 Installation for real use: [`docs/getting-started.md`](docs/getting-started.md).
 

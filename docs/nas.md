@@ -17,7 +17,7 @@ services:
     image: ghcr.io/macklus/arrgo:latest     # or :dev for the development build
     container_name: arrgo
     restart: unless-stopped
-    ports: ["7879:7879"]
+    ports: ["7890:7890"]
     volumes:
       - /volume1/docker/arrgo:/config       # databases, keys, tools (yt-dlp), backups
       - /volume1/data:/data                 # downloads and media on the SAME share (hardlinks)
@@ -29,7 +29,7 @@ services:
 
 No `command:`, no `/src` volume and no `ARRGO_CONFIG` pointing into `/src`: the image runs arrgo
 by itself with `/config/config.yaml` (optional; without it the defaults and `ARRGO_*` variables
-apply). Then open `http://<nas>:7879` from your local network for the setup.
+apply). Then open `http://<nas>:7890` from your local network for the setup.
 
 ## What runs in the background
 

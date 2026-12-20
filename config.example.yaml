@@ -1,7 +1,7 @@
 # arrgo configuration. Every key can be overridden with an ARRGO_* environment variable
 # (YAML path in upper case joined by "_", e.g. ARRGO_TMDB_API_KEY). See docs/configuration.md.
 mode: serve            # serve | metanode
-listen: ":7879"
+listen: ":7890"
 secure_cookie: false   # true behind a reverse proxy with HTTPS
 base_url: ""           # public URL, e.g. https://arrgo.example.com (feeds, iCal, notifications)
 log_level: info        # debug | info | warn | error
@@ -10,7 +10,7 @@ data_dir: /data
 # Users and API tokens are managed from the web; the first start opens /setup.
 
 solver:
-  url: http://trawl:8191/v1   # FlareSolverr-compatible API (trawl, Byparr)
+  url: http://trawl:8191/v1   # trawl: Cloudflare challenges and captchas
 
 # Profiles, root folders and media servers below are only seeded on the first start.
 # After that, manage them from Settings in the web.

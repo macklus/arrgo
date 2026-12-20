@@ -5,11 +5,11 @@ services:
     restart: unless-stopped
     user: "${PUID}:${PGID}"
     ports:
-      - ${ARRGO_PORT}:7879
+      - ${ARRGO_PORT}:7890
     environment:
       - TZ=${TZ}
       - ARRGO_CONFIG=/config/config.yaml
-      - ARRGO_SOLVER_URL=http://trawl:8191/v1   # Cloudflare and captchas (FlareSolverr-compatible API)
+      - ARRGO_SOLVER_URL=http://trawl:8191/v1   # trawl: Cloudflare challenges and captchas
     logging:
       driver: json-file
       options:

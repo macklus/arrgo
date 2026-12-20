@@ -74,7 +74,7 @@ The skeleton was written without access to dependencies and partly in Spanish. F
 - Make sure `internal/web/sessionstore.go` satisfies `scs.Store` and `scs.CtxStore`.
 - Missing tests: `internal/store` (migrations of the 3 DBs in a temp file), `internal/web` (setup → login → access to `/`, CSRF rejects a POST without token, viewer cannot open `/settings`, API without token → 401).
 - First version of README **Features**/**Roadmap** and the `docs/` files listed above (filled with what exists; sections for later iterations marked as planned).
-- `make check` and `make it` green, and `make up` starts and serves `/setup` at `http://localhost:7879`.
+- `make check` and `make it` green, and `make up` starts and serves `/setup` at `http://localhost:7890`.
 
 ## 7. Code rules
 

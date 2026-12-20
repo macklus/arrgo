@@ -1,6 +1,6 @@
 # Dev config for the test compose. No real secrets.
 mode: serve
-listen: ":7879"
+listen: ":7890"
 secure_cookie: false
 config_dir: /config
 data_dir: /data

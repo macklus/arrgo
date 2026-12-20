@@ -465,3 +465,10 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   or a periodic scan when configured); no catalog or local copy indexes unless an admin turned it
   on (the `Default` catalog flag is gone; live providers stay connected for live searches).
 - Rejected: a config switch for the start-up scan (the owner wants it never).
+
+## 2026-12-20 — Port 7890, trawl only
+
+- Port: arrgo listens on 7890 by default (replaces 7879), inside and outside the container.
+- Solver: trawl is the only solver arrgo supports for Cloudflare challenges and captchas for now;
+  the docs no longer offer FlareSolverr or Byparr (they speak the same protocol but are not
+  tested).

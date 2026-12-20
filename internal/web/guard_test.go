@@ -10,9 +10,9 @@ import (
 func TestHostAllowed(t *testing.T) {
 	s := &Server{allowedHosts: allowedHostList("https://arrgo.example.org/", []string{"media.example.net"})}
 	for host, want := range map[string]bool{
-		"192.168.1.10:7879": true, "[::1]:7879": true, "localhost:7879": true, "nas:7879": true,
+		"192.168.1.10:7890": true, "[::1]:7890": true, "localhost:7890": true, "nas:7890": true,
 		"nas.local": true, "arrgo.lan": true, "box.home.arpa": true, "arrgo.example.org": true,
-		"media.example.net:443": true, "evil.example": false, "rebind.attacker.com:7879": false,
+		"media.example.net:443": true, "evil.example": false, "rebind.attacker.com:7890": false,
 	} {
 		if got := s.hostAllowed(host); got != want {
 			t.Errorf("hostAllowed(%q) = %v, want %v", host, got, want)

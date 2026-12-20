@@ -12,7 +12,7 @@ Registry: `ghcr.io/macklus/arrgo`, tagged with the version (`1.2.3`, `1.2`, `1`)
 (pre-releases only get their own tag).
 
 ```sh
-docker run -d --name arrgo -p 7879:7879 -v ./config:/config -v /mnt/nas/data:/data ghcr.io/macklus/arrgo:latest
+docker run -d --name arrgo -p 7890:7890 -v ./config:/config -v /mnt/nas/data:/data ghcr.io/macklus/arrgo:latest
 ```
 
 `deploy/docker-compose.prod.yml` is an example with arrgo and trawl, written for a NAS stack that
@@ -21,7 +21,7 @@ already runs qBittorrent: it reads its settings from variables (`PUID`, `PGID`, 
 example from an `.env` file next to it, and expects a `qbittorrent` service in the same project
 (remove it from `depends_on` otherwise). See [Running on a NAS](nas.md) for a minimal project.
 
-arrgo listens on port 7879. Every setting can also be given as an `ARRGO_*` variable
+arrgo listens on port 7890. Every setting can also be given as an `ARRGO_*` variable
 (see [configuration](configuration.md)).
 
 ## First run: the setup
@@ -82,7 +82,7 @@ Your own key avoids depending on the shared one (which TMDB could rate-limit or 
 1. Create an account at <https://www.themoviedb.org/signup> and confirm the e-mail.
 2. Open <https://www.themoviedb.org/settings/api> → **Create** → **Developer**, accept the terms.
 3. The form asks for an application: **Type of use** "Personal", **Application name** "arrgo",
-   **Application URL** `http://localhost:7879` (or the address of your arrgo), **Application summary**
+   **Application URL** `http://localhost:7890` (or the address of your arrgo), **Application summary**
    "Personal media library manager", and your contact details. Personal keys are approved at once.
 4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → Providers → Metadata
    providers → TMDB** (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`). To go back to the shared key, tick

@@ -1,4 +1,4 @@
-# Test environment. `make up` starts it (arrgo listens on http://localhost:7879) and opens a shell in
+# Test environment. `make up` starts it (arrgo listens on http://localhost:7890) and opens a shell in
 # `arrgo`; leaving the shell stops everything.
 # `make clean` removes volumes and local images to start from scratch.
 name: arrgo-dev
@@ -9,7 +9,7 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.dev
     working_dir: /src
-    command: ["/src/deploy/dev/arrgo-dev.sh"]   # builds and runs arrgo on :7879; `reload.sh` inside applies changes
+    command: ["/src/deploy/dev/arrgo-dev.sh"]   # builds and runs arrgo on :7890; `reload.sh` inside applies changes
     init: true
     environment:
       ARRGO_AUTOSTART: ${ARRGO_AUTOSTART:-1}
@@ -21,7 +21,7 @@ services:
       ARRGO_IT_JACKETT: http://jackett:9117
       ARRGO_IT_TRAWL: http://trawl:8191/v1
     ports:
-      - "7879:7879"
+      - "7890:7890"
     volumes:
       - .:/src
       - gomod:/go/pkg/mod
@@ -30,7 +30,7 @@ services:
       - arrgo-data:/data
     depends_on: [trawl, qbittorrent, jackett, jellyfin]
 
-  trawl:                            # Cloudflare / captchas, FlareSolverr-compatible API on :8191/v1
+  trawl:                            # Cloudflare challenges and captchas, API on :8191/v1
     image: ghcr.io/germondai/trawl:1.9.2
     shm_size: 1gb
     environment:
