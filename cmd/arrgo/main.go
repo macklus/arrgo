@@ -31,6 +31,15 @@ func main() {
 		fmt.Println(version)
 		return
 	}
+	if flag.NArg() > 0 {
+		// The usual cause: the development compose file (docker-compose.yml, `command:
+		// /src/deploy/dev/arrgo-dev.sh`) used with the arrgo image, which holds no source.
+		fmt.Fprintf(os.Stderr, "arrgo: unexpected argument %q.\n"+
+			"This image runs arrgo by itself: remove `command:` from your compose file.\n"+
+			"The repository's docker-compose.yml is the development environment and needs the source\n"+
+			"tree mounted at /src; to run arrgo use deploy/docker-compose.prod.yml.\n", flag.Arg(0))
+		os.Exit(2)
+	}
 	if err := run(*cfgPath); err != nil {
 		slog.Error("arrgo failed", "err", err)
 		os.Exit(1)
@@ -44,6 +53,9 @@ func run(cfgPath string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: parseLevel(cfg.LogLevel)}))
 	slog.SetDefault(log)
+	if _, err := os.Stat(cfgPath); err != nil {
+		log.Warn("config file not found: using the defaults and ARRGO_* variables", "path", cfgPath)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -162,7 +163,11 @@ func New(o Options) *Server {
 	// Static files outside the session group: they never load or save a session.
 	staticFS, _ := fs.Sub(views.Static, "static")
 	if dir := os.Getenv("ARRGO_DEV_STATIC_DIR"); dir != "" {
-		staticFS = os.DirFS(dir) // dev container: CSS/JS edits show on a browser refresh
+		if _, err := os.Stat(filepath.Join(dir, "arrgo.css")); err == nil {
+			staticFS = os.DirFS(dir) // dev container: CSS/JS edits show on a browser refresh
+		} else {
+			o.Log.Warn("ARRGO_DEV_STATIC_DIR has no arrgo.css: using the built-in files", "dir", dir)
+		}
 	}
 	e.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
 	ui.GET("/setup", s.setupForm, s.localOnly)

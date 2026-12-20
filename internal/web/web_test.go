@@ -387,6 +387,7 @@ func TestStaticAssetsFromDevDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "app.css"), []byte("/* edited */"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	os.WriteFile(filepath.Join(dir, "arrgo.css"), []byte("/* design */"), 0o644)
 	t.Setenv("ARRGO_DEV_STATIC_DIR", dir)
 	ts, _ := testServer(t)
 	resp, err := http.Get(ts.URL + "/static/app.css")
@@ -397,5 +398,20 @@ func TestStaticAssetsFromDevDir(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || string(body) != "/* edited */" {
 		t.Fatalf("dev static: %d %q", resp.StatusCode, body)
+	}
+}
+
+// A dev static folder that is not there (the arrgo image run with the development compose
+// file) falls back to the built-in files.
+func TestStaticAssetsDevDirMissing(t *testing.T) {
+	t.Setenv("ARRGO_DEV_STATIC_DIR", filepath.Join(t.TempDir(), "missing"))
+	ts, _ := testServer(t)
+	resp, err := http.Get(ts.URL + "/static/arrgo.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("built-in static: %d", resp.StatusCode)
 	}
 }

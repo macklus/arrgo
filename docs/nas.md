@@ -2,6 +2,35 @@
 
 arrgo is built so that a NAS can spin its disks down when nobody is using it.
 
+## Installing on a NAS (Synology and others)
+
+Use **`deploy/docker-compose.prod.yml`** (Container Manager → Project, or `docker compose`),
+not the repository's `docker-compose.yml`: that one is the development environment, which builds
+arrgo from the source tree mounted at `/src`. With the arrgo image it finds no source, and arrgo
+stops at once explaining it (`unexpected argument "/src/deploy/dev/arrgo-dev.sh"`).
+
+A minimal project for a Synology (adjust the `/volume1/...` folders):
+
+```yaml
+services:
+  arrgo:
+    image: ghcr.io/macklus/arrgo:latest     # or :dev for the development build
+    container_name: arrgo
+    restart: unless-stopped
+    ports: ["7878:7878"]
+    volumes:
+      - /volume1/docker/arrgo:/config       # databases, keys, tools (yt-dlp), backups
+      - /volume1/data:/data                 # downloads and media on the SAME share (hardlinks)
+  trawl:                                    # Cloudflare and captchas
+    image: ghcr.io/germondai/trawl:1.9.2
+    restart: unless-stopped
+    shm_size: 1gb
+```
+
+No `command:`, no `/src` volume and no `ARRGO_CONFIG` pointing into `/src`: the image runs arrgo
+by itself with `/config/config.yaml` (optional; without it the defaults and `ARRGO_*` variables
+apply). Then open `http://<nas>:7878` from your local network for the setup.
+
 ## What runs in the background
 
 All periodic work is aligned to the wall clock, so jobs with related intervals wake up at the
