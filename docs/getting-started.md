@@ -49,8 +49,9 @@ be claimed by whoever finds it first:
    that option, turn off the automatic scanning of Plex or Jellyfin (or stop them) and refresh the
    library from them once the rename ends: otherwise they rescan every renamed folder several
    times. See [library language](library.md#library-language).
-3. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb is ticked
-   by default: minutes, no key, and it lets arrgo use its shared TMDB key). Each shows what it
+3. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb, MusicBrainz
+   and Open Library are ticked by default: no key needed, movies and series, music and books from
+   the start; IMDb also lets arrgo use its shared TMDB key). Each shows what it
    downloads, its database size and its filter; the free space where `/config` lives is shown below.
    TMDB asks for your own key. **Continue** starts the first indexing of the ticked catalogs in the
    background; **Skip for now** leaves them off (Settings → Providers → Metadata providers later). See

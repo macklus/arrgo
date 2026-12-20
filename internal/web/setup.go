@@ -188,6 +188,9 @@ func (s *Server) saveLanguage(c *echo.Context) error {
 
 // setupCatalogsForm offers the local catalogs before the library folders, so the first scan
 // identifies the library against them. Without catalogs (tests) the step is skipped.
+// setupDefaultCatalogs are ticked in the setup when no catalog is enabled yet.
+var setupDefaultCatalogs = []string{"imdb", "musicbrainz", "openlibrary"}
+
 func (s *Server) setupCatalogsForm(c *echo.Context) error {
 	if ok, err := s.setupAdmin(c, stepCatalogs); !ok {
 		return err
@@ -205,7 +208,11 @@ func (s *Server) setupCatalogsForm(c *echo.Context) error {
 		any = any || cat.Enabled
 	}
 	if !any {
-		f.Pick["imdb"] = true // minutes, no key, and it enables the shared TMDB key
+		// Movies and series, music and books out of the box: no key needed, and IMDb also
+		// enables the shared TMDB key.
+		for _, p := range setupDefaultCatalogs {
+			f.Pick[p] = true
+		}
 	}
 	return render(c, http.StatusOK, views.SetupCatalogs(s.page(c, "Local catalogs"), f))
 }

@@ -12,7 +12,7 @@ border means connected (with its state: titles stored, indexing, updating); a gr
 
 Connecting a provider downloads its complete catalog to this server. Titles found in your sources are
 then recognised locally, without asking the provider every time, and arrgo can use its shared TMDB key.
-The setup offers the catalogs before the library folders (IMDb ticked by default); the library scan of
+The setup offers the catalogs before the library folders (IMDb, MusicBrainz and Open Library ticked by default); the library scan of
 each kind waits until its catalog's first indexing ends.
 
 

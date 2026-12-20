@@ -152,7 +152,8 @@ func TestSetupCatalogs(t *testing.T) {
 	resp.Body.Close()
 	page := string(b)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Step 3 of 4") || !strings.Contains(page, `name="cat_imdb" checked`) ||
-		strings.Contains(page, `name="cat_openlibrary" checked`) || !strings.Contains(page, `name="tmdb_api_key"`) {
+		!strings.Contains(page, `name="cat_musicbrainz" checked`) || !strings.Contains(page, `name="cat_openlibrary" checked`) ||
+		strings.Contains(page, `name="cat_tmdb" checked`) || !strings.Contains(page, `name="tmdb_api_key"`) {
 		t.Fatalf("catalogs step: %d %s", resp.StatusCode, page)
 	}
 	post := func(form url.Values) (*http.Response, string) {
