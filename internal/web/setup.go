@@ -355,7 +355,7 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 	if c.FormValue("skip") == "" {
 		roots, _ := s.App.RootFolders(ctx, "")
 		profiles, _ := s.App.Profiles(ctx)
-		f := views.SetupLibraryForm{Monitor: formBool(c, "monitor"), Indexing: s.catalogsIndexing(ctx)}
+		f := views.SetupLibraryForm{Monitor: formBool(c, "monitor"), ScanNow: formBool(c, "scan_now"), Indexing: s.catalogsIndexing(ctx)}
 		var save []store.RootFolder
 		failed := false
 		for _, k := range setupKinds {
@@ -398,7 +398,7 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 		if err := s.App.SetSetting(ctx, "scan.monitor_found", boolText(f.Monitor)); err != nil {
 			return err
 		}
-		if s.B != nil && s.B.AfterSetup != nil && len(save) > 0 {
+		if s.B != nil && s.B.AfterSetup != nil && len(save) > 0 && f.ScanNow {
 			go s.B.AfterSetup(context.WithoutCancel(ctx))
 			msg := "Setup complete: your library folders are being scanned (see Settings → Library tools)."
 			if idx := s.catalogsIndexing(ctx); len(idx) > 0 {

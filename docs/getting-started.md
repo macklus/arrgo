@@ -57,8 +57,11 @@ be claimed by whoever finds it first:
    writable; leave one empty to skip that kind. **Browse** opens a list of the folders inside the
    typed path (`/data` when empty): click a folder to open it and use it, `..` to go up, **Done** to
    close the list. **Monitor everything found** makes the items found on
-   disk monitored (searched for missing parts and upgrades). **Finish and scan library** saves them
-   and scans in the background; **Skip for now** finishes without touching folders. The folders of a
+   disk monitored (searched for missing parts and upgrades). **Scan the library now** (off by
+   default) scans them in the background when the setup ends; off, nothing is scanned until you
+   use **Scan all root folders** in Settings → Library tools (a scan reads every folder and checks
+   each video, which loads a NAS for a while). **Finish** saves the folders; **Skip for now**
+   finishes without touching folders. With the scan on, the folders of a
    kind whose catalog is still in its first indexing are scanned when it finishes (movies and TV wait
    for IMDb or TMDB, music for MusicBrainz, books for Open Library, games for the Retro games catalog), so they are identified against
    the catalog instead of being left without a match; the page says which catalogs are indexing.

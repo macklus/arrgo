@@ -49,7 +49,7 @@ Booleans accept `true/false/1/0`.
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
 | `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |
 | `media_servers` | none | Media servers seeded on first start. See [media servers](media-servers.md). |
-| `scan.interval_min` | `0` | Library rescan interval in minutes (0 = only when asked: the setup's folders step and **Scan now**; imports keep the library up to date). arrgo never scans the library by itself at start-up. Aligned to the clock with the other background work. |
+| `scan.interval_min` | `0` | Library rescan interval in minutes (0 = only when asked: the setup's folders step (with **Scan the library now** ticked) and **Scan all root folders** in Settings → Library tools; imports keep the library up to date). arrgo never scans the library by itself at start-up. Aligned to the clock with the other background work. |
 | `scan.watch` | `false` | Watch root folders with fsnotify and rescan changed folders. Do not enable on NFS/SMB. |
 | `images.mode` | `ref` | Only `ref`: images are stored as provider references, never as bytes. |
 | `engine.tick_seconds` | `15` | Download tracking interval, only while something downloads or is processed. Idle, nothing is checked. |

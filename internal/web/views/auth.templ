@@ -46,6 +46,7 @@ type SetupFolder struct {
 type SetupLibraryForm struct {
 	Folders  []SetupFolder
 	Monitor  bool
+	ScanNow  bool // scan the library folders when the setup ends (off: never by itself)
 	Error    string
 	Indexing []string // catalogs running their first indexing (started in the previous step)
 }
@@ -261,10 +262,11 @@ templ SetupLibrary(p Page, f SetupLibraryForm) {
 			<small>Paths as arrgo sees them (inside the container).</small>
 			<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border)">
 				<label><input type="checkbox" name="monitor" checked?={ f.Monitor }/><span>Monitor everything found<br/><small>Search for missing episodes, albums and upgrades.</small></span></label>
+				<label><input type="checkbox" name="scan_now" checked?={ f.ScanNow }/><span>Scan the library now<br/><small>Reads every folder above and checks each video, which loads a NAS for a while. Off: nothing is scanned; start it later from Settings → Library tools → Scan all root folders.</small></span></label>
 			</div>
 			<div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
 				<button type="submit" name="skip" value="1" class="ghost" formnovalidate>Skip for now</button>
-				<button type="submit" class="primary">Finish and scan library</button>
+				<button type="submit" class="primary">Finish</button>
 			</div>
 		</form>
 	}
