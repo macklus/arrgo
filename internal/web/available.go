@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media/tv"
+	"github.com/macklus/arrgo/internal/search"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
@@ -127,4 +130,140 @@ func (s *Server) episodeTitles(ctx context.Context, items []store.IndexedItem) m
 		}
 	}
 	return out
+}
+
+// availableItem loads an indexed release and what it was identified as.
+func (s *Server) availableItem(c *echo.Context) (store.IndexedItem, store.Ident, error) {
+	ctx := c.Request().Context()
+	it, err := s.B.Index.Item(ctx, paramInt(c, "id"))
+	if err != nil {
+		return it, store.Ident{}, err
+	}
+	idents, err := s.B.Index.Idents(ctx, []string{it.Subject})
+	if err != nil {
+		return it, store.Ident{}, err
+	}
+	id, ok := idents[it.Subject]
+	if !ok || id.Status != store.IdentMatched || id.Key == "" {
+		return it, id, errors.New("this release is not identified yet: search its title instead")
+	}
+	return it, id, nil
+}
+
+// identEntity is what a release was identified as, with every provider id known for it.
+func identEntity(id store.Ident) core.Entity {
+	e := core.Entity{Kind: id.Kind, Title: id.Title, Year: id.Year, IDs: map[string]string{}}
+	for p, v := range id.IDs {
+		e.IDs[p] = v
+	}
+	if p, v, ok := strings.Cut(id.Key, ":"); ok {
+		e.IDs[p] = v
+	}
+	return e
+}
+
+// availableBack is the Available page the action came from.
+func availableBack(c *echo.Context) string {
+	if b := c.FormValue("back"); strings.HasPrefix(b, "/available") {
+		return b
+	}
+	return "/available"
+}
+
+// availableDownload downloads one indexed release: its title is added to the library when it
+// is not there (a series without monitoring the rest of it), and this very release is sent
+// to the download client, for the episode or season it holds.
+func (s *Server) availableDownload(c *echo.Context) error {
+	ctx := c.Request().Context()
+	back := availableBack(c)
+	it, id, err := s.availableItem(c)
+	if err != nil {
+		return s.redirect(c, back, err.Error())
+	}
+	lib, ok := search.InLibrary(ctx, s.App, identEntity(id))
+	if !ok {
+		monitor := "none" // a series: only what is downloaded from here
+		if _, eid, err := s.addToLibrary(c, id.Kind, id.Key, it.Parsed.Platform, monitor, false); err != nil {
+			return s.redirect(c, back, err.Error())
+		} else if lib, err = s.App.Entity(ctx, eid); err != nil {
+			return err
+		}
+	}
+	target := lib
+	if lib.Kind == core.KindTV {
+		if target, err = s.episodeOf(ctx, lib, it.Parsed); err != nil {
+			return s.redirect(c, entityURL(lib), err.Error())
+		}
+	}
+	if err := s.B.Engine.GrabItem(ctx, target.ID, it.ID); err != nil {
+		return s.redirect(c, entityURL(lib), "Download failed: "+err.Error())
+	}
+	return s.redirect(c, entityURL(lib), it.Title+": sent to the download client.")
+}
+
+// episodeOf is the episode of a series a release holds: its episode, or the first episode of
+// the season for a season pack (the pack's other episodes are placed with it).
+func (s *Server) episodeOf(ctx context.Context, series core.Entity, p core.Parsed) (core.Entity, error) {
+	if p.Season == 0 {
+		return core.Entity{}, errors.New("the release does not say which season it holds: use the series' interactive search")
+	}
+	eps, err := s.App.Entities(ctx, store.EntityFilter{ParentID: series.ID, Season: p.Season})
+	if err != nil {
+		return core.Entity{}, err
+	}
+	var first *core.Entity
+	for i := range eps {
+		ep := &eps[i]
+		if ep.Season != p.Season {
+			continue
+		}
+		if !p.FullSeason && p.Episode > 0 && ep.Episode == p.Episode {
+			return *ep, nil
+		}
+		if first == nil || ep.Episode < first.Episode {
+			first = ep
+		}
+	}
+	if (p.FullSeason || p.Episode == 0) && first != nil {
+		return *first, nil
+	}
+	return core.Entity{}, fmt.Errorf("season %d episode %d is not in the series' episode list yet", p.Season, p.Episode)
+}
+
+// availableSeries marks a whole series for download: added with every season monitored, or,
+// already in the library, every episode monitored; then everything missing is searched.
+func (s *Server) availableSeries(c *echo.Context) error {
+	ctx := c.Request().Context()
+	back := availableBack(c)
+	_, id, err := s.availableItem(c)
+	if err != nil {
+		return s.redirect(c, back, err.Error())
+	}
+	if id.Kind != core.KindTV {
+		return s.redirect(c, back, "This release is not a series.")
+	}
+	lib, ok := search.InLibrary(ctx, s.App, identEntity(id))
+	if !ok {
+		ent, eid, err := s.addToLibrary(c, core.KindTV, id.Key, "", "all", true)
+		if err != nil {
+			return s.redirect(c, back, err.Error())
+		}
+		return s.redirect(c, fmt.Sprintf("/%s/%d", kindPaths[core.KindTV], eid), views.EntityTitle(ent)+" added with every season: what the sources have is being downloaded, the rest as it shows up.")
+	}
+	_ = s.App.SetMonitored(ctx, lib.ID, true)
+	eps, _ := s.App.Entities(ctx, store.EntityFilter{ParentID: lib.ID})
+	for _, ep := range eps {
+		if ep.Season > 0 && !ep.Monitored {
+			_ = s.App.SetMonitored(ctx, ep.ID, true)
+		}
+	}
+	if err := s.B.Engine.EnsureJobs(ctx, lib.ID); err != nil {
+		return err
+	}
+	go func() {
+		if err := s.B.Engine.SearchEntity(context.WithoutCancel(ctx), lib.ID, true); err != nil {
+			s.Log.Warn("whole series search", "entity_id", lib.ID, "err", err)
+		}
+	}()
+	return s.redirect(c, entityURL(lib), views.EntityTitle(lib)+": every season monitored; searching what is missing.")
 }

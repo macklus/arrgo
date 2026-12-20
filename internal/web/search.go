@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -169,45 +170,57 @@ func (s *Server) newHit(ctx context.Context, u store.User, e core.Entity, key st
 // searchAdd adds a search result to the library, monitored, and searches it at once: what
 // the sources have is downloaded now, anything else as soon as it shows up.
 func (s *Server) searchAdd(c *echo.Context) error {
-	ctx := c.Request().Context()
 	k := core.MediaKind(c.FormValue("kind"))
 	if !k.Valid() {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown kind")
 	}
 	back := "/search?q=" + url.QueryEscape(c.FormValue("q"))
-	ent, err := s.lookupEntity(ctx, k, strings.TrimSpace(c.FormValue("key")))
+	ent, id, err := s.addToLibrary(c, k, strings.TrimSpace(c.FormValue("key")), c.FormValue("platform"), "all", true)
 	if err != nil {
 		return s.redirect(c, back, err.Error())
 	}
-	if ent.Extra == nil {
-		ent.Extra = map[string]string{}
-	}
-	if k == core.KindGame {
-		pl, ok := platform.BySlug(c.FormValue("platform"))
-		if !ok {
-			return s.redirect(c, back, "Choose the game's platform on its add page.")
-		}
-		ent.Extra["platform"] = pl.Slug
-	}
-	ent.Monitored = true
-	if k == core.KindTV {
-		applyMonitorOption(&ent, "all")
-	}
-	roots, _ := s.App.RootFolders(ctx, k)
-	if len(roots) == 0 {
-		return s.redirect(c, back, "Add a root folder for "+kindName(k)+" first (Settings → Root folders).")
-	}
-	ent.RootID = roots[0].ID
-	id, err := s.B.Engine.Add(ctx, ent, true)
-	if err != nil {
-		return s.redirect(c, back, "Cannot add: "+err.Error())
-	}
-	s.Log.Info("added", "kind", k, "title", ent.Title, "entity_id", id, "by", currentUser(c).Username, "from", "search")
 	msg := views.EntityTitle(ent) + " added: it is downloaded as soon as a source has it."
 	if c.FormValue("available") == "true" {
 		msg = views.EntityTitle(ent) + " added: downloading the best release."
 	}
 	return s.redirect(c, fmt.Sprintf("/%s/%d", kindPaths[k], id), msg)
+}
+
+// addToLibrary adds a title of the content databases to the library by its provider key,
+// monitored, in the kind's first root folder. A series is monitored as monitor says ("all",
+// "none"...); a game needs its platform. With search, what the sources have is searched now.
+func (s *Server) addToLibrary(c *echo.Context, k core.MediaKind, key, plat, monitor string, search bool) (core.Entity, int64, error) {
+	ctx := c.Request().Context()
+	ent, err := s.lookupEntity(ctx, k, key)
+	if err != nil {
+		return ent, 0, err
+	}
+	if ent.Extra == nil {
+		ent.Extra = map[string]string{}
+	}
+	if k == core.KindGame {
+		pl, ok := platform.BySlug(plat)
+		if !ok {
+			return ent, 0, errors.New("choose the game's platform on its add page")
+		}
+		ent.Extra["platform"] = pl.Slug
+	}
+	ent.Monitored = true
+	if k == core.KindTV {
+		ent.Extra["monitor"] = monitor
+		applyMonitorOption(&ent, monitor)
+	}
+	roots, _ := s.App.RootFolders(ctx, k)
+	if len(roots) == 0 {
+		return ent, 0, fmt.Errorf("add a root folder for %s first (Settings → Root folders)", kindName(k))
+	}
+	ent.RootID = roots[0].ID
+	id, err := s.B.Engine.Add(ctx, ent, search)
+	if err != nil {
+		return ent, 0, fmt.Errorf("cannot add: %w", err)
+	}
+	s.Log.Info("added", "kind", k, "title", ent.Title, "entity_id", id, "by", currentUser(c).Username)
+	return ent, id, nil
 }
 
 func kindName(k core.MediaKind) string {

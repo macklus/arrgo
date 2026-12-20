@@ -288,6 +288,9 @@ templ AvailablePage(p Page, v Available) {
 							</label>
 						</th>
 						<th scope="col"><span class="col-filter"><span>Seen</span></span></th>
+						if p.Can("admin") {
+							<th scope="col"><span class="col-filter"><span>Get it</span></span></th>
+						}
 					</tr>
 				</thead>
 				<tbody>
@@ -330,6 +333,11 @@ templ AvailablePage(p Page, v Available) {
 							<td data-label="Size">{ humanSize(r.Size) }</td>
 							<td data-label="Source">{ r.Source }</td>
 							<td data-label="Seen"><small>{ when(r.SeenAt) }</small></td>
+							if p.Can("admin") {
+								<td data-label="Get it">
+									@availableActions(p, v, r)
+								</td>
+							}
 						</tr>
 					}
 				</tbody>
@@ -350,5 +358,29 @@ templ AvailablePage(p Page, v Available) {
 				<a class="btn" href={ templ.SafeURL(v.Filter.pageURL(v.Filter.Page+1)) }>Older</a>
 			}
 		</nav>
+	}
+}
+
+// availableActions are the buttons of a release: download it (its title is added to the
+// library when needed) and, for a series, mark the whole series for download. A release not
+// identified yet can only be searched by its title.
+templ availableActions(p Page, v Available, r AvailableRow) {
+	if r.identified() {
+		<span class="acts" style="display: flex; gap: 6px; flex-wrap: wrap">
+			<form method="post" action={ templ.SafeURL(fmt.Sprintf("/available/%d/download", r.ID)) }>
+				@csrfField(p)
+				<input type="hidden" name="back" value={ v.Filter.pageURL(v.Filter.Page) }/>
+				<button type="submit" class="primary" title="Add its title to the library if needed and download this release">Download</button>
+			</form>
+			if r.Ident.Kind == "tv" {
+				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/available/%d/series", r.ID)) } data-confirm={ "Download every season of " + identLabel(r.Ident) + "?" }>
+					@csrfField(p)
+					<input type="hidden" name="back" value={ v.Filter.pageURL(v.Filter.Page) }/>
+					<button type="submit" title="Monitor every season and download what is missing, now and as it shows up">Whole series</button>
+				</form>
+			}
+		</span>
+	} else if t := r.Parsed.Title; t != "" {
+		<a class="btn ghost" href={ templ.SafeURL("/search?q=" + url.QueryEscape(t)) } title="Not identified yet: find the title and add it from the search">Search</a>
 	}
 }

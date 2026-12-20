@@ -33,6 +33,18 @@ when the series is in your library (the title comes from its metadata), otherwis
 provider's page and its key, such as `tmdb:550`), *Waiting* while it is not checked yet and *Not
 found* when no provider knows it; see [Identification](identification.md).
 
+**Get it** (admins) acts on an identified release:
+
+- **Download** sends this very release to the download client. Its title is added to the library
+  first when it is not there; a series is added without monitoring its other episodes, so only
+  what you download from here is fetched. An episode goes to that episode, a season pack to its
+  season.
+- **Whole series** (series only) adds the series with every season monitored (or, already in the
+  library, monitors every episode) and searches everything missing: what the sources have is
+  downloaded now, the rest as it shows up.
+
+A release not identified yet offers **Search**, which opens the search with its title.
+
 ## Torznab (Jackett, Prowlarr) and Newznab
 
 | Field | Meaning |
