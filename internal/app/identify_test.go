@@ -79,7 +79,7 @@ func TestIndexedReleasesIdentified(t *testing.T) {
 	}
 	p := get("/available")
 	// Identified releases can be downloaded; the one nobody knows can only be searched.
-	for _, want := range []string{"3 identified (75%) as 2 titles", `href="/search?q=Nobody`} {
+	for _, want := range []string{"3 identified (75%) as 2 titles", `href="/search?kind=movie&amp;q=Nobody`} {
 		if !strings.Contains(p, want) {
 			t.Errorf("available page lacks %q", want)
 		}

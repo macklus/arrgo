@@ -70,7 +70,7 @@ func TestAvailableDownloadAndWholeSeries(t *testing.T) {
 	}
 	page := w.page("/available")
 	if strings.Count(page, `aria-label="Download this release"`) != 1 || strings.Count(page, `aria-label="Download the whole series"`) != 1 ||
-		!strings.Contains(page, `href="/search?q=Unknown`) || !strings.Contains(page, ">Dark (2017)</a>") || !strings.Contains(page, `<td data-label="Type">Series</td>`) {
+		!strings.Contains(page, `href="/search?kind=tv&amp;q=Unknown`) || !strings.Contains(page, ">Dark (2017)</a>") || !strings.Contains(page, `<td data-label="Type">Series</td>`) {
 		t.Fatalf("available actions: %s", page)
 	}
 	rows, _ := a.Index.Browse(ctx, store.ItemFilter{Limit: 10})

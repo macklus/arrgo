@@ -6,6 +6,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,6 +79,7 @@ func (c *Chain) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error)
 	var last error = ErrNotConfigured
 	for _, p := range provs {
 		res, err := p.Lookup(ctx, q)
+		res = ofKind(res, q.Kind)
 		if err == nil && len(res) > 0 {
 			markKeyed(p, res)
 			return res, nil
@@ -89,6 +91,15 @@ func (c *Chain) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error)
 		}
 	}
 	return nil, last
+}
+
+// ofKind keeps the results of the kind searched for (results that do not say their kind are
+// kept): a provider serving several kinds must not answer a movie search with a book.
+func ofKind(res []core.Entity, k core.MediaKind) []core.Entity {
+	if k == "" {
+		return res
+	}
+	return slices.DeleteFunc(res, func(e core.Entity) bool { return e.Kind != "" && e.Kind != k })
 }
 
 // gameResults is how many results each provider adds to a game search.
@@ -106,6 +117,7 @@ func (c *Chain) lookupAll(ctx context.Context, q core.Query, provs []core.Metada
 			last = err
 			continue
 		}
+		res = ofKind(res, q.Kind)
 		if len(res) > gameResults {
 			res = res[:gameResults]
 		}

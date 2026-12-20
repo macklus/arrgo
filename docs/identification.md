@@ -17,6 +17,9 @@ This runs in the background, by itself; there is nothing to set up.
   downloaded from there; the others only searched. The line above the table shows how far
   the identification has got: how many releases are identified, as how many titles, and how many
   titles are still waiting.
+- **Only titles of the same type.** A release is looked up among titles of its own type: a movie
+  is never identified as a book or an album with the same name, even when a provider answers
+  with one. The only exception is the movie → series fallback below.
 - **The type is corrected.** A release without a category or episode markers is guessed as a
   movie; if no provider knows it as a movie but one knows it as a series, it is shown as a series.
 - **Retention keeps them.** Releases identified as an item of your library are not dropped by

@@ -111,3 +111,16 @@ func TestGateOff(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A search only returns titles of the kind asked for, whatever a provider answers.
+func TestLookupKeepsTheKind(t *testing.T) {
+	p := &fakeProv{name: "mixed", lookup: []core.Entity{
+		{Kind: core.KindBook, Title: "Dark (novel)"},
+		{Kind: core.KindTV, Title: "Dark"},
+		{Title: "Kind not said"},
+	}}
+	res, err := (&Chain{Providers: []core.MetadataProvider{p}}).Lookup(context.Background(), core.Query{Kind: core.KindTV, Text: "dark"})
+	if err != nil || len(res) != 2 || res[0].Title != "Dark" || res[1].Title != "Kind not said" {
+		t.Fatalf("%+v %v", res, err)
+	}
+}

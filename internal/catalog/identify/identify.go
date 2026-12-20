@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -415,6 +416,9 @@ func Lookup(ctx context.Context, provs []core.MetadataProvider, p core.Parsed) (
 				continue
 			}
 			answered = true
+			// Only titles of the kind asked for: a provider serving several kinds must not
+			// turn a movie into a book.
+			res = slices.DeleteFunc(res, func(e core.Entity) bool { return e.Kind != "" && e.Kind != k })
 			if r, ok := media.Identify(res, p); ok {
 				return r, prov, k, nil
 			}

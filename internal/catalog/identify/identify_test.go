@@ -323,3 +323,24 @@ func TestLibraryItemsIdentified(t *testing.T) {
 		t.Fatalf("checked items looked up again at once")
 	}
 }
+
+// careless answers any query with its titles, whatever kind was asked for.
+type careless struct{ fakeProv }
+
+func (c *careless) Lookup(context.Context, core.Query) ([]core.Entity, error) { return c.ents, nil }
+
+// A movie is only identified as a movie (or, failing that, a series): a provider that answers
+// with a book of the same title does not identify it.
+func TestIdentifiesOnlyTheSameKind(t *testing.T) {
+	p := &careless{fakeProv{name: "mixed", kinds: []core.MediaKind{core.KindMovie, core.KindTV, core.KindBook},
+		ents: []core.Entity{{Kind: core.KindBook, Title: "Dune", Year: 2021, IDs: map[string]string{"olid": "OL1W"}}}}}
+	_, prov, _, err := Lookup(context.Background(), []core.MetadataProvider{p}, core.Parsed{Kind: core.KindMovie, Title: "Dune", Year: 2021})
+	if err != nil || prov != nil {
+		t.Fatalf("a movie identified as a book: %v %v", prov, err)
+	}
+	p.ents = append(p.ents, core.Entity{Kind: core.KindMovie, Title: "Dune", Year: 2021, IDs: map[string]string{"tmdb": "438631"}})
+	r, prov, k, err := Lookup(context.Background(), []core.MetadataProvider{p}, core.Parsed{Kind: core.KindMovie, Title: "Dune", Year: 2021})
+	if err != nil || prov == nil || k != core.KindMovie || r.IDs["tmdb"] != "438631" {
+		t.Fatalf("movie: %+v %v %s %v", r, prov, k, err)
+	}
+}

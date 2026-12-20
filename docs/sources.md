@@ -43,7 +43,8 @@ The icons at the end of each row (every user, viewers too) act on an identified 
   library, monitors every episode) and searches everything missing: what the sources have is
   downloaded now, the rest as it shows up.
 
-A release not identified yet offers **Search** (magnifier), which opens the search with its title.
+A release not identified yet offers **Search** (magnifier), which opens the search with its title,
+limited to its type (a movie is looked up among movies only).
 
 ## Torznab (Jackett, Prowlarr) and Newznab
 

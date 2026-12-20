@@ -375,7 +375,7 @@ templ availableActions(p Page, v Available, r AvailableRow) {
 			}
 		</span>
 	} else if t := r.Parsed.Title; t != "" {
-		<a class="ib" href={ templ.SafeURL("/search?q=" + url.QueryEscape(t)) } title="Not identified yet: find the title in the search" aria-label="Search this title" style="display: inline-flex; align-items: center; justify-content: center">
+		<a class="ib" href={ templ.SafeURL(searchURL("/search", t, string(r.Parsed.Kind))) } title="Not identified yet: find the title in the search" aria-label="Search this title" style="display: inline-flex; align-items: center; justify-content: center">
 			@iconSearch("16")
 		</a>
 	}
