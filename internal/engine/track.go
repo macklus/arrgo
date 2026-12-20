@@ -6,58 +6,93 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/textnorm"
 )
 
-// Run ticks the engine every interval and runs the backlog search every backlog interval.
+// Run tracks downloads and runs the backlog search.
+//
+// It only ticks (every tick) while something is in progress: a download, a post-processing
+// or a search. When nothing is, it sleeps until the earliest delayed search is due or Wake is
+// called (a grab, a failure), so an idle instance does not read the database at all. The
+// backlog search (every backlog) and the seeding cleanup (every cycle) run aligned to the
+// clock with the rest of the background work, not at start.
 func (e *Engine) Run(ctx context.Context, tick, backlog time.Duration) {
-	e.Tick(ctx) // resume work left by a restart
-	t := time.NewTicker(tick)
-	defer t.Stop()
-	var bl <-chan time.Time
-	if backlog > 0 {
-		b := time.NewTicker(backlog)
-		defer b.Stop()
-		bl = b.C
-		go e.Backlog(ctx)
+	e.mu.Lock()
+	if e.wake == nil {
+		e.wake = make(chan struct{}, 1)
 	}
+	wake := e.wake
+	e.mu.Unlock()
+	go schedule.Every(ctx, schedule.Cycle, e.CleanupSeeded)
+	go schedule.Every(ctx, backlog, e.Backlog)
 	for {
+		active, next := e.Tick(ctx) // the first one resumes work left by a restart
+		var timer <-chan time.Time
+		switch {
+		case active:
+			timer = time.After(tick)
+		case !next.IsZero():
+			timer = time.After(max(time.Until(next), time.Second))
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
-			e.Tick(ctx)
-		case <-bl:
-			go e.Backlog(ctx)
+		case <-wake:
+		case <-timer: // nil when idle with nothing delayed: only Wake or the end
 		}
 	}
 }
 
-// Tick tracks downloads, processes finished ones and retries delayed searches.
-func (e *Engine) Tick(ctx context.Context) {
+// Wake makes the tracking loop look at the jobs now (after a grab, a failure, a delay).
+func (e *Engine) Wake() {
+	e.mu.Lock()
+	if e.wake == nil {
+		e.wake = make(chan struct{}, 1)
+	}
+	w := e.wake
+	e.mu.Unlock()
+	select {
+	case w <- struct{}{}:
+	default:
+	}
+}
+
+// Tick tracks downloads, processes finished ones and retries delayed searches. It reports
+// whether something is still in progress, and when the earliest delayed search is due.
+func (e *Engine) Tick(ctx context.Context) (active bool, next time.Time) {
 	jobs, err := e.App.Jobs(ctx, 0, core.StateWanted, core.StateSearching, core.StateGrabbed, core.StateDownloading,
 		core.StateDownloaded, core.StateVerifying, core.StateUnpacking, core.StateImporting)
 	if err != nil {
 		e.Log.Error("load jobs", "err", err)
-		return
+		return true, time.Time{}
 	}
 	for i := range jobs {
 		j := &jobs[i]
 		switch j.State {
 		case core.StateWanted:
-			if !j.WaitUntil.IsZero() && !e.now().Before(j.WaitUntil) {
+			if j.WaitUntil.IsZero() {
+				continue
+			}
+			if !e.now().Before(j.WaitUntil) {
 				go e.searchLater(j.ID)
+				active = true
+			} else if next.IsZero() || j.WaitUntil.Before(next) {
+				next = j.WaitUntil
 			}
 		case core.StateSearching:
+			active = true
 			// A search interrupted by a restart: back to wanted.
 			if !e.isBusy(j.ID) && e.now().Sub(j.UpdatedAt) > 10*time.Minute {
 				j.State = core.StateWanted
 				_ = e.App.SaveJob(ctx, j)
 			}
 		case core.StateGrabbed, core.StateDownloading:
+			active = true
 			e.track(ctx, j)
 		default: // downloaded, verifying, unpacking, importing
+			active = true
 			if e.claim(j.ID) {
 				go func(j store.JobRow) {
 					defer e.release(j.ID)
@@ -66,7 +101,7 @@ func (e *Engine) Tick(ctx context.Context) {
 			}
 		}
 	}
-	e.cleanupSeeded(ctx)
+	return active, next
 }
 
 func (e *Engine) isBusy(id int64) bool {
@@ -106,6 +141,7 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 		e.Log.Warn("download status", "job_id", j.ID, "client", j.Client, "err", err)
 		return
 	}
+	prev := j.State
 	if j.State == core.StateGrabbed {
 		_ = j.Move(core.StateDownloading)
 	}
@@ -113,6 +149,7 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 		e.Fail(ctx, j, "download failed: "+p.Message, true)
 		return
 	}
+	changed := j.State != prev || p.Percent != j.Progress
 	if p.Percent > j.Progress+0.01 || j.ProgressAt.IsZero() {
 		j.ProgressAt = e.now()
 	}
@@ -138,12 +175,15 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 		e.Fail(ctx, j, "stalled: no progress for "+e.StalledAfter.String(), true)
 		return
 	}
+	if !changed {
+		return // no write while a download is paused or waiting for peers
+	}
 	_ = e.App.SaveJob(ctx, j)
 	e.publish(j, j.Release.Title)
 }
 
-// cleanupSeeded removes imported torrents whose seeding goals are met.
-func (e *Engine) cleanupSeeded(ctx context.Context) {
+// CleanupSeeded removes imported torrents whose seeding goals are met.
+func (e *Engine) CleanupSeeded(ctx context.Context) {
 	if e.RemoveAfterSeeding == nil || !e.RemoveAfterSeeding() || e.Router == nil {
 		return
 	}

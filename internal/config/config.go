@@ -74,6 +74,9 @@ type Config struct {
 	Telegram struct {
 		APIID   int    `yaml:"api_id"`   // from https://my.telegram.org
 		APIHash string `yaml:"api_hash"` // from https://my.telegram.org
+		// LiveUpdates reads a channel as soon as Telegram pushes a new message, instead of
+		// with the other sources every cycle (keeps the connection open: off for NAS use).
+		LiveUpdates bool `yaml:"live_updates"`
 	} `yaml:"telegram"`
 
 	Profiles     []quality.Profile `yaml:"profiles"`
@@ -180,10 +183,10 @@ func Defaults() Config {
 	c.LogLevel = "info"
 	c.ConfigDir = "/config"
 	c.DataDir = "/data"
-	c.Scan.IntervalMin = 360
+	c.Scan.IntervalMin = 0 // imports update the library; scans run at start, on demand or with watch
 	c.Images.Mode = "ref"
 	c.Engine.TickSeconds = 15
-	c.Engine.BacklogIntervalMin = 360
+	c.Engine.BacklogIntervalMin = 720
 	c.Engine.NotifyWindowSec = 30
 	c.Engine.StalledMin = 360
 	c.Index.RetentionDays = 180

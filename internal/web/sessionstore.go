@@ -56,16 +56,7 @@ func (s *SQLiteStore) DeleteCtx(ctx context.Context, token string) error {
 	return err
 }
 
-// Cleanup deletes expired sessions every interval until ctx is cancelled.
-func (s *SQLiteStore) Cleanup(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			_, _ = s.W.ExecContext(ctx, `DELETE FROM sessions WHERE expiry < julianday('now')`)
-		}
-	}
+// Cleanup deletes the expired sessions.
+func (s *SQLiteStore) Cleanup(ctx context.Context) {
+	_, _ = s.W.ExecContext(ctx, `DELETE FROM sessions WHERE expiry < julianday('now')`)
 }

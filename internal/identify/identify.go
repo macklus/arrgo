@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/store"
@@ -70,6 +71,7 @@ type Identifier struct {
 	window      time.Time // start of the current minute of live lookups
 	liveUsed    int
 	lastLibrary time.Time
+	lastExpire  time.Time
 	running     bool
 	last        Report
 }
@@ -149,10 +151,13 @@ func (x *Identifier) Running() bool {
 	return x.running
 }
 
-// Run makes passes every interval, at once when woken, and back to back while titles wait.
-func (x *Identifier) Run(ctx context.Context, every time.Duration) {
-	if every <= 0 {
-		every = time.Minute
+// Run makes a pass at start, then only when woken (new items indexed, a scan) and once a
+// day on the aligned background cycle (retries of titles not found, the library). While
+// titles wait it goes on: at once for the catalogs, a minute later for the live providers'
+// next allowance. With nothing to do it does not touch the databases.
+func (x *Identifier) Run(ctx context.Context, daily time.Duration) {
+	if daily <= 0 {
+		daily = 24 * time.Hour
 	}
 	x.mu.Lock()
 	if x.wake == nil {
@@ -162,19 +167,27 @@ func (x *Identifier) Run(ctx context.Context, every time.Duration) {
 	x.mu.Unlock()
 	for ctx.Err() == nil {
 		rep := x.Pass(ctx)
-		wait := every
-		if rep.Local >= x.batch() && rep.LastErr == "" {
-			wait = time.Second // more titles waiting
+		var more <-chan time.Time
+		switch {
+		case rep.LastErr != "":
+		case rep.Local >= x.batch():
+			more = time.After(time.Second) // more titles waiting for the catalogs
+		case rep.Live > 0:
+			more = time.After(time.Minute) // the live providers' next allowance
 		}
-		t := time.NewTimer(wait)
+		t := time.NewTimer(time.Until(schedule.Next(x.now(), daily)))
 		select {
 		case <-ctx.Done():
 			t.Stop()
 			return
 		case <-wake:
-			t.Stop()
+		case <-more:
 		case <-t.C:
+			x.mu.Lock()
+			x.lastLibrary, x.lastExpire = time.Time{}, time.Time{} // the daily pass looks at everything
+			x.mu.Unlock()
 		}
+		t.Stop()
 	}
 }
 
@@ -232,7 +245,7 @@ func (x *Identifier) Pass(ctx context.Context) Report {
 	}
 	rep.Duration = time.Since(start)
 	if rep.Local+rep.Live+rep.Library > 0 {
-		x.log().Info("identification pass", "local", rep.Local, "live", rep.Live, "matched", rep.Matched,
+		x.log().Debug("identification pass", "local", rep.Local, "live", rep.Live, "matched", rep.Matched,
 			"library", rep.Library, "took", rep.Duration.Round(time.Millisecond))
 	}
 	x.mu.Lock()
@@ -251,8 +264,17 @@ func (x *Identifier) pass(ctx context.Context, rep *Report) error {
 			break
 		}
 	}
-	if _, err := x.Index.ExpireIdents(ctx, x.now().Add(-x.retryAfter())); err != nil {
-		return err
+	// Titles not found are tried again after a while: looked at once a day, not every pass.
+	x.mu.Lock()
+	expire := x.now().Sub(x.lastExpire) >= 24*time.Hour
+	if expire {
+		x.lastExpire = x.now()
+	}
+	x.mu.Unlock()
+	if expire {
+		if _, err := x.Index.ExpireIdents(ctx, x.now().Add(-x.retryAfter())); err != nil {
+			return err
+		}
 	}
 	var found []store.Ident
 
@@ -316,9 +338,9 @@ func (x *Identifier) pass(ctx context.Context, rep *Report) error {
 		x.Identified(ctx, found)
 	}
 
-	// 3. The library, every half hour (or after a scan).
+	// 3. The library, once a day (or after a scan).
 	x.mu.Lock()
-	due := x.App.DB != nil && x.now().Sub(x.lastLibrary) >= 30*time.Minute
+	due := x.App.DB != nil && x.now().Sub(x.lastLibrary) >= 24*time.Hour
 	if due {
 		x.lastLibrary = x.now()
 	}

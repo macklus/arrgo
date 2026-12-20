@@ -24,6 +24,7 @@ import (
 func TestPrivateTelegramChannel(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Engine.TickSeconds = 1
+	cfg.Telegram.LiveUpdates = true
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a, err := New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")

@@ -17,6 +17,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/parse"
 	"github.com/macklus/arrgo/internal/store"
 )
@@ -262,13 +263,13 @@ func (m *Manager) backfill(ctx context.Context, p *poller) {
 		if len(items) > 0 {
 			prevFirst = items[0].GUID
 		}
-		stored, err := m.store(ctx, p.comp.ID, p.kind, items)
+		_, fresh, err := m.store(ctx, p.comp.ID, p.kind, items)
 		if err != nil {
 			finish(err.Error())
 			return
 		}
-		if len(stored) > 0 && m.OnNew != nil {
-			m.OnNew(ctx, stored)
+		if len(fresh) > 0 && m.OnNew != nil {
+			m.OnNew(ctx, fresh)
 		}
 		m.setStatus(p, func(s *Status) { s.Loaded += len(items) })
 		if next == "" {
@@ -341,14 +342,16 @@ func (m *Manager) setStatus(p *poller, fn func(*Status)) {
 func (m *Manager) run(ctx context.Context, p *poller) {
 	interval := time.Duration(p.comp.Interval) * time.Second
 	if interval <= 0 {
-		interval = 15 * time.Minute
+		interval = schedule.Cycle
 	}
 	failures := 0
 	for {
-		wait := interval
 		m.setStatus(p, func(s *Status) { s.Polling = true })
 		n, err := m.PollOnce(ctx, p)
 		now := time.Now()
+		// Polls are aligned to the wall clock: every source with the same interval is read at
+		// the same instant, so the disks wake once per cycle.
+		wait := time.Until(schedule.Next(now, interval))
 		if err != nil {
 			failures++
 			wait = backoff(m.MinBackoff, m.MaxBackoff, failures)
@@ -356,8 +359,15 @@ func (m *Manager) run(ctx context.Context, p *poller) {
 			if errors.As(err, &ra) && ra.After > wait {
 				wait = ra.After
 			}
-			m.Log.Warn("poll failed", "source", p.comp.Name, "err", err, "retry_in", wait)
+			if failures == 1 {
+				m.Log.Warn("poll failed", "source", p.comp.Name, "err", err, "retry_in", wait)
+			} else {
+				m.Log.Debug("poll failed again", "source", p.comp.Name, "failures", failures, "err", err, "retry_in", wait)
+			}
 		} else {
+			if failures > 0 {
+				m.Log.Info("source back", "source", p.comp.Name)
+			}
 			failures = 0
 		}
 		// A source with a backlog (the history of a Telegram channel) goes on soon, and is
@@ -407,7 +417,7 @@ func (m *Manager) PollOnce(ctx context.Context, p *poller) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	stored, err := m.store(ctx, p.comp.ID, p.kind, items)
+	_, stored, err := m.store(ctx, p.comp.ID, p.kind, items)
 	if err != nil {
 		return 0, err
 	}
@@ -424,10 +434,12 @@ func (m *Manager) PollOnce(ctx context.Context, p *poller) (int, error) {
 	return len(items), nil
 }
 
-// store parses and upserts items, returning them with their index rows.
-func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind, items []core.Item) ([]store.IndexedItem, error) {
+// store parses and upserts items. It returns them all, and apart the ones not indexed
+// before (only those are announced: a feed that returns the same releases every time
+// triggers nothing).
+func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind, items []core.Item) (all, fresh []store.IndexedItem, err error) {
 	if len(items) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	each(len(items), func(i int) {
 		items[i].SourceID = sourceID
@@ -435,15 +447,19 @@ func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind
 			items[i].Parsed = p
 		}
 	})
-	if err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
-		return nil, err
+	idx, err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion())
+	if err != nil {
+		return nil, nil, err
 	}
-	out := make([]store.IndexedItem, len(items))
 	now := time.Now()
+	all = make([]store.IndexedItem, len(items))
 	for i, it := range items {
-		out[i] = store.IndexedItem{Item: it, SeenAt: now}
+		all[i] = store.IndexedItem{Item: it, SeenAt: now}
 	}
-	return out, nil
+	for _, i := range idx {
+		fresh = append(fresh, all[i])
+	}
+	return all, fresh, nil
 }
 
 // Search runs an active search on every running source that supports it, stores the
@@ -479,7 +495,7 @@ func (m *Manager) Search(ctx context.Context, q core.Query) ([]store.IndexedItem
 			if kind == "" {
 				kind = q.Kind
 			}
-			stored, err := m.store(sctx, p.comp.ID, kind, items)
+			stored, _, err := m.store(sctx, p.comp.ID, kind, items)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -541,7 +557,7 @@ func (m *Manager) reparsePass(ctx context.Context) {
 				items[i].Parsed = core.Parsed{Title: stale[i].Title}
 			}
 		})
-		if err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
+		if _, err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion()); err != nil {
 			m.Log.Warn("reparse failed", "err", err)
 			return
 		}

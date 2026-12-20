@@ -76,6 +76,7 @@ type Engine struct {
 
 	mu   sync.Mutex
 	busy map[int64]bool
+	wake chan struct{}
 }
 
 func (e *Engine) now() time.Time {
@@ -535,6 +536,7 @@ func (e *Engine) searchJob(ctx context.Context, j *store.JobRow, active bool) er
 	if !res.WaitUntil.IsZero() {
 		j.State, j.WaitUntil = core.StateWanted, res.WaitUntil
 		j.Error = "delayed by the profile until " + res.WaitUntil.Format("2006-01-02 15:04")
+		defer e.Wake() // the tracking loop sleeps until then
 		return e.App.SaveJob(ctx, j)
 	}
 	for _, r := range res.Ranked {
@@ -608,6 +610,7 @@ func (e *Engine) grab(ctx context.Context, j *store.JobRow, t target, r core.Rel
 	e.Log.Info("grabbed", "job_id", j.ID, "entity_id", t.ent.ID, "release", r.Title, "client", client.Name())
 	e.publish(j, t.label())
 	e.announce(ctx, core.EventGrab, "Grabbed "+t.label(), r.Title)
+	e.Wake() // start tracking it
 	return nil
 }
 
@@ -646,6 +649,7 @@ func (e *Engine) Fail(ctx context.Context, j *store.JobRow, reason string, block
 		// by the failing step), the next tick searches it.
 		j.WaitUntil = e.now()
 		_ = e.App.SaveJob(ctx, j)
+		e.Wake()
 		go func(id int64) {
 			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()

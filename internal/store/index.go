@@ -52,11 +52,18 @@ func subjectCol(p core.Parsed) string {
 const batchSize = 1000
 
 // UpsertParsed stores items with the given parser version, in batches of ~1000 per transaction.
-// Existing (source_id, guid) rows are refreshed (seeders, size) but keep their id and seen_at.
-func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer int) error {
+// Existing (source_id, guid) rows are refreshed (seeders, size) but keep their id and seen_at;
+// rows where nothing changed are not written at all, so a poll that brings nothing new does
+// not write to the disk. It returns the indexes in items of the rows that were not stored yet.
+func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer int) (fresh []int, err error) {
 	for start := 0; start < len(items); start += batchSize {
 		end := min(start+batchSize, len(items))
 		err := x.Tx(ctx, func(tx *sql.Tx) error {
+			exists, err := tx.PrepareContext(ctx, `SELECT 1 FROM items WHERE source_id = ? AND guid = ?`)
+			if err != nil {
+				return err
+			}
+			defer exists.Close()
 			stmt, err := tx.PrepareContext(ctx, `INSERT INTO items(source_id, guid, title, title_norm, size, published_at, source_ref,
 				kind, year, season, episode, quality, codec, lang, grp, parsed_ver, seeders, info_url, proper, extra_json, audio, subs, subject, seen_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
@@ -65,12 +72,23 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 					season = excluded.season, episode = excluded.episode, quality = excluded.quality, codec = excluded.codec,
 					lang = excluded.lang, grp = excluded.grp, parsed_ver = excluded.parsed_ver, seeders = excluded.seeders,
 					info_url = excluded.info_url, proper = excluded.proper, extra_json = excluded.extra_json,
-					audio = excluded.audio, subs = excluded.subs, subject = excluded.subject`)
+					audio = excluded.audio, subs = excluded.subs, subject = excluded.subject
+				WHERE items.title IS NOT excluded.title OR items.size IS NOT excluded.size
+					OR items.source_ref IS NOT excluded.source_ref OR items.seeders IS NOT excluded.seeders
+					OR items.parsed_ver IS NOT excluded.parsed_ver OR items.kind IS NOT excluded.kind
+					OR items.subject IS NOT excluded.subject OR items.info_url IS NOT excluded.info_url`)
 			if err != nil {
 				return err
 			}
 			defer stmt.Close()
-			for _, it := range items[start:end] {
+			for i, it := range items[start:end] {
+				var one int
+				switch err := exists.QueryRowContext(ctx, it.SourceID, it.GUID).Scan(&one); {
+				case errors.Is(err, sql.ErrNoRows):
+					fresh = append(fresh, start+i)
+				case err != nil:
+					return err
+				}
 				p := it.Parsed
 				ex, _ := json.Marshal(itemExtra{Episodes: p.Episodes, FullSeason: p.FullSeason, AirDate: p.AirDate,
 					Absolute: p.Absolute, Artist: p.Artist, Author: p.Author, Platform: p.Platform, ParsedName: p.Title})
@@ -87,15 +105,16 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 			return nil
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return fresh, nil
 }
 
 // Upsert implements core.IndexRepo with parser version 0 (callers that parse use UpsertParsed).
 func (x Index) Upsert(ctx context.Context, items []core.Item) error {
-	return x.UpsertParsed(ctx, items, 0)
+	_, err := x.UpsertParsed(ctx, items, 0)
+	return err
 }
 
 const itemCols = `id, source_id, guid, title, coalesce(size, 0), coalesce(published_at, 0), source_ref, coalesce(kind, ''),
@@ -215,10 +234,11 @@ func (x Index) Cursor(ctx context.Context, sourceID int64) (string, error) {
 	return c.String, err
 }
 
-// SetCursor implements core.IndexRepo.
+// SetCursor implements core.IndexRepo. An unchanged cursor is not written.
 func (x Index) SetCursor(ctx context.Context, sourceID int64, cursor string) error {
 	_, err := x.W.ExecContext(ctx, `INSERT INTO source_cursors(source_id, cursor, last_poll_at) VALUES (?, ?, unixepoch())
-		ON CONFLICT(source_id) DO UPDATE SET cursor = excluded.cursor, last_poll_at = excluded.last_poll_at`, sourceID, cursor)
+		ON CONFLICT(source_id) DO UPDATE SET cursor = excluded.cursor, last_poll_at = excluded.last_poll_at
+		WHERE source_cursors.cursor IS NOT excluded.cursor`, sourceID, cursor)
 	return err
 }
 

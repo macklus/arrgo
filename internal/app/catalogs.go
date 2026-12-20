@@ -309,11 +309,10 @@ func (a *App) resumeCatalogs(ctx context.Context) {
 	}
 }
 
-// catalogLoop keeps the enabled catalogs that finished their first indexing up to date.
-func (a *App) catalogLoop(ctx context.Context) {
-	t := time.NewTicker(time.Hour)
-	defer t.Stop()
-	for {
+// updateCatalogs updates the enabled catalogs that finished their first indexing and whose
+// refresh interval passed. It runs on the background cycle.
+func (a *App) updateCatalogs(ctx context.Context) {
+	{
 		for _, d := range catalogDefs {
 			db := a.MetaDBs[d.Provider]
 			if db == nil || !a.CatalogEnabled(d.Provider) {
@@ -323,11 +322,6 @@ func (a *App) catalogLoop(ctx context.Context) {
 			if last > 0 && time.Since(time.Unix(last, 0)) >= d.Every && a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") == "" {
 				_ = a.StartCatalog(d.Provider)
 			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
 		}
 	}
 }

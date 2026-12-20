@@ -399,7 +399,7 @@ templ CatalogStatus(p Page, c Catalog) {
 	<div id={ "catalog-status-" + c.Provider }
 		if c.Running {
 			hx-get={ "/settings/providers/" + c.Provider + "/status" }
-			hx-trigger="every 5s"
+			hx-trigger="every 5s [document.visibilityState==='visible']"
 			hx-swap="outerHTML"
 		}
 	>

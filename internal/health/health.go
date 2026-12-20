@@ -5,6 +5,7 @@ package health
 import (
 	"context"
 	"fmt"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"log/slog"
 	"net"
 	"net/url"
@@ -116,7 +117,7 @@ func (c *Checker) Run(ctx context.Context) []Check {
 	for _, r := range roots {
 		kinds[r.Kind] = true
 		name := "Root folder " + r.Path
-		if err := r.Writable(); err != nil {
+		if err := r.CanWrite(); err != nil {
 			add(name, Error, "Not writable: "+err.Error())
 			continue
 		}
@@ -245,17 +246,16 @@ func (c *Checker) Run(ctx context.Context) []Check {
 	return out
 }
 
-// Loop runs the checks every interval (first after a short delay so pollers can start).
+// Loop runs the checks once shortly after start, then on the aligned background cycle, at
+// the same moment as the sources are read: no separate wake-up of the disks.
 func (c *Checker) Loop(ctx context.Context, every time.Duration) {
 	t := time.NewTimer(30 * time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			c.Run(ctx)
-			t.Reset(every)
-		}
+	select {
+	case <-ctx.Done():
+		t.Stop()
+		return
+	case <-t.C:
+		c.Run(ctx)
 	}
+	schedule.Every(ctx, every, func(ctx context.Context) { c.Run(ctx) })
 }

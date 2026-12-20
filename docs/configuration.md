@@ -43,14 +43,15 @@ Booleans accept `true/false/1/0`.
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |
 | `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials from my.telegram.org. Can also be entered in **Settings → Telegram** (step 1); the file wins. See [Telegram](telegram.md). |
+| `telegram.live_updates` | `false` | Read a channel as soon as Telegram pushes a new message. Off: channels are read with the other sources every cycle, and the connection is not kept busy. |
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
 | `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |
 | `media_servers` | none | Media servers seeded on first start. See [media servers](media-servers.md). |
-| `scan.interval_min` | `360` | Library rescan interval in minutes (0 = only at start-up and on demand). |
+| `scan.interval_min` | `0` | Library rescan interval in minutes (0 = only at start-up and on demand: imports keep the library up to date). Aligned to the clock with the other background work. |
 | `scan.watch` | `false` | Watch root folders with fsnotify and rescan changed folders. Do not enable on NFS/SMB. |
 | `images.mode` | `ref` | Only `ref`: images are stored as provider references, never as bytes. |
-| `engine.tick_seconds` | `15` | Download tracking interval. |
-| `engine.backlog_interval_min` | `360` | Interval of the backlog search: every monitored item that is missing or below the cutoff is searched actively on the sources. |
+| `engine.tick_seconds` | `15` | Download tracking interval, only while something downloads or is processed. Idle, nothing is checked. |
+| `engine.backlog_interval_min` | `720` | Interval of the backlog search: every monitored item that is missing or below the cutoff is searched actively on the sources. |
 | `engine.notify_window_seconds` | `30` | Media server notifications for one folder are grouped in this window. |
 | `engine.stalled_minutes` | `360` | A download without progress for this long fails. |
 | `index.retention_days` | `180` | Indexed items that match nothing (by title or by [identification](identification.md)) are dropped after this many days. |

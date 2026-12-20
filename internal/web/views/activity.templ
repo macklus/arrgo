@@ -31,7 +31,7 @@ type SourceStatus struct {
 // reloads itself every 5 seconds.
 templ SourceItems(id int64, st SourceStatus) {
 	if st.Polling || st.Loading {
-		<td id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s" hx-swap="outerHTML">
+		<td id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML">
 			{ fmt.Sprint(st.Items) }
 			if st.Loading {
 				<span class="hint" role="status">loading all… { fmt.Sprint(st.Loaded) } read</span>
@@ -59,7 +59,7 @@ templ Queue(p Page, rows []QueueRow) {
 		<div class="toolbar">
 			<span class="live">Auto-refresh every 3 s</span>
 		</div>
-		<div id="queue" class="box" hx-get="/ui/queue" hx-trigger="every 3s" hx-swap="innerHTML">
+		<div id="queue" class="box" hx-get="/ui/queue" hx-trigger="every 3s [document.visibilityState==='visible']" hx-swap="innerHTML">
 			@QueueTable(p, rows)
 		</div>
 	}
@@ -292,7 +292,7 @@ templ ComponentForm(p Page, seg, table string, c store.Component, spec registry.
 				<p><label>Check interval (seconds) <input name="interval" type="number" min="3600" value={ fmt.Sprint(c.Interval) }/></label></p>
 			}
 			if table == "sources" {
-				<p><label>Poll interval (seconds) <input name="interval" type="number" min="60" value={ fmt.Sprint(c.Interval) }/></label></p>
+				<p><label>Read every (minutes) <input name="interval" type="number" min="15" step="15" value={ fmt.Sprint(c.Interval / 60) }/></label> <small>Default 120: sources are read together every two hours, so the disks can sleep in between.</small></p>
 			}
 			if table == "download_clients" {
 				<p><label>Priority (lower first) <input name="interval" type="number" min="0" value={ fmt.Sprint(c.Interval) }/></label></p>

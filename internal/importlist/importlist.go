@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"io"
 	"log/slog"
 	"net/http"
@@ -229,16 +230,12 @@ func (r *Runner) SyncAll(ctx context.Context, force bool) (int, error) {
 	return total, errors.Join(errs...)
 }
 
-// Run checks the lists every interval.
+// Run checks the lists every interval, aligned to the background cycle (each list syncs when
+// its own interval is due).
 func (r *Runner) Run(ctx context.Context, every time.Duration) {
-	for {
+	schedule.Every(ctx, every, func(ctx context.Context) {
 		if _, err := r.SyncAll(ctx, false); err != nil && r.Log != nil {
 			r.Log.Warn("import lists", "err", err)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every):
-		}
-	}
+	})
 }

@@ -141,7 +141,7 @@ func (v *env) index(t *testing.T, titles ...string) {
 		items = append(items, core.Item{SourceID: 1, GUID: ti, Title: ti, Ref: core.SourceRef("magnet:?" + ti), Size: 1 << 30,
 			PublishedAt: time.Now(), Parsed: p})
 	}
-	if err := v.e.Index.UpsertParsed(context.Background(), items, parse.Version); err != nil {
+	if _, err := v.e.Index.UpsertParsed(context.Background(), items, parse.Version); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -375,7 +375,7 @@ func (v *env) indexTV(t *testing.T, titles ...string) {
 		items = append(items, core.Item{SourceID: 1, GUID: ti, Title: ti, Ref: core.SourceRef("magnet:?" + ti), Size: 4 << 30,
 			PublishedAt: time.Now(), Parsed: p})
 	}
-	if err := v.e.Index.UpsertParsed(context.Background(), items, parse.Version); err != nil {
+	if _, err := v.e.Index.UpsertParsed(context.Background(), items, parse.Version); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -452,14 +452,14 @@ func TestNFOAndSeedingRemoval(t *testing.T) {
 		t.Fatalf("nfo %s %v", b, err)
 	}
 	// Still seeding: kept. Goals met: removed from the client.
-	v.e.Tick(ctx)
+	v.e.CleanupSeeded(ctx)
 	if len(v.client.removed) != 0 {
 		t.Fatal("removed while seeding")
 	}
 	v.client.mu.Lock()
 	v.client.seedDone = true
 	v.client.mu.Unlock()
-	v.e.Tick(ctx)
+	v.e.CleanupSeeded(ctx)
 	if len(v.client.removed) != 1 || v.client.removed[0] != "Tron.1982.1080p.BluRay-GRP" {
 		t.Fatalf("removed %v", v.client.removed)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"io"
 	"log/slog"
 	"net/http"
@@ -183,14 +184,8 @@ func (s *Subscriber) Sync(ctx context.Context) (int, error) {
 	return total, errors.Join(errs...)
 }
 
-// Run syncs every interval until ctx ends.
+// Run syncs at start and then every interval, aligned to the background cycle, until ctx ends.
 func (s *Subscriber) Run(ctx context.Context, every time.Duration) {
-	for {
-		_, _ = s.Sync(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every):
-		}
-	}
+	_, _ = s.Sync(ctx)
+	schedule.Every(ctx, every, func(ctx context.Context) { _, _ = s.Sync(ctx) })
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"net/http"
 	"strings"
 	"time"
@@ -73,7 +74,7 @@ func (s *Server) componentsPage(c *echo.Context, seg, table, title string) error
 }
 
 func (s *Server) componentForm(c *echo.Context, seg, table, title string) error {
-	comp := store.Component{Type: c.QueryParam("type"), Enabled: true, Interval: 900, Config: map[string]string{}}
+	comp := store.Component{Type: c.QueryParam("type"), Enabled: true, Interval: int(schedule.Cycle.Seconds()), Config: map[string]string{}}
 	if id := paramInt(c, "id"); id > 0 {
 		var err error
 		if comp, err = s.App.Component(c.Request().Context(), table, id); err != nil {
@@ -112,8 +113,13 @@ func componentFromForm(c *echo.Context, table string) (store.Component, registry
 	if vals, err := c.FormValues(); err == nil {
 		comp.Events = vals["events"]
 	}
-	if table == store.TableSources && comp.Interval < 60 {
-		comp.Interval = 900
+	if table == store.TableSources {
+		// The form asks for minutes; a source is read at most every 15 minutes, by default
+		// every two hours with the other background work.
+		comp.Interval *= 60
+		if comp.Interval < 15*60 {
+			comp.Interval = int(schedule.Cycle.Seconds())
+		}
 	}
 	return comp, spec, true
 }

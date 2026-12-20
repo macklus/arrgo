@@ -32,7 +32,8 @@ type DB struct {
 	Path string
 }
 
-const pragmas = "_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+// temp_store(MEMORY): sorts and groupings of large queries never spill to temporary files.
+const pragmas = "_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=temp_store(MEMORY)"
 
 // Open opens a SQLite database in file, creating its folder if needed.
 func Open(file string) (*DB, error) {

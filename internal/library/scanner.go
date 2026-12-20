@@ -480,6 +480,9 @@ func (s *Scanner) episode(ctx context.Context, seriesID int64, p core.Parsed) (i
 		Monitored: s.monitorNew(), Extra: map[string]string{}})
 }
 
+// ProbeFailed is the probe summary stored for a file ffprobe could not read.
+const ProbeFailed = "unreadable"
+
 // probeRoot runs ffprobe on matched files that have not been probed yet.
 func (s *Scanner) probeRoot(ctx context.Context, root store.RootFolder) {
 	files, err := s.App.FilesInRoot(ctx, root.ID)
@@ -495,7 +498,8 @@ func (s *Scanner) probeRoot(ctx context.Context, root store.RootFolder) {
 		}
 		summary, real, err := s.Probe.Probe(ctx, filepath.Join(root.Path, f.RelPath), f.Quality)
 		if err != nil || summary == "" {
-			continue
+			// Recorded, so an unreadable file is not read again after every scan.
+			summary, real = ProbeFailed, ""
 		}
 		_ = s.App.SetFileProbe(ctx, f.ID, summary, real)
 	}

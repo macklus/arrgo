@@ -317,3 +317,19 @@ Decision: new package `internal/identify` (background loop, every minute, woken 
 Uses: `engine.candidates` adds `Index.ByIdents` (releases identified with one of the item's — or its series' — provider ids), read as releases of the item's title so `Match` keeps checking season, episode and year; newly identified titles search the monitored library items with those ids (`App.searchIdentified`); `Index.Purge` keeps releases identified as library items and drops orphan identifications; the Available page has an *Identified as* column/filter and a progress line. Library items without ids are identified every half hour (and after scans), once per `retry_days` (`Extra["ident_checked"]`): ids, overview, artwork, extras filled (`metadata.Fill`), episodes completed or added unmonitored; title, folder and monitoring kept; an id already used by another item is left alone (`Extra["ident_duplicate_of"]`).
 Fix found on the way: `metadb.Lookup` read any text with a colon as `<provider>:<id>`, so "Alien: Romulus" was never found in a local catalog (scans and searches too); now only when neither side has spaces.
 Rejected: identifying each release on its own (hundreds of lookups for one series); asking live providers for everything (rate limits: MusicBrainz 1/s, the shared TMDB key); rewriting `items.kind` with the identified kind; Torznab `imdbid`/`tmdbid` attributes as direct identification (would need per-item ids, the identification is per title — possible later).
+
+## 2026-12-20 — Quiet when idle (NAS)
+
+- Context: arrgo runs on NAS boxes; with a 15 s engine tick, a 1 min identification loop, 15 min
+  health checks writing test files into the media folders, per-source timers, session rows
+  rewritten on every request and a Docker healthcheck, the disks never spun down.
+- Decision: periodic work is aligned to the wall clock (`internal/kit/schedule`): sources every
+  two hours by default (was 15 minutes) together with health, catalogs, import lists and seeding
+  cleanup; backlog every 12 hours; daily maintenance and backup (skipped when app.db did not
+  change). Download tracking only ticks while something is active; identification is woken by new
+  items. Writes only when data changed (index upserts, cursors, job progress). No session idle
+  timeout, static files outside the session, HTMX polling only in visible tabs, no Docker
+  HEALTHCHECK, `temp_store=MEMORY`, periodic library scan off by default, Telegram push updates
+  optional (`telegram.live_updates`).
+- Rejected: one central scheduler object owning every job (more code; aligned timers give the same
+  single wake-up per cycle with a 40-line helper).

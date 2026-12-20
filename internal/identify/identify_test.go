@@ -105,7 +105,7 @@ var (
 func TestIndexedReleasesIdentified(t *testing.T) {
 	ctx := context.Background()
 	x := store.Index{DB: open(t, "index")}
-	err := x.UpsertParsed(ctx, []core.Item{
+	_, err := x.UpsertParsed(ctx, []core.Item{
 		item("a", "The.Matrix.1999.1080p.BluRay", core.Parsed{Kind: core.KindMovie, Title: "The Matrix", Year: 1999}),
 		item("b", "The.Matrix.1999.2160p.WEB-DL", core.Parsed{Kind: core.KindMovie, Title: "The Matrix", Year: 1999}),
 		item("c", "El.Club.De.La.Lucha.1999.1080p", core.Parsed{Kind: core.KindMovie, Title: "El Club De La Lucha", Year: 1999}),
@@ -220,7 +220,7 @@ func identsOf(t *testing.T, x store.Index) map[string]store.Ident {
 func TestLiveFailureWaits(t *testing.T) {
 	ctx := context.Background()
 	x := store.Index{DB: open(t, "index")}
-	if err := x.UpsertParsed(ctx, []core.Item{item("a", "Dune.2021.1080p", core.Parsed{Kind: core.KindMovie, Title: "Dune", Year: 2021})}, 1); err != nil {
+	if _, err := x.UpsertParsed(ctx, []core.Item{item("a", "Dune.2021.1080p", core.Parsed{Kind: core.KindMovie, Title: "Dune", Year: 2021})}, 1); err != nil {
 		t.Fatal(err)
 	}
 	live := &fakeProv{name: "tmdb", kinds: []core.MediaKind{core.KindMovie, core.KindTV}, err: errors.New("429 too many requests")}
@@ -244,7 +244,7 @@ func TestLiveFailureWaits(t *testing.T) {
 func TestCatalogsOnlyWithoutLive(t *testing.T) {
 	ctx := context.Background()
 	x := store.Index{DB: open(t, "index")}
-	if err := x.UpsertParsed(ctx, []core.Item{item("a", "Dune.2021.1080p", core.Parsed{Kind: core.KindMovie, Title: "Dune", Year: 2021})}, 1); err != nil {
+	if _, err := x.UpsertParsed(ctx, []core.Item{item("a", "Dune.2021.1080p", core.Parsed{Kind: core.KindMovie, Title: "Dune", Year: 2021})}, 1); err != nil {
 		t.Fatal(err)
 	}
 	live := &fakeProv{name: "tmdb", kinds: []core.MediaKind{core.KindMovie}}

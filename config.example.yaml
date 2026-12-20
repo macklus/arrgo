@@ -44,7 +44,7 @@ media_servers:
     path_map: [{ from: /data/media, to: /media }]
 
 scan:
-  interval_min: 360
+  interval_min: 0        # 0 = only at start and on demand (imports keep the library up to date)
   watch: false           # true only if /data is not NFS/SMB
 
 images:

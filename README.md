@@ -37,7 +37,7 @@ Only features that work today are listed here.
 ### Sources
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
 - Telegram channels, public and private (invite links), read with a user account over MTProto: login from the web in three steps (application credentials, then phone, code and two-step password, then the logged-in account), full history then push updates, split releases grouped, FloodWait honoured.
-- Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start.
+- Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start; read every two hours by default, all at the same moment.
 - Local index (`index.db`) with full-text search; active searches by IMDb/TMDB id when the indexer supports them.
 - Identification of every indexed release in the metadata providers (kind, title, year, provider ids): local catalogs first, live providers a few a minute, one lookup per title; releases under translated or alternative titles are found by the library item they are; the Available page shows and filters it; library items found without provider ids get them later.
 - Requests with a Chrome TLS fingerprint (tls-client); Cloudflare challenges solved through trawl (FlareSolverr API) with the clearance cookies reused per domain.
@@ -89,6 +89,7 @@ Only features that work today are listed here.
 - Settings pages with a **Test** button for sources, download clients, media servers and notifiers.
 
 ### Storage
+- Quiet when idle, for NAS use: all background work aligned to one two-hour cycle (sources read every two hours by default), download tracking only while something downloads, no writes when a read brings nothing new, no Docker healthcheck. See [Running on a NAS](docs/nas.md).
 - SQLite only (app, index, cache) with embedded migrations, WAL and a single writer.
 - Daily hot backup of `app.db` with retention, manual backup and download from Settings → Backups.
 

@@ -72,8 +72,9 @@ func New(o Options) *Server {
 	}
 	sm := scs.New()
 	sm.Store = &SQLiteStore{W: o.App.W, R: o.App.R}
+	// No idle timeout: with one, scs rewrites the session row on every request (a disk write
+	// per page view and per HTMX poll).
 	sm.Lifetime = 30 * 24 * time.Hour
-	sm.IdleTimeout = 7 * 24 * time.Hour
 	sm.Cookie.Name = "arrgo_session"
 	sm.Cookie.HttpOnly = true
 	sm.Cookie.SameSite = http.SameSiteLaxMode
@@ -147,11 +148,12 @@ func New(o Options) *Server {
 			return echo.NewHTTPError(http.StatusForbidden, "invalid or missing CSRF token")
 		},
 	}))
+	// Static files outside the session group: they never load or save a session.
 	staticFS, _ := fs.Sub(views.Static, "static")
 	if dir := os.Getenv("ARRGO_DEV_STATIC_DIR"); dir != "" {
 		staticFS = os.DirFS(dir) // dev container: CSS/JS edits show on a browser refresh
 	}
-	ui.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
+	e.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
 	ui.GET("/setup", s.setupForm)
 	ui.POST("/setup", s.setupSubmit)
 	ui.GET("/setup/language", s.setupLanguageForm)

@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -11,26 +12,15 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// Run scans every root folder at start and then every interval. With watch, changes seen by
-// fsnotify trigger a scan of the changed top folder after a quiet period (not for NFS/SMB).
+// Run scans every root folder at start and then every interval (0 = never: imports keep the
+// library up to date), aligned to the background cycle. With watch, changes seen by fsnotify
+// trigger a scan of the changed top folder after a quiet period (not for NFS/SMB).
 func (s *Scanner) Run(ctx context.Context, interval time.Duration, watch bool) {
 	s.ScanAll(ctx)
 	if watch {
 		go s.watch(ctx, 30*time.Second)
 	}
-	if interval <= 0 {
-		return
-	}
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			s.ScanAll(ctx)
-		}
-	}
+	schedule.Every(ctx, interval, func(ctx context.Context) { s.ScanAll(ctx) })
 }
 
 func (s *Scanner) watch(ctx context.Context, quiet time.Duration) {

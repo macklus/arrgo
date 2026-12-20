@@ -41,7 +41,7 @@ found* when no provider knows it; see [Identification](identification.md).
 | API key | The indexer's (or Jackett's/Prowlarr's) API key. |
 | Categories | Comma separated categories polled: `2000` movies, `5000` TV, `3000` audio, `7000` books (sub-categories like `2040` also work). |
 | Media kind | Forces the kind of every item; empty guesses it from the category and the title. |
-| Poll interval | Seconds between polls (minimum 60, default 900). |
+| Read every | Minutes between reads (minimum 15, default 120). Sources with the same interval are read at the same moment, aligned to the clock, so the disks wake once per cycle. |
 
 **Test** asks the endpoint for its capabilities (`t=caps`) and shows the indexer's error if any
 (for example a wrong API key).

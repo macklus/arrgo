@@ -123,6 +123,23 @@ func (r RootFolder) Writable() error {
 	return os.Remove(f.Name())
 }
 
+// CanWrite reports whether the folder exists and the process may write it, by its
+// permissions only: nothing is written, so a periodic check does not wake the disk.
+func (r RootFolder) CanWrite() error {
+	fi, err := os.Stat(r.Path)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%s is not a folder", r.Path)
+	}
+	const wOK = 2
+	if err := syscall.Access(r.Path, wOK); err != nil {
+		return fmt.Errorf("%s: %w", r.Path, err)
+	}
+	return nil
+}
+
 // RootFolders lists root folders, optionally only of one kind ("" = all).
 func (a App) RootFolders(ctx context.Context, kind core.MediaKind) ([]RootFolder, error) {
 	rows, err := a.R.QueryContext(ctx, `SELECT id, kind, path, coalesce(profile_id, 0) FROM root_folders

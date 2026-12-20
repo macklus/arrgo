@@ -25,6 +25,7 @@ import (
 	"github.com/macklus/arrgo/internal/importlist"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/indexpack"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/book"
@@ -400,33 +401,45 @@ func (a *App) metaPackInfo(ctx context.Context) *views.MetaPackInfo {
 	return info
 }
 
-// Start launches the background loops (pollers, engine, maintenance) without the HTTP server.
-// In metanode mode only the provider sync, the backups and the sessions cleanup run.
+// Start launches the background work without the HTTP server. In metanode mode only the
+// provider sync, the backups and the sessions cleanup run.
+//
+// Periodic work is aligned to the wall clock (internal/kit/schedule): the sources, health
+// checks, catalogs and import lists every two-hour cycle, the backlog every few cycles,
+// maintenance and backups once a day, all at the same instants. In between, with nobody
+// using the web and nothing downloading, arrgo does not touch the disks.
 func (a *App) Start(ctx context.Context) {
 	a.ctx = ctx
+	sessions := &web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}
+	daily := func(ctx context.Context) {
+		sessions.Cleanup(ctx)
+		a.backupIfChanged(ctx)
+	}
 	if len(a.Nodes) > 0 {
 		for _, n := range a.Nodes {
 			go n.Run(ctx, time.Duration(a.Cfg.Metanode.IntervalMin)*time.Minute)
 		}
-		go a.dailyBackup(ctx)
-		go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
+		go schedule.Every(ctx, 24*time.Hour, daily)
 		return
 	}
 	go a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
-	go a.Lists.Run(ctx, time.Hour)
+	go a.Lists.Run(ctx, schedule.Cycle)
 	a.resumeCatalogs(ctx)
-	go a.catalogLoop(ctx)
+	go schedule.Every(ctx, schedule.Cycle, a.updateCatalogs)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)
 	}
 	go a.Engine.Run(ctx, time.Duration(a.Cfg.Engine.TickSeconds)*time.Second, time.Duration(a.Cfg.Engine.BacklogIntervalMin)*time.Minute)
 	go a.Scanner.Run(ctx, time.Duration(a.Cfg.Scan.IntervalMin)*time.Minute, a.Cfg.Scan.Watch)
-	go a.Identify.Run(ctx, time.Minute)
-	go a.dailyBackup(ctx)
-	go a.maintenance(ctx)
-	go a.Health.Loop(ctx, 15*time.Minute)
-	go telegram.RunUpdates(ctx, a.TG, a.wakeTelegramSource)
-	go (&web.SQLiteStore{W: a.AppDB.W, R: a.AppDB.R}).Cleanup(ctx, time.Hour)
+	go a.Identify.Run(ctx, 24*time.Hour)
+	go schedule.Every(ctx, 24*time.Hour, func(ctx context.Context) {
+		daily(ctx)
+		a.maintenance(ctx)
+	})
+	go a.Health.Loop(ctx, schedule.Cycle)
+	if a.Cfg.Telegram.LiveUpdates {
+		go telegram.RunUpdates(ctx, a.TG, a.wakeTelegramSource)
+	}
 }
 
 // Run starts the background loops and the HTTP server until ctx is cancelled.
@@ -470,28 +483,20 @@ func (a *App) wakeTelegramSource(channelID int64) {
 	}
 }
 
-// maintenance purges old index items and expired cache entries once a day.
+// maintenance refreshes series, purges old index items and expired cache entries and empties
+// the recycle bin. It runs once a day.
 func (a *App) maintenance(ctx context.Context) {
-	t := time.NewTicker(24 * time.Hour)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			a.Engine.RefreshAll(ctx)
-			if n, err := a.Indexer.Purge(ctx, time.Duration(a.Cfg.Index.RetentionDays)*24*time.Hour); err != nil {
-				a.Log.Warn("index purge", "err", err)
-			} else if n > 0 {
-				a.Log.Info("index purged", "items", n)
-			}
-			_ = a.Cache.Purge(ctx)
-			if n, err := a.Engine.CleanRecycle(a.Cfg.Recycle.Days); err != nil {
-				a.Log.Warn("recycle bin cleanup", "err", err)
-			} else if n > 0 {
-				a.Log.Info("recycle bin cleaned", "days", n)
-			}
-		}
+	a.Engine.RefreshAll(ctx)
+	if n, err := a.Indexer.Purge(ctx, time.Duration(a.Cfg.Index.RetentionDays)*24*time.Hour); err != nil {
+		a.Log.Warn("index purge", "err", err)
+	} else if n > 0 {
+		a.Log.Info("index purged", "items", n)
+	}
+	_ = a.Cache.Purge(ctx)
+	if n, err := a.Engine.CleanRecycle(a.Cfg.Recycle.Days); err != nil {
+		a.Log.Warn("recycle bin cleanup", "err", err)
+	} else if n > 0 {
+		a.Log.Info("recycle bin cleaned", "days", n)
 	}
 }
 
@@ -508,21 +513,41 @@ func (a *App) BackupNow(ctx context.Context) (string, error) {
 	return dst, nil
 }
 
-func (a *App) dailyBackup(ctx context.Context) {
-	t := time.NewTicker(24 * time.Hour)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if dst, err := a.BackupNow(ctx); err != nil {
-				a.Log.Error("backup failed", "err", err)
-			} else {
-				a.Log.Info("backup written", "path", dst)
+// backupIfChanged writes the daily backup, unless app.db has not changed since the newest one
+// (a full copy of an unchanged database would only wake the disk).
+func (a *App) backupIfChanged(ctx context.Context) {
+	dir := filepath.Join(a.Cfg.ConfigDir, "backups")
+	if newest := newestBackup(dir); !newest.IsZero() {
+		changed := false
+		for _, suffix := range []string{"", "-wal"} {
+			if fi, err := os.Stat(a.Cfg.DBPath("app") + suffix); err == nil && fi.ModTime().After(newest) {
+				changed = true
 			}
 		}
+		if !changed {
+			return
+		}
 	}
+	if dst, err := a.BackupNow(ctx); err != nil {
+		a.Log.Error("backup failed", "err", err)
+	} else {
+		a.Log.Debug("backup written", "path", dst)
+	}
+}
+
+// newestBackup returns the modification time of the newest app-*.db in dir (zero if none).
+func newestBackup(dir string) time.Time {
+	var newest time.Time
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "app-") || !strings.HasSuffix(e.Name(), ".db") {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && fi.ModTime().After(newest) {
+			newest = fi.ModTime()
+		}
+	}
+	return newest
 }
 
 // pruneBackups keeps the newest `keep` app-*.db files.

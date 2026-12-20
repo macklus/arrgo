@@ -8,6 +8,7 @@ Internal working files (design, brief, progress, decisions) live in [`dev/`](dev
 | [Getting started](getting-started.md) | Install with Docker, first run, `/setup`, first movie end to end |
 | [Configuration](configuration.md) | Every `config.yaml` key and `ARRGO_*` variable |
 | [Volumes and paths](volumes-and-paths.md) | `/config` and `/data` layout, hardlinks, path mappings |
+| [Running on a NAS](nas.md) | What runs in the background and when, so the disks can sleep |
 | [Library and scanning](library.md) | Scans, existing libraries, missing/upgradable/unmapped, manual import, organize |
 | [Quality profiles](quality-profiles.md) | Min, max, cutoff, upgrades, size limits, delay |
 | [Name parsing](parsing.md) | How release and file names are read, builtin rules, adding your own regular expressions |

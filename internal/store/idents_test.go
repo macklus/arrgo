@@ -48,7 +48,7 @@ func TestIdentsLifecycle(t *testing.T) {
 		movieItem("d", "Unknown.Thing.2020.1080p", "Unknown Thing", 2020),
 		{SourceID: 1, GUID: "e", Title: "???", Ref: "magnet:?e"}, // nothing to identify
 	}
-	if err := x.UpsertParsed(ctx, items, 1); err != nil {
+	if _, err := x.UpsertParsed(ctx, items, 1); err != nil {
 		t.Fatal(err)
 	}
 	pend, err := x.PendingSubjects(ctx, 10)
@@ -121,7 +121,7 @@ func got0(x Index, ctx context.Context, t *testing.T) string {
 func TestBackfillSubjects(t *testing.T) {
 	x := Index{openTest(t, "index")}
 	ctx := context.Background()
-	if err := x.UpsertParsed(ctx, []core.Item{movieItem("a", "Heat.1995.1080p", "Heat", 1995)}, 1); err != nil {
+	if _, err := x.UpsertParsed(ctx, []core.Item{movieItem("a", "Heat.1995.1080p", "Heat", 1995)}, 1); err != nil {
 		t.Fatal(err)
 	}
 	// As stored before subjects existed.
@@ -143,7 +143,7 @@ func TestBackfillSubjects(t *testing.T) {
 func TestPurgeKeepsIdentifiedReleases(t *testing.T) {
 	x := Index{openTest(t, "index")}
 	ctx := context.Background()
-	err := x.UpsertParsed(ctx, []core.Item{
+	_, err := x.UpsertParsed(ctx, []core.Item{
 		movieItem("a", "El.Club.de.la.Lucha.1999.1080p", "El Club de la Lucha", 1999),
 		movieItem("b", "Other.Film.2001.1080p", "Other Film", 2001),
 	}, 1)
