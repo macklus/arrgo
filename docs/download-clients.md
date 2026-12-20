@@ -62,8 +62,17 @@ downloads resume with `Range` requests, also after a restart (each folder keeps 
 
 Releases from YouTube sources (`ytdl+https://…` references) are downloaded by arrgo with `yt-dlp`
 into `/data/downloads/youtube/<id>/`: best video and audio, merged into `.mkv` with ffmpeg.
-Interrupted downloads resume. YouTube changes often and `yt-dlp` follows: if downloads start
-failing, put a current `yt-dlp` binary in `/config/tools/` (it takes precedence over the image's).
+Interrupted downloads resume.
+
+YouTube changes often and old `yt-dlp` versions stop working; the image's comes from Alpine and
+lags behind. Keep a current one in `/config/tools/`, which arrgo uses before the image's (no
+restart needed, no new arrgo version):
+
+```sh
+docker exec arrgo sh -c 'wget -qO /config/tools/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp && chmod +x /config/tools/yt-dlp && /config/tools/yt-dlp --version'
+```
+
+Run the same command again to update it (or `docker exec arrgo /config/tools/yt-dlp -U`).
 
 ## After the download: verify and unpack
 
