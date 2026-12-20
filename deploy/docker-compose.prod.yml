@@ -1,28 +1,39 @@
-# Example production deployment. Copy next to a config/ folder and adjust the /data mount.
 services:
   arrgo:
-    image: ghcr.io/macklus/arrgo:latest   # published on every release; pin a version (e.g. :1.2) to control upgrades; :dev = development build
-    # build: { context: .., dockerfile: deploy/Dockerfile }   # or build from this checkout
     container_name: arrgo
+    image: ghcr.io/macklus/arrgo:dev
     restart: unless-stopped
-    ports: ["7879:7879"]
+    user: "${PUID}:${PGID}"
+    ports:
+      - ${ARRGO_PORT}:7879
     environment:
-      ARRGO_CONFIG: /config/config.yaml
+      - TZ=${TZ}
+      - ARRGO_CONFIG=/config/config.yaml
+      - ARRGO_SOLVER_URL=http://trawl:8191/v1   # Cloudflare and captchas (FlareSolverr-compatible API)
+    logging:
+      driver: json-file
+      options:
+        max-file: ${DOCKERLOGGING_MAXFILE}
+        max-size: ${DOCKERLOGGING_MAXSIZE}
     volumes:
-      - ./config:/config            # state: databases, Telegram sessions, keys, backups
-      - /mnt/nas/data:/data         # downloads + media on the SAME mount (hardlinks)
-    depends_on: [trawl]
+      - ${DOCKERCONFDIR}/arrgo:/config
+      - ${DOCKERSTORAGEDIR}:/data
+    depends_on:
+      - trawl
+      - qbittorrent
 
-  trawl:                            # Cloudflare / captchas, FlareSolverr-compatible API
-    image: ghcr.io/germondai/trawl:1.9.2
+  trawl:                                    # solves Cloudflare challenges and captchas for arrgo
     container_name: trawl
+    image: ghcr.io/germondai/trawl:1.9.2
     restart: unless-stopped
-    shm_size: 1gb
-
-  qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
-    container_name: qbittorrent
-    restart: unless-stopped
-    volumes:
-      - ./qbit:/config
-      - /mnt/nas/data:/data         # same /data path as arrgo
+    shm_size: 1gb                           # the headless browser needs shared memory
+    environment:
+      - TZ=${TZ}
+      - SESSION_CACHE_DRIVER=memory         # clearance cookies kept in memory, nothing on disk
+      - BROWSER_POOL_SIZE=1                 # one browser: enough for arrgo, light on a NAS
+    logging:
+      driver: json-file
+      options:
+        max-file: ${DOCKERLOGGING_MAXFILE}
+        max-size: ${DOCKERLOGGING_MAXSIZE}
+    # No ports: only arrgo talks to it, at http://trawl:8191/v1 inside the compose network.
