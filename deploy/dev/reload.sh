@@ -54,8 +54,8 @@ pkill -x arrgo-dev
 # arrgo-dev.sh rebuilds (cached, seconds) and starts it again.
 for _ in $(seq 1 120); do
   pid=$(pgrep -x arrgo-dev || true)
-  if [ -n "$pid" ] && [ "$pid" != "$old" ] && curl -fsS -o /dev/null http://localhost:7878/api/v1/health; then
-    echo "reload: arrgo restarted on :7878"; exit 0
+  if [ -n "$pid" ] && [ "$pid" != "$old" ] && curl -fsS -o /dev/null http://localhost:7879/api/v1/health; then
+    echo "reload: arrgo restarted on :7879"; exit 0
   fi
   sleep 1
 done

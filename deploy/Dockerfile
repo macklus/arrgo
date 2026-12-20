@@ -27,7 +27,7 @@ RUN apk add --no-cache ffmpeg ca-certificates tzdata yt-dlp bash
 COPY --from=build /arrgo /usr/local/bin/arrgo
 ENV ARRGO_CONFIG=/config/config.yaml
 VOLUME ["/config", "/data"]
-EXPOSE 7878
+EXPOSE 7879
 # No HEALTHCHECK: a periodic probe makes dockerd write the container state every time, which
 # keeps NAS disks from spinning down. /api/v1/health is there for external monitors.
 ENTRYPOINT ["arrgo"]

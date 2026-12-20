@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Dev container entrypoint: builds arrgo from /src and runs it on :7878 with $ARRGO_CONFIG.
-# While it compiles, arrgo-wait answers on :7878 with a progress page. arrgo is rebuilt and
+# Dev container entrypoint: builds arrgo from /src and runs it on :7879 with $ARRGO_CONFIG.
+# While it compiles, arrgo-wait answers on :7879 with a progress page. arrgo is rebuilt and
 # started again whenever it exits: `reload.sh` inside the container applies what changed (only
 # restarting when views or code changed); `make restart` always restarts.
 # ARRGO_AUTOSTART=0 only keeps the container alive (used by `make it`).
@@ -14,7 +14,7 @@ log=/config/logs/arrgo-dev.log
 waiter=""
 start_waiter() {
   if [ -z "$waiter" ] && command -v arrgo-wait >/dev/null; then
-    arrgo-wait "$log" :7878 & waiter=$!
+    arrgo-wait "$log" :7879 & waiter=$!
   fi
 }
 stop_waiter() {
@@ -29,7 +29,7 @@ while true; do
   if make generate assets >>"$log" 2>&1 && go build -o /usr/local/bin/arrgo-dev ./cmd/arrgo >>"$log" 2>&1; then
     echo "$fp" >/tmp/arrgo-dev.built   # what reload.sh compares against
     stop_waiter
-    echo "arrgo-dev: listening on :7878 (logs in $log)" | tee -a "$log"
+    echo "arrgo-dev: listening on :7879 (logs in $log)" | tee -a "$log"
     /usr/local/bin/arrgo-dev -config "${ARRGO_CONFIG:-/src/config.dev.yaml}" 2>&1 | tee -a "$log"
     echo "arrgo-dev: exited, restarting" | tee -a "$log"
   else

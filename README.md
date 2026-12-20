@@ -127,7 +127,7 @@ Requirements: Docker with Compose v2 and make.
 
 ```sh
 make up      # starts arrgo, trawl, qBittorrent, Jackett and Jellyfin and opens a shell in arrgo
-             # arrgo is already running: http://localhost:7878 → the setup (access, library folders)
+             # arrgo is already running: http://localhost:7879 → the setup (access, library folders)
 # inside the shell:
 reload.sh    # apply changes: CSS/JS need only a browser refresh, views and code are rebuilt and
              # arrgo restarts if the build succeeds (`make logs` on the host follows its log)
@@ -135,7 +135,7 @@ exit         # leaving the shell stops everything
 make clean   # removes volumes, local images and build artifacts
 ```
 
-Ports (localhost only): arrgo 7878, qBittorrent 8080, Jackett 9117, Jellyfin 8096, trawl 8191.
+Ports (localhost only): arrgo 7879, qBittorrent 8080, Jackett 9117, Jellyfin 8096, trawl 8191.
 
 Installation for real use: [`docs/getting-started.md`](docs/getting-started.md).
 

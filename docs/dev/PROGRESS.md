@@ -25,14 +25,14 @@ None of these block development (everything is tested with fakes); they are need
 - [x] README Features/Roadmap and first version of `docs/`
 - [x] `make check` and `make it` green
 
-Done when: `make up` (arrgo starts by itself) → `http://localhost:7878/setup` creates the admin and lands on `/`.
+Done when: `make up` (arrgo starts by itself) → `http://localhost:7879/setup` creates the admin and lands on `/`.
 
 ### How to test (iteration 0)
 
 1. `make up` (the container builds and starts arrgo; `make logs` on the host follows it).
-2. Open `http://localhost:7878` → you are redirected to `/setup`.
+2. Open `http://localhost:7879` → you are redirected to `/setup`.
 3. Create `admin` with a password of 10+ characters → you land on `/` ("Signed in as admin (admin)").
-4. Log out and log in again; `http://localhost:7878/api/v1/health` answers `{"status":"ok",...}`.
+4. Log out and log in again; `http://localhost:7879/api/v1/health` answers `{"status":"ok",...}`.
 
 ## Iteration 1 — Web base
 
@@ -51,9 +51,9 @@ Done when: two users with different roles only see what they are allowed to.
 
 1. `make up`; log in as the admin created in iteration 0 (or create it at `/setup`).
 2. **Settings → Users**: create `alice` (role `user`, password `alice password`) and `vera` (role `viewer`).
-3. In a private window log in as `alice`: there is no **Settings** link and `http://localhost:7878/settings` answers 403.
+3. In a private window log in as `alice`: there is no **Settings** link and `http://localhost:7879/settings` answers 403.
 4. As admin, change `alice` to `viewer` in **Settings → Users**: her next page shows `(viewer)`; tick **Disabled** and her next page sends her to `/login`.
-5. **Account → API tokens**: create a token and run `curl -H "X-Api-Key: <token>" http://localhost:7878/api/v1/me`. With alice's token, `/api/v1/users` answers 403.
+5. **Account → API tokens**: create a token and run `curl -H "X-Api-Key: <token>" http://localhost:7879/api/v1/me`. With alice's token, `/api/v1/users` answers 403.
 6. **Settings → Quality profiles** shows the four default profiles; edit one, set min above max → the form refuses it.
 7. **Settings → Root folders** lists `/data/media/{movies,tv,music,books}` with free space.
 8. Fail the login 10 times from the same browser → "Too many failed attempts".
@@ -80,7 +80,7 @@ Done when: add a movie on the web and it shows up in Jellyfin without touching a
 
 Needs: a TMDB key (or add the movie by hand), at least one indexer in Jackett (Jackett needs internet).
 
-1. `make up`; log in at `http://localhost:7878`.
+1. `make up`; log in at `http://localhost:7879`.
 2. Jackett at `http://localhost:9117`: add an indexer (e.g. a public one), copy the API key (top right).
 3. qBittorrent at `http://localhost:8080`: the test stack lets the compose network in without a password.
 4. Jellyfin at `http://localhost:8096`: finish the wizard, add a **Movies** library on `/data/media/movies`, then Dashboard → API Keys → create one.
@@ -300,17 +300,17 @@ Done when: each extra with its test.
 
 ### How to test (iteration 11)
 
-1. **Calendar**: add a running series; the page lists upcoming episodes. Create an API token in **Account** and subscribe a calendar app to `http://localhost:7878/api/v1/calendar.ics?apikey=<token>`.
+1. **Calendar**: add a running series; the page lists upcoming episodes. Create an API token in **Account** and subscribe a calendar app to `http://localhost:7879/api/v1/calendar.ics?apikey=<token>`.
 2. **Settings → Import lists → TMDB list**: a public list id → **Sync every list now** → its movies appear in **Movies**.
 3. Delete one of them with **Exclude from import lists** and **Also delete the files**: it is in **Settings → Exclusion list**, its file in `/data/.recycle/<date>/`, and the next sync does not add it again.
 4. **Edit** a movie with tags `4k` → **Movies** with *Tag* `4k` shows it.
 5. **Settings → General → Kodi**: tick .nfo → the next import writes `movie.nfo` next to the file.
-6. Own feed: `curl "http://localhost:7878/api/v1/newznab/api?t=search&q=<title>&apikey=<token>"` returns Torznab RSS.
+6. Own feed: `curl "http://localhost:7879/api/v1/newznab/api?t=search&q=<title>&apikey=<token>"` returns Torznab RSS.
 7. Usenet: with a SABnzbd or NZBGet and a Newznab indexer, add them in Settings and grab an NZB release.
 
 ## After iteration 11 — Dev container and name parsing rules
 
-- [x] Dev container runs arrgo by itself on :7878 (`deploy/dev/arrgo-dev.sh`); `go build` works on the mounted source (git `safe.directory`); `make restart` and `make logs`
+- [x] Dev container runs arrgo by itself on :7879 (`deploy/dev/arrgo-dev.sh`); `go build` works on the mounted source (git `safe.directory`); `make restart` and `make logs`
 - [x] Regex-driven name parser: clean, tv and movie rules with named groups; about 20 builtin schemes (scene, P2P, fansub, Spanish trackers, word forms in several languages, daily, mini-series, packs) (`internal/media/parse` rules tests)
 - [x] Files inside downloads/library take season and title from their folders (`TestTVPath`, `TestPlanSeasonFromFolder`)
 - [x] Rules stored in `parse_rules`, builtin ones synced on start; Settings → Parsing tests names, toggles builtin rules, adds/edits/deletes own rules; index re-parsed after changes (`TestParseRulesInDatabase`)
@@ -318,7 +318,7 @@ Done when: each extra with its test.
 
 ### How to test (name parsing)
 
-1. `make up`: arrgo is already on `http://localhost:7878` (no `make run` needed); `make logs` on the host follows it.
+1. `make up`: arrgo is already on `http://localhost:7879` (no `make run` needed); `make logs` on the host follows it.
 2. **Settings → Parsing → Test a name**: try `Serie [HDTV 720p][Cap.101_103][AC3 5.1 Castellano]` (S01E01-E03, rule cap-code), `Show Name (2019)/Season 3/05 - The Title.mkv` (file path row: S03E05) and `[ www.site.com ] - Dune.2021.1080p.mkv` (movie Dune 2021).
 3. Add a rule: kind tv, name `chap`, priority 5, pattern `\bChap (?P<season>\d+) (?P<episode>\d+)\b`, example `My Show Chap.2.14.mkv` → saved; testing `My.Show.Chap.3.07.mkv` shows S03E07 with rule chap. A wrong example is refused with the reason.
 4. Disable a builtin rule (e.g. cap-code) and restart (`make restart` in the container): it stays disabled.
@@ -338,7 +338,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 1. Inside `make up`: `ARRGO_MODE=metanode ARRGO_CONFIG_DIR=/tmp/metanode ARRGO_LISTEN=:7879 ARRGO_BASE_URL=http://localhost:7879 ARRGO_METANODE_PROVIDERS=imdb,musicbrainz ARRGO_METANODE_IMDB_MIN_VOTES=200000 ARRGO_METANODE_MUSICBRAINZ_MAX_ITEMS=5000 go run ./cmd/arrgo &` and wait for "imdb datasets imported" and "musicbrainz dump imported" in the log.
 2. `curl -s localhost:7879/packs/meta/index.json` lists `imdb` and `musicbrainz`; `curl -s localhost:7879/packs/meta/imdb/index.json` lists a full pack.
-3. In arrgo on :7878 **Settings → Packs → Metadata pack feeds**: `http://localhost:7879/packs/meta/` → **Save and sync now**; the page lists `meta-imdb.db` and `meta-musicbrainz.db` counts.
+3. In arrgo on :7879 **Settings → Packs → Metadata pack feeds**: `http://localhost:7879/packs/meta/` → **Save and sync now**; the page lists `meta-imdb.db` and `meta-musicbrainz.db` counts.
 4. Without a TMDB key, **Movies → Add** finds "The Matrix" from `meta-imdb.db`; **Music → Add** finds albums of the 5000 most voted release groups without calling MusicBrainz (see the log).
 
 ## After iteration 11 — UI design
@@ -352,7 +352,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (UI design)
 
-1. `make up`, open `http://localhost:7878`: log in; the header shows the search box, theme switch and user menu.
+1. `make up`, open `http://localhost:7879`: log in; the header shows the search box, theme switch and user menu.
 2. Press `/` and type a title: the dropdown lists "In your library" and "Add new" (with a TMDB key or metadata packs for movies and TV); ↑ ↓ ↵ move and open, Esc closes; "See all results" opens `/search`.
 3. **Movies**: poster grid with status strips; switch to the list view; filters; the bookmark toggles monitoring.
 4. Switch Light / Dark / System in the header: the choice survives a reload.
@@ -371,7 +371,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (setup)
 
-1. `make clean` (removes the volumes) then `make up`; open `http://localhost:7878`: the setup opens.
+1. `make clean` (removes the volumes) then `make up`; open `http://localhost:7879`: the setup opens.
 2. Leave **Require a login** ticked, enter an administrator and continue. Step 2: choose a language and **For what I have and what is new**: the warning about Plex/Jellyfin appears. Step 3: keep the `/data/media/...` folders and **Finish and scan library**: Home opens, the user menu shows the admin with **Log out**. With a TMDB key and movie folders like `Heat (1995) {tmdb-949}`, they are renamed to the translated title (log: `library language applied`).
 3. **Settings → Users**: the role list offers only user and viewer; **Turn off login**: a private window opens arrgo without logging in and the user menu says "Login is off".
 4. **Turn on login** again: it asks to log in as the administrator.

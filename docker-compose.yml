@@ -1,4 +1,4 @@
-# Test environment. `make up` starts it (arrgo listens on http://localhost:7878) and opens a shell in
+# Test environment. `make up` starts it (arrgo listens on http://localhost:7879) and opens a shell in
 # `arrgo`; leaving the shell stops everything.
 # `make clean` removes volumes and local images to start from scratch.
 name: arrgo-dev
@@ -9,7 +9,7 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.dev
     working_dir: /src
-    command: ["/src/deploy/dev/arrgo-dev.sh"]   # builds and runs arrgo on :7878; `reload.sh` inside applies changes
+    command: ["/src/deploy/dev/arrgo-dev.sh"]   # builds and runs arrgo on :7879; `reload.sh` inside applies changes
     init: true
     environment:
       ARRGO_AUTOSTART: ${ARRGO_AUTOSTART:-1}
@@ -21,7 +21,7 @@ services:
       ARRGO_IT_JACKETT: http://jackett:9117
       ARRGO_IT_TRAWL: http://trawl:8191/v1
     ports:
-      - "7878:7878"
+      - "7879:7879"
     volumes:
       - .:/src
       - gomod:/go/pkg/mod

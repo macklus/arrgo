@@ -12,7 +12,7 @@ func TestLoadDefaultsWhenMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != ":7878" || c.Mode != "serve" {
+	if c.Listen != ":7879" || c.Mode != "serve" {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }

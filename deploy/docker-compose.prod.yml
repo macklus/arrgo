@@ -5,7 +5,7 @@ services:
     # build: { context: .., dockerfile: deploy/Dockerfile }   # or build from this checkout
     container_name: arrgo
     restart: unless-stopped
-    ports: ["7878:7878"]
+    ports: ["7879:7879"]
     environment:
       ARRGO_CONFIG: /config/config.yaml
     volumes:

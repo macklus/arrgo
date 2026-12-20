@@ -448,3 +448,10 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
 - The development image takes yt-dlp from its GitHub releases (pinned version and SHA-256, the
   Python build that runs on every architecture) instead of Debian's 2023 package, which YouTube no
   longer accepts. Rejected: `pip install yt-dlp` (unpinned, needs pip).
+
+## 2026-12-20 — Port 7879
+
+- Context: 7878 is Radarr's port; on a NAS that still runs Radarr (arrgo replaces it gradually)
+  the two collide.
+- Decision: arrgo listens on 7879 by default (`listen: ":7879"`), and the images, compose files and
+  docs use it inside and outside the container.

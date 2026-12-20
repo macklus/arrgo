@@ -196,7 +196,7 @@ func Defaults() Config {
 	c.Mode = "serve"
 	c.Catalog.PrebuiltURL = "https://github.com/macklus/arrgo/releases/download"
 	c.Catalog.LiveProviders = true
-	c.Listen = ":7878"
+	c.Listen = ":7879"
 	c.LogLevel = "info"
 	c.ConfigDir = "/config"
 	c.DataDir = "/data"
