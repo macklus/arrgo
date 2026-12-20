@@ -95,7 +95,7 @@ Base path `/api/v1`. JSON in and out. Errors: `{"error": "<message>"}` with the 
 | POST | `/requests/{id}/decline?note=` | admin | Decline |
 | GET | `/calendar?days=&past=` | viewer | Upcoming episodes and releases (JSON) |
 | GET | `/calendar.ics?apikey=` | viewer | The same as iCalendar |
-| GET | `/newznab/api?t=caps\|search\|movie\|tvsearch&q=&apikey=` | viewer | arrgo's index as a Newznab/Torznab API |
+| GET | `/newznab/api?t=caps\|search\|movie\|tvsearch&q=&apikey=` | admin | arrgo's index as a Newznab/Torznab API |
 | GET | `/system/status` | viewer | Version and uptime |
 | GET | `/system/health` | admin | Health check results |
 | POST | `/system/backup` | admin | Write a backup of app.db now |
@@ -117,6 +117,9 @@ curl -H "X-Api-Key: arrgo_..." http://localhost:7878/api/v1/queue
 use arrgo's local index as an indexer: add it as a Torznab indexer with URL
 `http://arrgo:7878/api/v1/newznab/` and an arrgo API token as the key. Telegram items are not
 offered (only this instance's account can download them).
+
+Only admins may use it: the links it serves are the sources' own, which carry their API keys and
+passkeys.
 
 ## Live updates
 

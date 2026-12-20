@@ -52,6 +52,9 @@ type Server struct {
 	OnComponentsChanged func(table string)
 
 	settingsSections []views.Link
+	allowedHosts     []string
+	// hashing bounds the password checks running at once (argon2id takes 64 MiB each).
+	hashing chan struct{}
 }
 
 // Options are the dependencies of the web server.
@@ -63,6 +66,11 @@ type Options struct {
 	Events       *events.Hub   // nil = a private hub
 	Limiter      *LoginLimiter // nil = 10 failures per 15 minutes
 	Backend      *Backend      // nil = pages without services (tests)
+	// BaseURL and AllowedHosts are the host names arrgo is reached under besides IPs and
+	// local names (checked when there is no login). TrustedProxies may set X-Forwarded-For.
+	BaseURL        string
+	AllowedHosts   []string
+	TrustedProxies []string
 }
 
 // New builds the server and its routes.
@@ -110,14 +118,16 @@ func New(o Options) *Server {
 	}
 	views.SettingsSections = s.settingsSections
 	e := s.E
-	// Honour X-Forwarded-For only from loopback and private networks (a local reverse proxy).
-	e.IPExtractor = echo.ExtractIPFromXFFHeader()
+	s.allowedHosts = allowedHostList(o.BaseURL, o.AllowedHosts)
+	s.hashing = make(chan struct{}, 2)
+	e.IPExtractor = ipExtractor(o.TrustedProxies)
 	e.HTTPErrorHandler = s.errorHandler
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
-		LogStatus: true, LogURI: true, LogMethod: true, LogLatency: true,
+		// The path only: query strings may carry API keys (?apikey=).
+		LogStatus: true, LogURIPath: true, LogMethod: true, LogLatency: true,
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
-			s.Log.Debug("http", "method", v.Method, "uri", v.URI, "status", v.Status, "latency", v.Latency)
+			s.Log.Debug("http", "method", v.Method, "path", v.URIPath, "status", v.Status, "latency", v.Latency)
 			return nil
 		},
 	}))
@@ -154,15 +164,15 @@ func New(o Options) *Server {
 		staticFS = os.DirFS(dir) // dev container: CSS/JS edits show on a browser refresh
 	}
 	e.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
-	ui.GET("/setup", s.setupForm)
-	ui.POST("/setup", s.setupSubmit)
-	ui.GET("/setup/language", s.setupLanguageForm)
-	ui.POST("/setup/language", s.setupLanguageSubmit)
-	ui.GET("/setup/catalogs", s.setupCatalogsForm)
-	ui.POST("/setup/catalogs", s.setupCatalogsSubmit)
-	ui.GET("/setup/library", s.setupLibraryForm)
-	ui.POST("/setup/library", s.setupLibrarySubmit)
-	ui.GET("/setup/browse", s.setupBrowse)
+	ui.GET("/setup", s.setupForm, s.localOnly)
+	ui.POST("/setup", s.setupSubmit, s.localOnly)
+	ui.GET("/setup/language", s.setupLanguageForm, s.localOnly)
+	ui.POST("/setup/language", s.setupLanguageSubmit, s.localOnly)
+	ui.GET("/setup/catalogs", s.setupCatalogsForm, s.localOnly)
+	ui.POST("/setup/catalogs", s.setupCatalogsSubmit, s.localOnly)
+	ui.GET("/setup/library", s.setupLibraryForm, s.localOnly)
+	ui.POST("/setup/library", s.setupLibrarySubmit, s.localOnly)
+	ui.GET("/setup/browse", s.setupBrowse, s.localOnly)
 	ui.GET("/login", s.loginForm)
 	ui.POST("/login", s.loginSubmit)
 	ui.POST("/logout", s.logout)
@@ -195,7 +205,8 @@ func New(o Options) *Server {
 	s.providerRoutes(admin)
 	s.packRoutes(admin)
 	s.calendarRoutes(app, apiAuth)
-	apiAuth.GET("/newznab/api", s.newznab)
+	// Admin only: the links it serves are the sources' own, with their API keys and passkeys.
+	apiAuth.GET("/newznab/api", s.newznab, apiRole(auth.RoleAdmin))
 	admin.GET("/exclusions", s.exclusionsPage)
 	admin.POST("/exclusions/:id/delete", s.exclusionDelete)
 	admin.GET("/parsing", s.parsingPage)
@@ -247,7 +258,11 @@ func (s *Server) requireUser(min auth.Role) echo.MiddlewareFunc {
 				return c.Redirect(http.StatusSeeOther, setupPath(st))
 			}
 			if s.authMode(ctx) == AuthOpen {
-				// No login: whoever reaches arrgo is the administrator.
+				// No login: whoever reaches arrgo is the administrator, but only under a known
+				// host name (DNS rebinding).
+				if !s.hostAllowed(c.Request().Host) {
+					return openHostError
+				}
 				c.Set(ctxUser, openUser)
 				return next(c)
 			}
@@ -278,6 +293,9 @@ func (s *Server) requireAPIToken(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		if tok == "" {
 			if s.authMode(c.Request().Context()) == AuthOpen {
+				if !s.hostAllowed(c.Request().Host) {
+					return openHostError
+				}
 				c.Set(ctxUser, openUser) // no login: the API is open too
 				return next(c)
 			}

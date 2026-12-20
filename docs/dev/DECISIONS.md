@@ -333,3 +333,17 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   optional (`telegram.live_updates`).
 - Rejected: one central scheduler object owning every job (more code; aligned timers give the same
   single wake-up per cycle with a 40-line helper).
+
+## 2026-12-20 — Security review fixes
+
+- Context: review of authz, CSRF, open access, SSRF, injection and secrets.
+- Decision: without login, only known host names are served (IPs, local names, `base_url`,
+  `allowed_hosts`) against DNS rebinding; `X-Forwarded-For` only from `trusted_proxies`; the setup
+  only from local addresses; login attempts counted before the password check, at most two argon2
+  checks at once and a dummy hash for unknown users; the Newznab feed is admin only (it serves the
+  sources' links with their keys); mail subjects encoded and stripped of line breaks; script
+  notifiers only from `/config/scripts`; external links in pages only http(s); request logs
+  without query strings and direct download URLs redacted.
+- Rejected: proxying Newznab downloads through arrgo to hide the keys (more code for a feature
+  used by the admin's own tools); a non-root `USER` in the image (breaks existing volumes; left for
+  a release note).

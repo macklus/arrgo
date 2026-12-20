@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"github.com/a-h/templ"
 	"strconv"
 	"strings"
 )
@@ -14,6 +15,16 @@ func ifElse(cond bool, a, b string) string {
 		return a
 	}
 	return b
+}
+
+// externalURL lets through only http(s) links that come from outside (indexers, providers):
+// a javascript: or data: link must never reach an href.
+func externalURL(u string) templ.SafeURL {
+	l := strings.ToLower(strings.TrimSpace(u))
+	if strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://") {
+		return templ.SafeURL(u)
+	}
+	return templ.SafeURL("#")
 }
 
 // HumanSize formats a byte count for messages built outside the views.

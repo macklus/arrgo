@@ -295,7 +295,7 @@ templ AvailablePage(p Page, v Available) {
 						<tr>
 							<td class="full">
 								if r.InfoURL != "" {
-									<a href={ templ.SafeURL(r.InfoURL) } rel="noopener noreferrer" target="_blank" style="font-weight: 600">{ itemSummary(r) }</a>
+									<a href={ externalURL(r.InfoURL) } rel="noopener noreferrer" target="_blank" style="font-weight: 600">{ itemSummary(r) }</a>
 								} else {
 									<strong>{ itemSummary(r) }</strong>
 								}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -206,4 +207,31 @@ func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, err
 	}
 	return &http.Response{StatusCode: sol.Status, Body: io.NopCloser(strings.NewReader(sol.Body)), Header: http.Header{},
 		Request: req}, nil
+}
+
+// Redact hides secrets in a URL before it is logged: query values whose name looks like a
+// key, token or passkey, and the user information.
+func Redact(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		if len(raw) > 60 {
+			return raw[:60] + "…"
+		}
+		return raw
+	}
+	if u.User != nil {
+		u.User = url.User("***")
+	}
+	q := u.Query()
+	for k := range q {
+		lk := strings.ToLower(k)
+		for _, w := range []string{"key", "token", "pass", "auth", "secret", "sig", "hash"} {
+			if strings.Contains(lk, w) {
+				q.Set(k, "***")
+				break
+			}
+		}
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }

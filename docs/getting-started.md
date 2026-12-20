@@ -30,7 +30,9 @@ arrgo listens on port 7878. Every setting can also be given as an `ARRGO_*` vari
 
 ## First run: the setup
 
-On the first start every page leads to the setup, four steps:
+On the first start every page leads to the setup, four steps. The setup only answers browsers on
+the local network (loopback or private addresses), so an instance reachable from the internet cannot
+be claimed by whoever finds it first:
 
 1. **Access.** Tick **Require a login** to protect arrgo: enter the administrator's username and a
    password of at least 10 characters (twice). This is the only administrator; users you add later

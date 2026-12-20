@@ -49,7 +49,13 @@ type Config struct {
 	Listen       string `yaml:"listen"`
 	SecureCookie bool   `yaml:"secure_cookie"` // true when served over HTTPS (reverse proxy)
 	BaseURL      string `yaml:"base_url"`      // public URL, used in feeds and notifications
-	LogLevel     string `yaml:"log_level"`     // debug | info | warn | error
+	// AllowedHosts are host names arrgo is reached under, comma separated, besides IPs, local
+	// names and base_url's host. Checked only without login (DNS rebinding).
+	AllowedHosts string `yaml:"allowed_hosts"`
+	// TrustedProxies are the reverse proxies (IPs or CIDRs, comma separated) whose
+	// X-Forwarded-For is believed. Empty: the connection's address is the client's.
+	TrustedProxies string `yaml:"trusted_proxies"`
+	LogLevel       string `yaml:"log_level"` // debug | info | warn | error
 
 	ConfigDir string `yaml:"config_dir"` // /config
 	DataDir   string `yaml:"data_dir"`   // /data
@@ -171,6 +177,17 @@ type Config struct {
 		// and their local copies index by themselves (false: connect them by hand).
 		LiveProviders bool `yaml:"live_providers"`
 	} `yaml:"catalog"`
+}
+
+// List splits a comma separated setting.
+func List(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Defaults returns the configuration used when a key is missing.
@@ -360,7 +377,7 @@ func (c Config) MetaPath(name string) string {
 
 // EnsureDirs creates the /config and /data layout.
 func (c Config) EnsureDirs() error {
-	for _, d := range []string{"db", "meta", "telegram", "keys", "packs/incoming", "packs/outgoing", "backups", "logs"} {
+	for _, d := range []string{"db", "meta", "telegram", "keys", "packs/incoming", "packs/outgoing", "backups", "scripts"} {
 		if err := os.MkdirAll(filepath.Join(c.ConfigDir, d), 0o750); err != nil {
 			return fmt.Errorf("create %s: %w", d, err)
 		}

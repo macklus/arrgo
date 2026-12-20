@@ -13,6 +13,9 @@ import (
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
+// dummyHash is checked for unknown usernames (same cost as a real one).
+var dummyHash, _ = auth.HashPassword("arrgo-dummy-password")
+
 // MinPasswordLen is the minimum password length.
 const MinPasswordLen = 10
 
@@ -30,7 +33,7 @@ func (s *Server) loginForm(c *echo.Context) error {
 func (s *Server) loginSubmit(c *echo.Context) error {
 	ctx := c.Request().Context()
 	ip := c.RealIP()
-	if blocked, wait := s.Limiter.Blocked(ip); blocked {
+	if blocked, wait := s.Limiter.Attempt(ip); blocked {
 		s.Log.Warn("login blocked", "ip", ip)
 		c.Response().Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		return render(c, http.StatusTooManyRequests, views.Login(s.page(c, "Log in"),
@@ -38,15 +41,24 @@ func (s *Server) loginSubmit(c *echo.Context) error {
 	}
 	user, pw := c.FormValue("username"), c.FormValue("password")
 	u, err := s.App.UserByName(ctx, user)
-	ok := false
-	switch {
-	case err == nil && !u.Disabled:
-		ok, _ = auth.CheckPassword(pw, u.PasswordHash())
-	case err != nil && !errors.Is(err, core.ErrNotFound):
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
+	// Bounded password checks: each argon2id takes 64 MiB. Unknown users are checked against
+	// a dummy hash, so the answer time does not tell which usernames exist.
+	hash := dummyHash
+	if err == nil && !u.Disabled {
+		hash = u.PasswordHash()
+	}
+	select {
+	case s.hashing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	ok, _ := auth.CheckPassword(pw, hash)
+	<-s.hashing
+	ok = ok && err == nil && !u.Disabled
 	if !ok {
-		s.Limiter.Fail(ip)
 		s.Log.Info("login failed", "user", user, "ip", ip)
 		time.Sleep(300 * time.Millisecond) // slows brute force down
 		return render(c, http.StatusUnauthorized, views.Login(s.page(c, "Log in"), "Wrong username or password"))

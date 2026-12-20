@@ -175,7 +175,32 @@ func TestDispatcherFiltersEvents(t *testing.T) {
 	if len(c.body) != 1 || !strings.Contains(c.body[0], `"type":"failure"`) {
 		t.Fatalf("sent %v", c.body)
 	}
-	if _, err := Build(store.Component{Type: "telegram", Config: map[string]string{}}); err == nil {
+	if _, err := Build(store.Component{Type: "telegram", Config: map[string]string{}}, ""); err == nil {
 		t.Fatal("missing token must fail")
+	}
+}
+
+func TestScriptConfinedToDir(t *testing.T) {
+	dir := t.TempDir()
+	scripts := filepath.Join(dir, "scripts")
+	os.MkdirAll(scripts, 0o755)
+	os.WriteFile(filepath.Join(scripts, "ok.sh"), []byte("#!/bin/sh\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "outside.sh"), []byte("#!/bin/sh\n"), 0o755)
+	comp := func(p string) store.Component {
+		return store.Component{Type: "script", Config: map[string]string{"path": p}}
+	}
+	if _, err := Build(comp("ok.sh"), scripts); err != nil {
+		t.Fatalf("script inside the folder refused: %v", err)
+	}
+	for _, p := range []string{filepath.Join(dir, "outside.sh"), "../outside.sh", "/bin/sh"} {
+		if _, err := Build(comp(p), scripts); err == nil {
+			t.Errorf("%s accepted", p)
+		}
+	}
+}
+
+func TestOneLine(t *testing.T) {
+	if got := oneLine("x\r\nBcc: a@b"); got != "x  Bcc: a@b" {
+		t.Fatalf("oneLine = %q", got)
 	}
 }

@@ -24,6 +24,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
+	"github.com/macklus/arrgo/internal/fetch"
 )
 
 // Client is the direct HTTP downloader.
@@ -116,7 +117,7 @@ func (c *Client) run(ctx context.Context, id, ref string, j *job) {
 		j.failed = err
 		c.mu.Unlock()
 		if c.Log != nil {
-			c.Log.Warn("direct download failed", "url", ref, "err", err)
+			c.Log.Warn("direct download failed", "url", fetch.Redact(ref), "err", err)
 		}
 	}
 	// Resume: a ".part" file and its final name may exist from before.

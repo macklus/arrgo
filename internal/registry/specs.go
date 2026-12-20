@@ -129,7 +129,7 @@ func init() {
 			{Key: "header", Label: "Extra header (Name: value)", Type: "password"},
 		}},
 		Spec{Table: store.TableNotifiers, Type: "script", Label: "Script", Fields: []Field{
-			{Key: "path", Label: "Executable path", Type: "text", Required: true, Help: "Receives ARRGO_EVENT_TYPE, ARRGO_EVENT_TITLE and ARRGO_EVENT_MESSAGE."},
+			{Key: "path", Label: "Script", Type: "text", Required: true, Help: "A program inside /config/scripts (its name, or a path inside that folder). Receives ARRGO_EVENT_TYPE, ARRGO_EVENT_TITLE and ARRGO_EVENT_MESSAGE."},
 		}},
 	)
 }

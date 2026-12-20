@@ -26,7 +26,9 @@ Booleans accept `true/false/1/0`.
 | `mode` | `serve` | `serve` runs the full application; `metanode` only maintains a metadata provider and publishes packs (see [packs](packs.md)). |
 | `listen` | `:7878` | HTTP listen address. |
 | `secure_cookie` | `false` | Mark the session and CSRF cookies `Secure`. Set to `true` behind an HTTPS reverse proxy. |
-| `base_url` | empty | Public URL of the instance, used in links sent outside (feeds, iCal, notifications). |
+| `base_url` | empty | Public URL of the instance, used in links sent outside (feeds, iCal, notifications). Its host name is also accepted without login (see `allowed_hosts`). |
+| `allowed_hosts` | empty | Comma separated host names arrgo is reached under. Only checked with **no login**: IP addresses, `localhost`, single-label names and `.local`, `.lan`, `.home.arpa`, `.internal` names are always accepted; any other name must be listed here or in `base_url`. This stops a web page on another domain from driving arrgo through your browser (DNS rebinding). |
+| `trusted_proxies` | empty | Comma separated IPs or CIDRs of your reverse proxies. Only requests from them may set the client address with `X-Forwarded-For` (used by the login limiter). Empty: the connection's address is used. |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `config_dir` | `/config` | State folder: databases, Telegram sessions, keys, packs, backups, logs. |
 | `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |

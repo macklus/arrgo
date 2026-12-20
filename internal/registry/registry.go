@@ -37,6 +37,8 @@ type Registry struct {
 	// Extra builders by type, for packages that cannot be imported here.
 	ClientBuilders map[string]ClientBuilder
 	SourceBuilders map[string]indexer.Factory
+	// ScriptDir is the folder script notifiers may run programs from.
+	ScriptDir string
 	// Always are clients that exist without settings (direct HTTP downloads).
 	Always func() []core.Downloader
 
@@ -230,7 +232,7 @@ func (r *Registry) Test(ctx context.Context, table string, c store.Component) er
 	case store.TableMediaServers:
 		obj, err = MediaServer(c)
 	case store.TableNotifiers:
-		return notify.Test(ctx, c)
+		return notify.Test(ctx, c, r.ScriptDir)
 	case store.TableSources:
 		f, ok := r.SourceFactories()[c.Type]
 		if !ok {

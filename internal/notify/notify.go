@@ -10,12 +10,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/smtp"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -183,7 +185,7 @@ func (m *Email) Send(ctx context.Context, e core.Event) error {
 	if port == "" {
 		port = "587"
 	}
-	msg := "From: " + m.From + "\r\nTo: " + strings.Join(m.To, ", ") + "\r\nSubject: [arrgo] " + e.Title +
+	msg := "From: " + m.From + "\r\nTo: " + strings.Join(m.To, ", ") + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", "[arrgo] "+oneLine(e.Title)) +
 		"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + text(e) + "\r\n"
 	var auth smtp.Auth
 	if m.User != "" {
@@ -197,6 +199,17 @@ func (m *Email) Send(ctx context.Context, e core.Event) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// oneLine replaces line breaks and other control characters with spaces: a title coming from
+// a user (a request) must not be able to add mail headers.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // Script runs a program with the event in ARRGO_EVENT_* variables.
@@ -218,8 +231,31 @@ func (s *Script) Send(ctx context.Context, e core.Event) error {
 	return nil
 }
 
-// Build creates a notifier from its settings.
-func Build(c store.Component) (core.Notifier, error) {
+// scriptPath resolves a script notifier's program: it must live inside dir (/config/scripts),
+// so that the web cannot be used to run any program on the system.
+func scriptPath(dir, path string) (string, error) {
+	if dir == "" {
+		return "", errors.New("script notifiers are disabled")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("scripts must be inside %s", dir)
+	}
+	return real, nil
+}
+
+// Build creates a notifier from its settings. scriptDir is the only folder scripts may be run from.
+func Build(c store.Component, scriptDir string) (core.Notifier, error) {
 	req := func(keys ...string) error {
 		for _, k := range keys {
 			if c.Get(k) == "" {
@@ -243,15 +279,23 @@ func Build(c store.Component) (core.Notifier, error) {
 		return &Email{Label: c.Name, Host: c.Get("host"), Port: c.Get("port"), User: c.Get("user"), Password: c.Get("password"),
 			From: c.Get("from"), To: strings.FieldsFunc(c.Get("to"), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' })}, req("host", "from", "to")
 	case "script":
-		return &Script{Label: c.Name, Path: c.Get("path")}, req("path")
+		if err := req("path"); err != nil {
+			return nil, err
+		}
+		p, err := scriptPath(scriptDir, c.Get("path"))
+		if err != nil {
+			return nil, err
+		}
+		return &Script{Label: c.Name, Path: p}, nil
 	}
 	return nil, fmt.Errorf("unknown notifier type %q", c.Type)
 }
 
 // Dispatcher sends events to the enabled notifiers subscribed to them, in the background.
 type Dispatcher struct {
-	App store.App
-	Log *slog.Logger
+	App       store.App
+	Log       *slog.Logger
+	ScriptDir string // the folder script notifiers may run programs from
 
 	mu    sync.Mutex
 	cache []entry
@@ -285,7 +329,7 @@ func (d *Dispatcher) load(ctx context.Context) []entry {
 		if !c.Enabled {
 			continue
 		}
-		n, err := Build(c)
+		n, err := Build(c, d.ScriptDir)
 		if err != nil {
 			d.Log.Warn("notifier not usable", "notifier", c.Name, "err", err)
 			continue
@@ -317,8 +361,8 @@ func (d *Dispatcher) Announce(ctx context.Context, e core.Event) {
 }
 
 // Test sends a test event through a notifier built from unsaved settings.
-func Test(ctx context.Context, c store.Component) error {
-	n, err := Build(c)
+func Test(ctx context.Context, c store.Component, scriptDir string) error {
+	n, err := Build(c, scriptDir)
 	if err != nil {
 		return err
 	}

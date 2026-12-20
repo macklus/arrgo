@@ -50,6 +50,23 @@ func (l *LoginLimiter) Blocked(ip string) (bool, time.Duration) {
 	return true, f[0].Add(l.Window).Sub(l.now())
 }
 
+// Attempt records an attempt for ip unless it is blocked, in one step, so that parallel
+// requests cannot all slip in before the first failure is counted. A successful login
+// calls Reset.
+func (l *LoginLimiter) Attempt(ip string) (bool, time.Duration) {
+	if l == nil || l.Max <= 0 {
+		return false, 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f := l.prune(ip)
+	if len(f) >= l.Max {
+		return true, f[0].Add(l.Window).Sub(l.now())
+	}
+	l.fails[ip] = append(f, l.now())
+	return false, 0
+}
+
 // Fail records a failed attempt.
 func (l *LoginLimiter) Fail(ip string) {
 	if l == nil {

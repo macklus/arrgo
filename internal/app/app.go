@@ -143,7 +143,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	if cfg.Solver.URL != "" {
 		a.Fetch.Solver = &fetch.Solver{URL: cfg.Solver.URL}
 	}
-	a.Registry = &registry.Registry{App: a.Repo, Fetch: a.Fetch, Log: log}
+	a.Registry = &registry.Registry{App: a.Repo, Fetch: a.Fetch, Log: log, ScriptDir: filepath.Join(cfg.ConfigDir, "scripts")}
 	a.TG = &telegram.GotdAPI{SessionPath: filepath.Join(cfg.ConfigDir, "telegram", "main.session"), Log: log,
 		Creds: func() (int, string) {
 			if cfg.Telegram.APIID != 0 && cfg.Telegram.APIHash != "" {
@@ -233,7 +233,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Engine.NameNew = a.nameNew
 	a.Engine.WriteNFO = func() bool { return a.Repo.Setting(context.Background(), "write_nfo", "") == "true" }
 	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log}
-	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log}
+	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log, ScriptDir: a.Registry.ScriptDir}
 	a.Engine.Announce = a.Notify
 	a.Engine.Unpack = &unpack.Xtractr{TmpDir: filepath.Join(cfg.DataDir, ".tmp", "unpack"),
 		Limits: unpack.Limits{MaxTotalBytes: 500 << 30, MaxRatio: 100},
@@ -302,6 +302,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		Announce: a.Notify.Announce, Events: a.Events, Log: log}
 	a.Web = web.New(web.Options{
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
+		BaseURL: cfg.BaseURL, AllowedHosts: config.List(cfg.AllowedHosts), TrustedProxies: config.List(cfg.TrustedProxies),
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
 			Index: a.Index, TMDBConfigured: a.MetadataReady, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Catalogs: a, Backup: a.BackupNow, Scanner: a.Scanner,
