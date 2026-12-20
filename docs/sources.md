@@ -33,7 +33,7 @@ when the series is in your library (the title comes from its metadata), otherwis
 provider's page and its key, such as `tmdb:550`), *Waiting* while it is not checked yet and *Not
 found* when no provider knows it; see [Identification](identification.md).
 
-**Get it** (admins) acts on an identified release:
+**Get it** (every user, viewers too) acts on an identified release:
 
 - **Download** sends this very release to the download client. Its title is added to the library
   first when it is not there; a series is added without monitoring its other episodes, so only

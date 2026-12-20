@@ -434,3 +434,10 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   percent done and left, and a time estimate from the pace so far, refreshed every 5 s by htmx
   only while something indexes and the tab is visible.
 - Rejected: estimating TVmaze's page count from the highest show id (fragile).
+
+## 2026-12-20 — Available downloads for every user
+
+- Decision (owner): **Download** and **Whole series** on the Available page are offered to every
+  logged-in role, viewers included, without the request approval users go through elsewhere.
+- Consequence: `viewer` is no longer strictly read-only, and users can add titles to the library
+  from there directly.

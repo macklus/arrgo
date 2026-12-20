@@ -5,8 +5,8 @@
 | Role | Can |
 | --- | --- |
 | `admin` | Everything: settings, adding and deleting library items, grabbing releases, removing downloads. |
-| `user` | What a viewer can, plus searching (search now, interactive search, search all wanted) and requesting. |
-| `viewer` | Read only: library, queue, wanted, history, blocklist. |
+| `user` | What a viewer can, plus searching (search now, interactive search, search all wanted) and requesting. Downloads from the Available page need no approval. |
+| `viewer` | Read only (library, queue, wanted, history, blocklist), except **Download** and **Whole series** on the Available page, which every user has. |
 
 ## Access: login or open
 

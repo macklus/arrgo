@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/auth"
 	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/store"
 )
@@ -111,6 +112,18 @@ func TestAvailableDownloadAndWholeSeries(t *testing.T) {
 		if !ep.Monitored {
 			t.Fatalf("S%02dE%02d not monitored", ep.Season, ep.Episode)
 		}
+	}
+	// Every user may use the buttons, viewers too.
+	h, _ := auth.HashPassword("viewer password")
+	if _, err := a.Repo.CreateUser(ctx, "vera", h, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	v := login(t, srv.URL, "vera", "viewer password")
+	if p := v.page("/available"); !strings.Contains(p, ">Download</button>") {
+		t.Fatal("a viewer does not see Download")
+	}
+	if code, loc, body := v.post(fmt.Sprintf("/available/%d/series", ids[items[0].Title]), url.Values{}); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/tv/") {
+		t.Fatalf("viewer whole series: %d %q %s", code, loc, body)
 	}
 	// A release not identified cannot be downloaded from here.
 	if _, _, body := w.post(fmt.Sprintf("/available/%d/download", ids[items[1].Title]), url.Values{}); strings.Contains(body, "sent to the download client") {

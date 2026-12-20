@@ -288,9 +288,7 @@ templ AvailablePage(p Page, v Available) {
 							</label>
 						</th>
 						<th scope="col"><span class="col-filter"><span>Seen</span></span></th>
-						if p.Can("admin") {
-							<th scope="col"><span class="col-filter"><span>Get it</span></span></th>
-						}
+						<th scope="col"><span class="col-filter"><span>Get it</span></span></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -333,11 +331,9 @@ templ AvailablePage(p Page, v Available) {
 							<td data-label="Size">{ humanSize(r.Size) }</td>
 							<td data-label="Source">{ r.Source }</td>
 							<td data-label="Seen"><small>{ when(r.SeenAt) }</small></td>
-							if p.Can("admin") {
-								<td data-label="Get it">
-									@availableActions(p, v, r)
-								</td>
-							}
+							<td data-label="Get it">
+								@availableActions(p, v, r)
+							</td>
 						</tr>
 					}
 				</tbody>

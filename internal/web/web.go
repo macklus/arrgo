@@ -193,8 +193,9 @@ func New(o Options) *Server {
 	user := ui.Group("", s.requireUser(auth.RoleUser))
 	adminUI := ui.Group("", s.requireUser(auth.RoleAdmin))
 	adminUI.POST("/search/add", s.searchAdd)
-	adminUI.POST("/available/:id/download", s.availableDownload)
-	adminUI.POST("/available/:id/series", s.availableSeries)
+	// Every user may download from the Available page (owner's decision, 2026-12-20).
+	app.POST("/available/:id/download", s.availableDownload)
+	app.POST("/available/:id/series", s.availableSeries)
 	s.libraryRoutes(app, user, adminUI)
 	s.activityRoutes(app, user, adminUI)
 	s.libraryToolRoutes(app, adminUI)
