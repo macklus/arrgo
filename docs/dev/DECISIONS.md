@@ -441,3 +441,10 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   logged-in role, viewers included, without the request approval users go through elsewhere.
 - Consequence: `viewer` is no longer strictly read-only, and users can add titles to the library
   from there directly.
+
+## 2026-12-20 — bash in the image, current yt-dlp in development
+
+- The production image installs `bash` (about 2 MB) so `docker exec -it arrgo bash` works.
+- The development image takes yt-dlp from its GitHub releases (pinned version and SHA-256, the
+  Python build that runs on every architecture) instead of Debian's 2023 package, which YouTube no
+  longer accepts. Rejected: `pip install yt-dlp` (unpinned, needs pip).

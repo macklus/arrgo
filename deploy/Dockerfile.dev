@@ -1,8 +1,15 @@
 # Dev container: Go + tools. The source is mounted at /src.
 FROM golang:1.26-bookworm
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg sqlite3 make git curl jq zstd ca-certificates procps yt-dlp \
+ && apt-get install -y --no-install-recommends ffmpeg sqlite3 make git curl jq zstd ca-certificates procps python3 \
  && rm -rf /var/lib/apt/lists/*
+# yt-dlp from its own releases (Debian's is too old for YouTube): the Python build, the same on
+# every architecture, checked against the published SHA-256. Bump both lines to update it.
+ARG YTDLP_VERSION=2026.12.12
+ARG YTDLP_SHA256=64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf
+RUN curl -fsSL -o /usr/local/bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp" \
+ && echo "${YTDLP_SHA256}  /usr/local/bin/yt-dlp" | sha256sum -c - \
+ && chmod +x /usr/local/bin/yt-dlp
 # /src is owned by the host user: let git (and go build's VCS stamping) use it as root.
 RUN git config --system --add safe.directory /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
