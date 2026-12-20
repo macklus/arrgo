@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -269,12 +270,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Health = &health.Checker{App: a.Repo, ConfigDir: cfg.ConfigDir, SolverURL: cfg.Solver.URL, FFprobe: a.Engine.Probe != nil,
 		Clients:      func() []core.Downloader { return a.Registry.Router().Clients },
 		MediaServers: a.Registry.MediaServers,
-		MetadataOK: func(k core.MediaKind) bool {
-			if k == core.KindMovie || k == core.KindTV {
-				return a.TMDB.Configured()
-			}
-			return a.Meta.Available(k)
-		},
+		MetadataOK:   a.MetadataFor,
 		Sources: func() []health.SourceStatus {
 			var out []health.SourceStatus
 			for _, st := range a.Indexer.Statuses() {
@@ -298,7 +294,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		BaseURL: cfg.BaseURL, AllowedHosts: config.List(cfg.AllowedHosts), TrustedProxies: config.List(cfg.TrustedProxies),
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
-			Index: a.Index, TMDBConfigured: a.MetadataReady, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Catalogs: a, Backup: a.BackupNow, Scanner: a.Scanner,
+			Index: a.Index, MetadataFor: a.MetadataFor, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Catalogs: a, Backup: a.BackupNow, Scanner: a.Scanner,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
 			Telegram: func() telegram.API { return a.TG },
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
@@ -366,15 +362,25 @@ func (a *App) Close() {
 	}
 }
 
-// MetadataReady reports whether movies and series can be looked up: a TMDB key, or
-// metadata imported from packs.
-func (a *App) MetadataReady() bool {
+// MetadataFor reports whether titles of kind can be looked up: for movies and series a TMDB
+// key, a local catalog holding titles of the kind (IMDb, TMDB, TVmaze, AniList, also when
+// filled from metadata packs) or a connected live provider that searches the kind; for the
+// other kinds their keyless providers. It is cheap: the search asks it on every keystroke.
+func (a *App) MetadataFor(k core.MediaKind) bool {
+	if k != core.KindMovie && k != core.KindTV {
+		return a.Meta.Available(k)
+	}
 	if a.TMDB.Configured() {
 		return true
 	}
-	for _, p := range []string{"tmdb", "imdb"} {
-		c := a.MetaDBs[p].Count(context.Background())
-		if c[core.KindMovie]+c[core.KindTV] > 0 {
+	ctx := context.Background()
+	for _, db := range a.MetaDBs {
+		if db != nil && slices.Contains(db.Kinds(), k) && db.Has(ctx, k) {
+			return true
+		}
+	}
+	for _, d := range liveDefs {
+		if d.search != nil && slices.Contains(d.Info.Kinds, k) && a.liveOn(d)() {
 			return true
 		}
 	}

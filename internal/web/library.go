@@ -29,25 +29,26 @@ import (
 
 // Backend groups the services the web drives. Any of them may be nil in tests.
 type Backend struct {
-	Engine         *engine.Engine
-	Indexer        *indexer.Manager
-	Registry       *registry.Registry
-	Meta           *catalog.Chain
-	Kinds          media.Registry
-	Index          store.Index
-	TMDBConfigured func() bool
-	TMDBKeySource  func() string // settings | config | builtin | "" (none)
-	Catalogs       CatalogService
-	Backup         func(ctx context.Context) (string, error)
-	Scanner        Scanner
-	Health         HealthChecker
-	BackupDir      string
-	Telegram       func() telegram.API
-	Announce       func(ctx context.Context, e core.Event)
-	Packs          *indexpack.Service
-	MetaPacks      func(ctx context.Context) *views.MetaPackInfo
-	SyncFeeds      func(ctx context.Context) (int, error)
-	SyncLists      func(ctx context.Context) (int, error)
+	Engine   *engine.Engine
+	Indexer  *indexer.Manager
+	Registry *registry.Registry
+	Meta     *catalog.Chain
+	Kinds    media.Registry
+	Index    store.Index
+	// MetadataFor reports whether titles of a kind can be looked up (catalogs, keys, live providers).
+	MetadataFor   func(k core.MediaKind) bool
+	TMDBKeySource func() string // settings | config | builtin | "" (none)
+	Catalogs      CatalogService
+	Backup        func(ctx context.Context) (string, error)
+	Scanner       Scanner
+	Health        HealthChecker
+	BackupDir     string
+	Telegram      func() telegram.API
+	Announce      func(ctx context.Context, e core.Event)
+	Packs         *indexpack.Service
+	MetaPacks     func(ctx context.Context) *views.MetaPackInfo
+	SyncFeeds     func(ctx context.Context) (int, error)
+	SyncLists     func(ctx context.Context) (int, error)
 	// ParseRulesChanged reloads the name parser rules after an edit.
 	ParseRulesChanged func(ctx context.Context) error
 	// AfterSetup scans the library folders chosen at setup (and renames them to the library
@@ -237,7 +238,7 @@ func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
 	}
 	f.Roots, _ = s.App.RootFolders(ctx, k)
 	f.Profiles, _ = s.App.Profiles(ctx)
-	f.MetaAvailable = s.B.Meta != nil && s.B.Meta.Available(k) && (k != core.KindMovie && k != core.KindTV || s.B.TMDBConfigured == nil || s.B.TMDBConfigured())
+	f.MetaAvailable = s.metadataFor(k)
 	if f.Query != "" && f.MetaAvailable {
 		year := 0
 		q := f.Query

@@ -267,6 +267,12 @@ func (d *DB) SetState(ctx context.Context, key, value string) error {
 }
 
 // Count returns the number of entities per kind.
+// Has reports whether the database holds any title of kind (cheap: one index lookup).
+func (d *DB) Has(ctx context.Context, kind core.MediaKind) bool {
+	var one int
+	return d.R.QueryRowContext(ctx, `SELECT 1 FROM entities WHERE kind = ? LIMIT 1`, kind).Scan(&one) == nil
+}
+
 func (d *DB) Count(ctx context.Context) map[core.MediaKind]int {
 	out := map[core.MediaKind]int{}
 	rows, err := d.R.QueryContext(ctx, `SELECT kind, count(*) FROM entities GROUP BY kind`)

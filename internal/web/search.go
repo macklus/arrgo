@@ -106,10 +106,7 @@ func (s *Server) lookupAll(ctx context.Context, d views.SearchData) lookups {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, k := range searchKinds {
-		if d.Kind != "" && string(k) != d.Kind || !s.available(k) || !s.B.Meta.Available(k) {
-			continue
-		}
-		if (k == core.KindMovie || k == core.KindTV) && s.B.TMDBConfigured != nil && !s.B.TMDBConfigured() {
+		if d.Kind != "" && string(k) != d.Kind || !s.available(k) || !s.metadataFor(k) {
 			continue
 		}
 		wg.Add(1)
@@ -221,6 +218,14 @@ func (s *Server) addToLibrary(c *echo.Context, k core.MediaKind, key, plat, moni
 	}
 	s.Log.Info("added", "kind", k, "title", ent.Title, "entity_id", id, "by", currentUser(c).Username)
 	return ent, id, nil
+}
+
+// metadataFor reports whether titles of kind can be looked up.
+func (s *Server) metadataFor(k core.MediaKind) bool {
+	if s.B == nil || s.B.Meta == nil || !s.B.Meta.Available(k) {
+		return false
+	}
+	return s.B.MetadataFor == nil || s.B.MetadataFor(k)
 }
 
 func kindName(k core.MediaKind) string {

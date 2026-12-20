@@ -89,7 +89,7 @@ func TestFriendResolvesMoviesFromMetanode(t *testing.T) {
 	if code, _, _ := w.post("/settings/packs/feeds", url.Values{"feeds": {nodeSrv.URL + "/packs/meta/"}, "sync": {"1"}}); code != http.StatusSeeOther {
 		t.Fatal("feeds")
 	}
-	if !friend.MetadataReady() {
+	if !friend.MetadataFor(core.KindMovie) {
 		t.Fatal("metadata from packs should make movies searchable")
 	}
 	page := w.page("/movies/add?q=matrix")

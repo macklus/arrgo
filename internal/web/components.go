@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/schedule"
 	"net/http"
 	"strings"
@@ -242,9 +243,7 @@ func (s *Server) generalPage(c *echo.Context) error {
 	if g.Language.Force == "" {
 		g.Language.Force = views.ForceNew
 	}
-	if s.B != nil && s.B.TMDBConfigured != nil {
-		g.TMDBConfigured = s.B.TMDBConfigured()
-	}
+	g.TMDBConfigured = s.metadataFor(core.KindMovie)
 	if s.B != nil && s.B.TMDBKeySource != nil {
 		g.TMDBKeySource = s.B.TMDBKeySource()
 	}

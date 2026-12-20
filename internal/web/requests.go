@@ -93,7 +93,7 @@ func (s *Server) requestForm(c *echo.Context) error {
 		k = core.KindMovie
 	}
 	f := views.RequestForm{Kind: string(k), Query: strings.TrimSpace(c.QueryParam("q")), Available: s.available(k)}
-	f.MetaAvailable = s.B.Meta != nil && s.B.Meta.Available(k) && (k != core.KindMovie && k != core.KindTV || s.B.TMDBConfigured == nil || s.B.TMDBConfigured())
+	f.MetaAvailable = s.metadataFor(k)
 	if f.Query != "" && f.MetaAvailable {
 		res, err := s.B.Meta.Lookup(ctx, core.Query{Kind: k, Text: f.Query})
 		if err != nil {
