@@ -39,3 +39,23 @@ func TestGlobalSearchLibrary(t *testing.T) {
 		t.Fatal("empty query: empty dropdown")
 	}
 }
+
+// The home page always shows this month's calendar, and the queue under it.
+func TestHomeCalendarAndQueue(t *testing.T) {
+	ts, a := testServer(t)
+	createUser(t, a, "admin", "admin password", "admin")
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	_, body := b.get("/ui/dashboard")
+	for _, want := range []string{`class="cal"`, nowFunc().UTC().Format("January 2006"), `id="home-queue"`, `hx-get="/ui/queue"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("home lacks %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "<h2>Health</h2>") {
+		t.Fatal("health is shown only with problems")
+	}
+	if _, body := b.get("/ui/queue"); !strings.Contains(body, "The queue is empty.") {
+		t.Fatalf("queue fragment: %s", body)
+	}
+}

@@ -132,34 +132,7 @@ templ Calendar(p Page, v CalendarView) {
 				}
 			</div>
 		} else {
-			<div class="cal" role="grid" aria-label={ v.Month.Format("January 2006") }>
-				<div class="cal-h" role="row">
-					for _, d := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
-						<span role="columnheader">{ d }</span>
-					}
-				</div>
-				for _, w := range v.weeks() {
-					<div class="cal-w" role="row">
-						for _, d := range w {
-							<div class={ "day", templ.KV("out", d.Out), templ.KV("today", d.Today) } role="gridcell" aria-label={ d.Date.Format("Monday 2 January") }>
-								<span class="dn">{ fmt.Sprint(d.Date.Day()) }</span>
-								for _, e := range d.Entries {
-									<a class={ "ev", templ.KV("past", d.Date.Before(v.Today)) } href={ templ.SafeURL(e.URL) } title={ e.Title }>
-										<span class={ "st", StatusClass(entryStatus(e, v.Today)) } aria-label={ statusText(entryStatus(e, v.Today)) }></span>
-										<span class="ev-t">{ e.Title }</span>
-									</a>
-								}
-							</div>
-						}
-					</div>
-				}
-			</div>
-			<div style="display: flex; gap: 18px; flex-wrap: wrap; align-items: center">
-				<small>Legend</small>
-				<span class="st st-ok">Downloaded</span>
-				<span class="st st-miss">Missing</span>
-				<span class="st st-off">Not aired yet</span>
-			</div>
+			@CalendarMonth(v)
 		}
 	}
 }
@@ -188,4 +161,36 @@ templ Exclusions(p Page, ex []store.Exclusion) {
 			</tbody>
 		</table>
 	}
+}
+
+// CalendarMonth is the month grid with its legend (the Calendar page and the home page).
+templ CalendarMonth(v CalendarView) {
+	<div class="cal" role="grid" aria-label={ v.Month.Format("January 2006") }>
+		<div class="cal-h" role="row">
+			for _, d := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+				<span role="columnheader">{ d }</span>
+			}
+		</div>
+		for _, w := range v.weeks() {
+			<div class="cal-w" role="row">
+				for _, d := range w {
+					<div class={ "day", templ.KV("out", d.Out), templ.KV("today", d.Today) } role="gridcell" aria-label={ d.Date.Format("Monday 2 January") }>
+						<span class="dn">{ fmt.Sprint(d.Date.Day()) }</span>
+						for _, e := range d.Entries {
+							<a class={ "ev", templ.KV("past", d.Date.Before(v.Today)) } href={ templ.SafeURL(e.URL) } title={ e.Title }>
+								<span class={ "st", StatusClass(entryStatus(e, v.Today)) } aria-label={ statusText(entryStatus(e, v.Today)) }></span>
+								<span class="ev-t">{ e.Title }</span>
+							</a>
+						}
+					</div>
+				}
+			</div>
+		}
+	</div>
+	<div style="display: flex; gap: 18px; flex-wrap: wrap; align-items: center">
+		<small>Legend</small>
+		<span class="st st-ok">Downloaded</span>
+		<span class="st st-miss">Missing</span>
+		<span class="st st-off">Not aired yet</span>
+	</div>
 }

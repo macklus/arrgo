@@ -39,14 +39,10 @@ func (s *Server) dashboard(c *echo.Context) error {
 		}
 	}
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
-	for _, e := range s.calendar(ctx, today, today.AddDate(0, 0, 14)) {
-		if len(d.Coming) == 6 {
-			break
-		}
-		d.Coming = append(d.Coming, e)
-	}
-	d.Indexing = s.indexingNow(ctx)
-	return render(c, http.StatusOK, views.DashboardFragment(d, today.Format("2006-01-02")))
+	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	d.Calendar = views.CalendarView{Today: today, Month: month,
+		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7))}
+	return render(c, http.StatusOK, views.DashboardFragment(d))
 }
 
 // indexing refreshes the home page's section of the catalogs being indexed.

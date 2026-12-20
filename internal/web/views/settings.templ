@@ -29,20 +29,13 @@ type Dashboard struct {
 	Queue    int
 	Health   []HealthItem
 	Checks   int // checks that ran
-	Coming   []CalendarEntry
+	Calendar CalendarView // this month
 	Indexing Indexing
 }
 
 // HealthItem is one failing health check.
 type HealthItem struct {
 	Name, Level, Message string
-}
-
-func calWhen(e CalendarEntry, today string) string {
-	if e.Date.Format("2006-01-02") == today {
-		return "Today"
-	}
-	return e.Date.Format("Mon 2 Jan")
 }
 
 templ statCard(href, n, label, sub, colour string) {
@@ -55,8 +48,9 @@ templ statCard(href, n, label, sub, colour string) {
 	</a>
 }
 
-templ DashboardFragment(d Dashboard, today string) {
-	@IndexingSection(d.Indexing)
+// DashboardFragment is the home page: counters, what is being indexed, health problems, the
+// month's calendar and the download queue.
+templ DashboardFragment(d Dashboard) {
 	<div class="stats">
 		@statCard("/movies", fmt.Sprint(d.Movies), "Movies", "", "")
 		@statCard("/tv", fmt.Sprint(d.Series), "Series", "", "")
@@ -66,70 +60,42 @@ templ DashboardFragment(d Dashboard, today string) {
 		@statCard("/wanted", fmt.Sprint(d.Wanted), "Wanted", "Missing & monitored", ifElse(d.Wanted > 0, "color: var(--miss)", ""))
 		@statCard("/queue", fmt.Sprint(d.Queue), "In queue", "", ifElse(d.Queue > 0, "color: var(--dl)", ""))
 	</div>
-	<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
-		<section style="flex: 1 1 360px">
+	@IndexingSection(d.Indexing)
+	if len(d.Health) > 0 {
+		<section>
 			<div class="toolbar">
 				<h2>Health</h2>
-				if len(d.Health) == 0 {
-					<small>All checks passing</small>
-				} else {
-					<small>{ fmt.Sprintf("%d issues", len(d.Health)) }</small>
+				<a href="/settings/health" style="font-size: 13px; font-weight: 550">{ fmt.Sprintf("%d issues", len(d.Health)) }</a>
+			</div>
+			<ul class="plain">
+				for _, h := range d.Health {
+					<li style="display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border)">
+						<span class={ "sev", templ.KV("err", h.Level == "error"), templ.KV("warn", h.Level != "error") } aria-label={ h.Level }>!</span>
+						<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+							<p style="font-weight: 550">{ h.Name }</p>
+							<small>{ h.Message }</small>
+						</div>
+					</li>
 				}
-			</div>
-			if len(d.Health) == 0 {
-				<p><span class="st st-ok">No problems found</span></p>
-			} else {
-				<ul class="plain">
-					for _, h := range d.Health {
-						<li style="display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border)">
-							<span class={ "sev", templ.KV("err", h.Level == "error"), templ.KV("warn", h.Level != "error") } aria-label={ h.Level }>!</span>
-							<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
-								<p style="font-weight: 550">{ h.Name }</p>
-								<small>{ h.Message }</small>
-							</div>
-							<a href="/settings/health" style="font-size: 13px; font-weight: 550; white-space: nowrap">Details</a>
-						</li>
-					}
-				</ul>
-			}
+			</ul>
 		</section>
-		<section style="flex: 1.7 1 520px">
-			<div class="toolbar">
-				<h2>Coming up</h2>
-				<a href="/calendar" style="font-size: 13px; font-weight: 550">Open calendar</a>
-			</div>
-			if len(d.Coming) == 0 {
-				<p class="hint">Nothing in the next two weeks.</p>
-			} else {
-				<div style="overflow-x: auto">
-					<table>
-						<thead><tr><th scope="col">When</th><th scope="col">Title</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead>
-						<tbody>
-							for _, e := range d.Coming {
-								<tr>
-									<td style="white-space: nowrap"><strong>{ calWhen(e, today) }</strong><br/><small>{ e.What }</small></td>
-									<td>
-										<div style="display: flex; gap: 10px; align-items: center">
-											@thumb(e.Image, e.Kind == "music")
-											<a href={ templ.SafeURL(e.URL) } style="font-weight: 600">{ e.Title }</a>
-										</div>
-									</td>
-									<td><small>{ e.KindLabel() }</small></td>
-									<td>
-										if e.HasFile {
-											@statusBadge("downloaded")
-										} else {
-											@statusBadge("wanted")
-										}
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			}
-		</section>
-	</div>
+	}
+	<section>
+		<div class="toolbar">
+			<h2>{ d.Calendar.Month.Format("January 2006") }</h2>
+			<a href="/calendar" style="font-size: 13px; font-weight: 550">Open calendar</a>
+		</div>
+		@CalendarMonth(d.Calendar)
+	</section>
+	<section>
+		<div class="toolbar">
+			<h2>Queue</h2>
+			<a href="/queue" style="font-size: 13px; font-weight: 550">Activity</a>
+		</div>
+		<div id="home-queue" class="box" hx-get="/ui/queue" hx-trigger="load, every 5s [document.visibilityState==='visible']" hx-swap="innerHTML">
+			<p style="padding: 16px" class="hint">Loading the queue…</p>
+		</div>
+	</section>
 }
 
 var settingsHelp = map[string]string{

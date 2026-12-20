@@ -12,6 +12,7 @@ Only features that work today are listed here.
 
 ### Web and users
 - Search in one step: the header search resolves the words in the content databases of every kind and tells, for each title, whether it is **in the library** (open it), **downloading**, **wanted**, **available** in the sources (number of releases, best quality, sources: download it with one click) or **in no source yet** (want it: downloaded as soon as a source has it); users request instead. Live results with keyboard navigation, `/` to focus.
+- Home page: library counters, what is being indexed, health problems (only when there are any), this month's calendar and, under it at full width, the download queue with each item's state and progress (refreshed every 5 s).
 - Designed interface: header with the search, main menu, light/dark/system theme, poster grids or lists, month calendar, mobile layout.
 - Home page progress of what is being indexed: sources being read (Load all with the releases read so far) and local catalogs: a bar per catalog with the share done and left, the current step and an estimate of the time left (live while the tab is visible); catalogs whose size the provider does not tell show the titles read.
 - Debug mode (setup and Settings → General): each local catalog and each source indexes only 20 items, to try arrgo in minutes.
