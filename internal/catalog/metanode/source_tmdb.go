@@ -30,7 +30,7 @@ func (s *TMDBSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 		return errors.New("a TMDB API key is required")
 	}
 	last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
-	for _, k := range s.Kinds() {
+	for ki, k := range s.Kinds() {
 		var ids []string
 		var pops map[string]float64
 		if last == 0 {
@@ -64,6 +64,7 @@ func (s *TMDBSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 				}
 			}
 		}
+		stage(ctx, ki+1, len(s.Kinds()), string(k)+" titles")
 		if err := s.fetch(ctx, db, now, k, ids, pops); err != nil {
 			return err
 		}
@@ -73,9 +74,12 @@ func (s *TMDBSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 
 func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k core.MediaKind, ids []string, pops map[string]float64) error {
 	b := newBatcher(db, now)
-	for _, id := range ids {
+	for i, id := range ids {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if i%50 == 0 {
+			advance(ctx, int64(i), int64(len(ids)))
 		}
 		if pops != nil {
 			// First seed: titles already stored come from an interrupted seed (one API

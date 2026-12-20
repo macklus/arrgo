@@ -66,6 +66,7 @@ func (a *App) installPrebuilt(ctx context.Context, def catalogDef) error {
 	}()
 	err = prebuilt.Download(ctx, prebuiltClient, base, m, tmp, func(done, total int64) {
 		a.setCatalogPhase(prov, "Downloading the prebuilt catalog: "+views.HumanSize(done)+" of "+views.HumanSize(total))
+		a.setCatalogProgress(prov, metanode.Progress{Stage: 1, Stages: 1, Label: "prebuilt catalog", Done: done, Total: total})
 	})
 	if err != nil {
 		return err

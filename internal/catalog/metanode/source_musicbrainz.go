@@ -60,6 +60,7 @@ func (s *MusicBrainzSource) Sync(ctx context.Context, db *metadb.DB, now time.Ti
 	if latest == db.State(ctx, "dump") {
 		return nil
 	}
+	stage(ctx, 1, 1, "release-group.tar.xz")
 	resp, err = open(ctx, s.Client, s.base()+"/"+latest+"/release-group.tar.xz")
 	if err != nil {
 		return err

@@ -424,3 +424,13 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
 - Logo: a lowercase "a" on the accent tile with speed lines (the long "arrrr…" that goes), drawn
   inline in the header and login card so it follows the light and dark themes, and as
   `static/logo.svg` for the favicon. Nothing about pirates.
+
+## 2026-12-20 — Catalog indexing progress on the home page
+
+- Decision: syncs report progress through the context (`metanode.WithProgress`: stage of stages,
+  done of total). Dump bytes are counted by the resumable body every MiB (any file of 1 MiB or
+  more), TMDB counts ids, Retro games platforms, TVmaze and AniList report only the titles read
+  (no total). The app keeps the last value per catalog; the home page renders it with a bar,
+  percent done and left, and a time estimate from the pace so far, refreshed every 5 s by htmx
+  only while something indexes and the tab is visible.
+- Rejected: estimating TVmaze's page count from the highest show id (fragile).

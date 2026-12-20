@@ -1,6 +1,10 @@
 package views
 
-import "time"
+import (
+	"fmt"
+	"strings"
+	"time"
+)
 
 // Providers is the Metadata providers tab of Settings → Providers.
 type Providers struct {
@@ -126,6 +130,50 @@ type Catalog struct {
 	Prebuilt                      bool   // a prebuilt catalog is published for this provider
 	PrebuiltNote                  string // what the prebuilt catalog holds
 	Live                          bool   // local copy of a live provider: shown in its panel
+	// Progress of a running sync: Fraction 0..1 of the whole (-1 = unknown: only Read, the
+	// records read so far, is known) and the step it is in.
+	Fraction float64
+	Read     int64
+	Stage    string
+}
+
+// Percent is the share done, 0-100 (only when Fraction is known).
+func (c Catalog) Percent() int { return int(c.Fraction * 100) }
+
+// IndexingDetail is the line under a running sync's bar: the step, the time left and the
+// titles stored so far (when the size is unknown the bar's label already counts them).
+func (c Catalog) IndexingDetail(now time.Time) string {
+	var parts []string
+	if c.Phase != "" {
+		parts = append(parts, c.Phase)
+	} else if c.Stage != "" {
+		parts = append(parts, c.Stage)
+	}
+	if l := c.Left(now); l != "" {
+		parts = append(parts, l)
+	}
+	if c.Fraction >= 0 && c.Items > 0 {
+		parts = append(parts, thousands(c.Items)+" titles indexed")
+	}
+	if c.Fraction < 0 {
+		parts = append(parts, "the provider does not say how many titles it has")
+	}
+	return strings.Join(parts, " · ")
+}
+
+// Left estimates the time to the end from the pace so far ("" while it cannot tell).
+func (c Catalog) Left(now time.Time) string {
+	if c.Fraction < 0.02 || c.Fraction >= 1 || c.Since.IsZero() {
+		return ""
+	}
+	left := time.Duration(float64(now.Sub(c.Since)) * (1 - c.Fraction) / c.Fraction)
+	switch {
+	case left < time.Minute:
+		return "less than a minute left"
+	case left < time.Hour:
+		return fmt.Sprintf("about %d min left", int(left.Minutes()+0.5))
+	}
+	return fmt.Sprintf("about %d h %02d min left", int(left.Hours()), int(left.Minutes())%60)
 }
 
 // CatalogOption is a setting of a catalog (filters of the first indexing).

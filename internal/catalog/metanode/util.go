@@ -33,7 +33,7 @@ func open(ctx context.Context, client *http.Client, url string, header ...string
 	if err != nil {
 		return nil, err
 	}
-	resp.Body = &resumable{ctx: ctx, client: client, resp: resp, body: resp.Body, header: header}
+	resp.Body = &resumable{ctx: ctx, client: client, resp: resp, body: resp.Body, header: header, size: resp.ContentLength}
 	return resp, nil
 }
 
@@ -105,12 +105,18 @@ type resumable struct {
 	header  []string
 	n       int64
 	resumes int
+	size    int64 // Content-Length (-1 unknown): dumps report how much of them was read
+	shown   int64 // bytes read when the progress was last reported
 }
 
 func (r *resumable) Read(p []byte) (int, error) {
 	for {
 		k, err := r.body.Read(p)
 		r.n += int64(k)
+		if r.size >= 1<<20 && (r.n-r.shown >= 1<<20 || r.n == r.size) {
+			r.shown = r.n
+			advance(r.ctx, r.n, r.size)
+		}
 		if err == nil || errors.Is(err, io.EOF) || k > 0 {
 			if errors.Is(err, io.EOF) || err == nil {
 				return k, err

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 // uiRoutes registers the pages every logged-in user can open.
 func (s *Server) uiRoutes(g *echo.Group) {
 	g.GET("/ui/dashboard", s.dashboard)
+	g.GET("/ui/indexing", s.indexing)
 }
 
 func (s *Server) dashboard(c *echo.Context) error {
@@ -43,5 +45,26 @@ func (s *Server) dashboard(c *echo.Context) error {
 		}
 		d.Coming = append(d.Coming, e)
 	}
+	d.Indexing, d.Now = s.catalogsIndexingNow(ctx), nowFunc()
 	return render(c, http.StatusOK, views.DashboardFragment(d, today.Format("2006-01-02")))
+}
+
+// indexing refreshes the home page's section of the catalogs being indexed.
+func (s *Server) indexing(c *echo.Context) error {
+	return render(c, http.StatusOK, views.IndexingSection(s.catalogsIndexingNow(c.Request().Context()), nowFunc()))
+}
+
+// catalogsIndexingNow lists the local catalogs with a sync running.
+func (s *Server) catalogsIndexingNow(ctx context.Context) []views.Catalog {
+	cs := s.catalogs()
+	if cs == nil {
+		return nil
+	}
+	var out []views.Catalog
+	for _, c := range cs.CatalogInfo(ctx).Catalogs {
+		if c.Running {
+			out = append(out, c)
+		}
+	}
+	return out
 }

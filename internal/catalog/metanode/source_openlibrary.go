@@ -101,6 +101,7 @@ func (s *OpenLibrarySource) importDump(ctx context.Context, db *metadb.DB, now t
 		return err
 	}
 	var kv [][2]string
+	stage(ctx, 1, 2, "ol_dump_authors_latest.txt.gz")
 	err := s.lines(ctx, "ol_dump_authors_latest.txt.gz", func(cols [][]byte) error {
 		var a struct {
 			Name string `json:"name"`
@@ -124,6 +125,7 @@ func (s *OpenLibrarySource) importDump(ctx context.Context, db *metadb.DB, now t
 	}
 	author := func(key string) string { return db.Scratch(ctx, key) }
 	bt := newBatcher(db, now)
+	stage(ctx, 2, 2, "ol_dump_works_latest.txt.gz")
 	err = s.lines(ctx, "ol_dump_works_latest.txt.gz", func(cols [][]byte) error {
 		if s.MaxItems > 0 && bt.n >= s.MaxItems {
 			return nil

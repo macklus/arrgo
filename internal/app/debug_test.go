@@ -61,6 +61,11 @@ func TestDebugModeStopsCatalogs(t *testing.T) {
 		t.Fatalf("timed out waiting for %s", what)
 	}
 	waitUntil("the copy to start", func() bool { _, busy := a.catalogRunning("tvmaze"); return busy })
+	// While it runs, its progress is known: titles read (TVmaze does not tell its size).
+	waitUntil("progress", func() bool {
+		c, ok := a.CatalogInfo(ctx).LocalCopy("tvmaze")
+		return ok && c.Running && c.Read > 0 && c.Fraction == -1
+	})
 	a.Repo.SetSetting(ctx, store.SettingDebugLimit, "true")
 	waitUntil("the copy to stop", func() bool { _, busy := a.catalogRunning("tvmaze"); return !busy })
 	if n := db.Count(ctx)[core.KindTV]; n == 0 || n >= 3000 {

@@ -98,6 +98,7 @@ type imdbEpisode struct {
 func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) error {
 	minVotes := s.MinVotes
 	votes := map[int32]int32{}
+	stage(ctx, 1, 4, "title.ratings.tsv.gz")
 	stamp, err := s.tsv(ctx, "title.ratings.tsv.gz", func(c []string) {
 		if len(c) >= 3 {
 			if n, _ := strconv.Atoi(c[2]); n >= minVotes && n > 0 {
@@ -151,6 +152,7 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	nMovies := 0
 	// Titles: movies are written at once; series ("s/<id>", JSON) and episode titles
 	// ("t/<id>") go to the scratch table.
+	stage(ctx, 2, 4, "title.basics.tsv.gz")
 	if _, err := s.tsv(ctx, "title.basics.tsv.gz", func(c []string) {
 		if len(c) < 9 || c[4] == "1" || err != nil { // adult titles are skipped
 			return
@@ -231,6 +233,7 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 		}
 	}
 	// Episodes of the series kept, by series and number: "p/<series>/<season><episode>/<id>".
+	stage(ctx, 3, 4, "title.episode.tsv.gz")
 	if _, err := s.tsv(ctx, "title.episode.tsv.gz", func(c []string) {
 		if len(c) < 4 || err != nil {
 			return
@@ -259,7 +262,11 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	keptSeries = nil
 	// Series with their episodes as children, in order, with absolute numbers like the
 	// TMDB provider; written 100 at a time.
+	stage(ctx, 4, 4, "series and episodes")
 	for i, sr := range series {
+		if i%100 == 0 {
+			advance(ctx, int64(i), int64(len(series)))
+		}
 		var e core.Entity
 		if err := json.Unmarshal([]byte(db.Scratch(ctx, "s/"+sr.id)), &e); err != nil {
 			continue

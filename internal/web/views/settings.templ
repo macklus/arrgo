@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/macklus/arrgo/internal/store"
 )
@@ -29,6 +30,8 @@ type Dashboard struct {
 	Health   []HealthItem
 	Checks   int // checks that ran
 	Coming   []CalendarEntry
+	Indexing []Catalog // local catalogs being indexed
+	Now      time.Time
 }
 
 // HealthItem is one failing health check.
@@ -54,6 +57,7 @@ templ statCard(href, n, label, sub, colour string) {
 }
 
 templ DashboardFragment(d Dashboard, today string) {
+	@IndexingSection(d.Indexing, d.Now)
 	<div class="stats">
 		@statCard("/movies", fmt.Sprint(d.Movies), "Movies", "", "")
 		@statCard("/tv", fmt.Sprint(d.Series), "Series", "", "")
@@ -534,6 +538,42 @@ templ Account(p Page, toks []store.APIToken, newToken string) {
 				<input name="name" placeholder="Token name, e.g. phone" aria-label="Token name"/>
 				<button type="submit">Create token</button>
 			</form>
+		</section>
+	}
+}
+
+// IndexingSection shows the local catalogs being indexed, with how much is done and left. It
+// refreshes itself every 5 seconds while one runs (only in a visible tab) and is empty
+// otherwise, which ends the refreshing.
+templ IndexingSection(cats []Catalog, now time.Time) {
+	if len(cats) == 0 {
+		<section id="indexing" hidden></section>
+	} else {
+		<section id="indexing" class="box" hx-get="/ui/indexing" hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML" aria-live="polite">
+			<div class="toolbar">
+				<h2>Indexing { ifElse(len(cats) == 1, "a catalog", fmt.Sprintf("%d catalogs", len(cats))) }</h2>
+				<a href="/settings/providers" style="font-size: 13px; font-weight: 550">Metadata providers</a>
+			</div>
+			<ul class="plain">
+				for _, c := range cats {
+					<li style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border)">
+						<div style="display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap">
+							<strong>{ c.Label }</strong>
+							if c.Fraction >= 0 {
+								<span><strong>{ fmt.Sprintf("%d%%", c.Percent()) }</strong> done · { fmt.Sprintf("%d%%", 100-c.Percent()) } left</span>
+							} else {
+								<span>{ thousands(int(c.Read)) } titles read</span>
+							}
+						</div>
+						if c.Fraction >= 0 {
+							<progress max="100" value={ fmt.Sprint(c.Percent()) } aria-label={ c.Label + fmt.Sprintf(" %d percent indexed", c.Percent()) }></progress>
+						} else {
+							<progress aria-label={ c.Label + " indexing, size unknown" }></progress>
+						}
+						<small>{ c.IndexingDetail(now) }</small>
+					</li>
+				}
+			</ul>
 		</section>
 	}
 }

@@ -85,9 +85,19 @@ func catalogKey(prov, name string) string { return settingCatalogPrefix + prov +
 
 // catalogRunner tracks the catalog syncs in progress.
 type catalogRunner struct {
-	mu      sync.Mutex
-	running map[string]time.Time
-	phase   map[string]string // what a running sync is doing, when it says
+	mu       sync.Mutex
+	running  map[string]time.Time
+	phase    map[string]string            // what a running sync is doing, when it says
+	progress map[string]metanode.Progress // how far a running sync went
+}
+
+func (a *App) setCatalogProgress(prov string, p metanode.Progress) {
+	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
+	if a.catalogs.progress == nil {
+		a.catalogs.progress = map[string]metanode.Progress{}
+	}
+	a.catalogs.progress[prov] = p
 }
 
 func (a *App) setCatalogPhase(prov, phase string) {
@@ -98,6 +108,7 @@ func (a *App) setCatalogPhase(prov, phase string) {
 	}
 	if phase == "" {
 		delete(a.catalogs.phase, prov)
+		delete(a.catalogs.progress, prov)
 	} else {
 		a.catalogs.phase[prov] = phase
 	}
@@ -218,6 +229,7 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 		}
 		// Asked at every record: turning the debug mode on stops a sync already running.
 		ctx = metanode.WithLimit(ctx, func() int { return a.Repo.DebugLimit(context.Background()) })
+		ctx = metanode.WithProgress(ctx, func(p metanode.Progress) { a.setCatalogProgress(prov, p) })
 		defer func() {
 			a.catalogs.mu.Lock()
 			delete(a.catalogs.running, prov)
@@ -379,9 +391,12 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 	out := views.Providers{FreeBytes: freeBytes(a.Cfg.ConfigDir), TMDBKeySource: func() string { _, s := a.tmdbKey(); return s }(),
 		TMDBKeySet: a.Repo.Setting(ctx, SettingTMDBKey, "") != ""}
 	a.catalogs.mu.Lock()
-	running, phase := map[string]time.Time{}, map[string]string{}
+	running, phase, progress := map[string]time.Time{}, map[string]string{}, map[string]metanode.Progress{}
 	for k, v := range a.catalogs.running {
 		running[k] = v
+	}
+	for k, v := range a.catalogs.progress {
+		progress[k] = v
 	}
 	for k, v := range a.catalogs.phase {
 		phase[k] = v
@@ -398,6 +413,16 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 		c.Kinds = strings.Join(kinds, ", ")
 		if since, ok := running[d.Provider]; ok {
 			c.Running, c.Since, c.Phase = true, since, phase[d.Provider]
+			if p, ok := progress[d.Provider]; ok {
+				c.Fraction, c.Read = p.Fraction(), p.Done
+				if p.Stages > 1 {
+					c.Stage = fmt.Sprintf("Step %d of %d: %s", p.Stage, p.Stages, p.Label)
+				} else {
+					c.Stage = p.Label
+				}
+			} else {
+				c.Fraction = -1
+			}
 		}
 		if d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
 			c.Prebuilt, c.PrebuiltNote = true, d.PrebuiltNote

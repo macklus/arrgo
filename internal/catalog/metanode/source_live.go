@@ -48,6 +48,7 @@ func (s *TVmazeSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) e
 			return fmt.Errorf("tvmaze index page %d: %w", page, err)
 		}
 		pages++
+		advance(ctx, int64(bt.n+len(entries)), 0) // TVmaze does not say how many pages there are
 		for _, e := range entries {
 			if err := bt.add(ctx, liveRecord(e.Entity, "tvmaze", e.Popularity)); err != nil {
 				return err
@@ -82,6 +83,7 @@ func (s *AniListSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) 
 			return fmt.Errorf("anilist page %d: %w", page, err)
 		}
 		pages++
+		advance(ctx, int64(bt.n+len(entries)), 0) // AniList only says whether there is a next page
 		for _, e := range entries {
 			if err := bt.add(ctx, liveRecord(e.Entity, "anilist", e.Popularity)); err != nil {
 				return err
@@ -158,7 +160,9 @@ func (s *LibretroSource) Sync(ctx context.Context, db *metadb.DB, now time.Time)
 	slices.Sort(slugs)
 	bt := newBatcher(db, now)
 	failed := 0
-	for _, slug := range slugs {
+	stage(ctx, 1, 1, "platforms")
+	for i, slug := range slugs {
+		advance(ctx, int64(i), int64(len(slugs)))
 		games, err := s.API.Fetch(ctx, slug)
 		if err != nil {
 			if ctx.Err() != nil {
