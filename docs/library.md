@@ -4,6 +4,27 @@ arrgo keeps a record of every media file in the root folders (`library_files` in
 Scanning only reads (`stat`, plus the first and last MB of new files); it never moves, renames or
 deletes anything. Renaming only happens through **Organize**, with a preview.
 
+
+## Searching and adding
+
+The search box in the header is the quickest way to get something:
+
+1. The words are looked up in the content databases (local catalogs and live providers) of every
+   kind, so a title is found with its year, artist or author and provider ids.
+2. Each title is then checked in arrgo's own databases and shown with its state:
+
+   | State | Meaning | Action |
+   | --- | --- | --- |
+   | In library | You have it (with its quality). | **Open** its page. |
+   | Downloading, Searching… | A download or its processing is running. | **Open**. |
+   | Wanted | In the library, waiting for a release. | **Open**. |
+   | Available · N releases · best Q | Not in the library, but the sources have it. | **Download**: added to the library and the best release is grabbed at once. |
+   | Not in any source yet | No source has it. | **Want it**: added to the library, monitored; downloaded as soon as a source has it. |
+
+   Users get **Request** instead (see [users](users-and-api.md)); games without a known platform
+   open their add page to choose it. Library items are recognised by their provider ids, so a
+   title found under another name is still shown as yours.
+
 ## When arrgo scans
 
 - At start-up, every root folder.

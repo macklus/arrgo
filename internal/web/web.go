@@ -191,6 +191,7 @@ func New(o Options) *Server {
 	s.uiRoutes(app)
 	user := ui.Group("", s.requireUser(auth.RoleUser))
 	adminUI := ui.Group("", s.requireUser(auth.RoleAdmin))
+	adminUI.POST("/search/add", s.searchAdd)
 	s.libraryRoutes(app, user, adminUI)
 	s.activityRoutes(app, user, adminUI)
 	s.libraryToolRoutes(app, adminUI)

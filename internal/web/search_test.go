@@ -20,7 +20,7 @@ func TestGlobalSearchLibrary(t *testing.T) {
 	b.login("admin", "admin password")
 
 	_, body := b.get("/ui/search?q=dune")
-	for _, want := range []string{"In your library", `href="/movies/` + strconvI(mid) + `"`, `href="/books/` + strconvI(bid) + `"`, "Book · 1969 · Frank Herbert", "See all results"} {
+	for _, want := range []string{"Wanted: waiting for a release", `href="/movies/` + strconvI(mid) + `"`, `href="/books/` + strconvI(bid) + `"`, "Book · 1969 · Frank Herbert", "See all results"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dropdown lacks %q: %s", want, body)
 		}

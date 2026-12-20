@@ -389,3 +389,15 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   libraries shipped in the code (the site connector covers sites the user chooses).
 - Pending: downloading a whole channel without matching library items (videos that are not
   movies or episodes need a library kind of their own).
+
+## 2026-12-20 — Unified search
+
+- Context: the header search listed library items (matched by title only) and provider results
+  with an "Add" link to a second page; it never looked at the sources' index.
+- Decision: `internal/search` tells the state of a title found in the content databases: in the
+  library (by provider ids), downloading, wanted, available in the sources (releases by provider
+  ids and by title, filtered by the kind's matching; count, best quality, sources) or in no source.
+  One list of results with one action each: Open, Download / Want it (`POST /search/add`: added
+  monitored with the first root folder and searched at once), Request for users.
+- Rejected: loading the state of each dropdown row lazily (the index queries are cheap; one
+  request keeps the dropdown simple).

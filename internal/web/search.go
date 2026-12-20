@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -12,6 +13,8 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/media/platform"
+	"github.com/macklus/arrgo/internal/search"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
@@ -37,89 +40,174 @@ func (s *Server) searchLive(c *echo.Context) error {
 	return render(c, http.StatusOK, views.SearchDropdown(d))
 }
 
-// searchData finds the query in the library and in the metadata providers of every kind
-// (or of the kind asked for).
+// searchData resolves the query in the content databases of every kind (or of the kind asked
+// for) and tells, for each title, whether it is in the library, downloading, available in the
+// sources or nowhere yet. Library items matching the query by title but unknown to the
+// providers are listed too.
 func (s *Server) searchData(c *echo.Context, perKind int) views.SearchData {
 	ctx := c.Request().Context()
 	u := currentUser(c)
-	d := views.SearchData{Query: strings.TrimSpace(c.QueryParam("q")), Kind: c.QueryParam("kind"), Counts: map[string]int{}}
+	d := views.SearchData{Query: strings.TrimSpace(c.QueryParam("q")), Kind: c.QueryParam("kind"), CSRF: csrfToken(c)}
 	if d.Query == "" {
 		return d
 	}
-	kinds := []core.MediaKind{}
+	found := s.lookupAll(ctx, d)
+	listed := map[int64]bool{}
+	perKindCount := map[core.MediaKind]int{}
 	for _, k := range searchKinds {
-		if s.available(k) {
-			kinds = append(kinds, k)
+		for _, e := range found.results[k] {
+			if perKindCount[k] >= perKind {
+				break
+			}
+			key := lookupKey(e)
+			if key == "" {
+				continue
+			}
+			if lib, ok := search.InLibrary(ctx, s.App, e); ok {
+				if listed[lib.ID] {
+					continue
+				}
+				listed[lib.ID] = true
+				d.Results = append(d.Results, s.libraryHit(ctx, lib))
+			} else {
+				d.Results = append(d.Results, s.newHit(ctx, u, e, key))
+			}
+			perKindCount[k]++
 		}
 	}
-	// The library first: what the user already has.
-	have := map[string]bool{}
-	ents, _ := s.App.Entities(ctx, store.EntityFilter{ParentID: -1, Search: d.Query, Limit: 200})
+	// Library items the providers did not return (added by hand, other titles).
+	ents, _ := s.App.Entities(ctx, store.EntityFilter{ParentID: -1, Search: d.Query, Limit: 100})
 	for _, e := range ents {
-		for prov, id := range e.IDs {
-			have[string(e.Kind)+"|"+prov+":"+id] = true
-		}
-		d.Counts[string(e.Kind)]++
-		if d.Kind != "" && string(e.Kind) != d.Kind || d.CountLibrary(e.Kind) >= perKind {
+		if listed[e.ID] || d.Kind != "" && string(e.Kind) != d.Kind || perKindCount[e.Kind] >= perKind {
 			continue
 		}
-		r := s.entityRow(ctx, e)
-		d.Library = append(d.Library, views.SearchHit{Kind: string(e.Kind), Title: searchTitle(e), Meta: searchMeta(e),
-			URL: r.URL, Image: e.ImageRefs["poster"], Status: r.Status})
+		listed[e.ID] = true
+		perKindCount[e.Kind]++
+		d.Results = append(d.Results, s.libraryHit(ctx, e))
 	}
-	// Then what can be added, from every provider in parallel.
-	if s.B != nil && s.B.Meta != nil {
-		lctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		found := map[core.MediaKind][]core.Entity{}
-		for _, k := range kinds {
-			if d.Kind != "" && string(k) != d.Kind || !s.B.Meta.Available(k) {
-				continue
-			}
-			if (k == core.KindMovie || k == core.KindTV) && s.B.TMDBConfigured != nil && !s.B.TMDBConfigured() {
-				continue
-			}
-			wg.Add(1)
-			go func(k core.MediaKind) {
-				defer wg.Done()
-				res, err := s.B.Meta.Lookup(lctx, core.Query{Kind: k, Text: d.Query})
-				mu.Lock()
-				defer mu.Unlock()
-				if err != nil {
-					d.Errors = append(d.Errors, kindName(k)+": "+err.Error())
-				}
-				found[k] = res
-			}(k)
-		}
-		wg.Wait()
-		for _, k := range kinds {
-			n := 0
-			for _, e := range found[k] {
-				key := lookupKey(e)
-				if key == "" || have[string(k)+"|"+key] {
-					continue
-				}
-				n++
-				if n > perKind {
-					continue
-				}
-				h := views.SearchHit{Kind: string(k), Title: searchTitle(e), Meta: searchMeta(e), Image: e.ImageRefs["poster"]}
-				switch {
-				case u.Role == "admin":
-					h.AddURL = "/" + kindPaths[k] + "/add?q=" + url.QueryEscape(addQuery(e)) + "&key=" + url.QueryEscape(key)
-					h.AddLabel = "Add"
-				case u.Role == "user":
-					h.AddURL = "/requests/new?kind=" + string(k) + "&q=" + url.QueryEscape(addQuery(e))
-					h.AddLabel = "Request"
-				}
-				d.New = append(d.New, h)
-			}
-			d.NewCounts += min(n, perKind)
-		}
-	}
+	d.Errors = found.errors
 	return d
+}
+
+type lookups struct {
+	results map[core.MediaKind][]core.Entity
+	errors  []string
+}
+
+// lookupAll asks the content databases of every kind in parallel.
+func (s *Server) lookupAll(ctx context.Context, d views.SearchData) lookups {
+	out := lookups{results: map[core.MediaKind][]core.Entity{}}
+	if s.B == nil || s.B.Meta == nil {
+		return out
+	}
+	lctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, k := range searchKinds {
+		if d.Kind != "" && string(k) != d.Kind || !s.available(k) || !s.B.Meta.Available(k) {
+			continue
+		}
+		if (k == core.KindMovie || k == core.KindTV) && s.B.TMDBConfigured != nil && !s.B.TMDBConfigured() {
+			continue
+		}
+		wg.Add(1)
+		go func(k core.MediaKind) {
+			defer wg.Done()
+			res, err := s.B.Meta.Lookup(lctx, core.Query{Kind: k, Text: d.Query})
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				out.errors = append(out.errors, kindName(k)+" providers did not answer in time; results may be incomplete.")
+				s.Log.Debug("search lookup", "kind", k, "err", err)
+			}
+			out.results[k] = res
+		}(k)
+	}
+	wg.Wait()
+	return out
+}
+
+// libraryHit describes a library item: have it, downloading or wanted.
+func (s *Server) libraryHit(ctx context.Context, e core.Entity) views.SearchHit {
+	r := s.entityRow(ctx, e)
+	h := views.SearchHit{Kind: string(e.Kind), Title: searchTitle(e), Meta: searchMeta(e), Image: e.ImageRefs["poster"],
+		URL: r.URL, Status: r.Status}
+	switch {
+	case r.HasFile:
+		h.State, h.Detail = string(search.Have), r.Quality
+	case r.Status != "missing" && r.Status != "unmonitored" && !strings.Contains(r.Status, " of "):
+		h.State = string(search.Downloading)
+	default:
+		h.State = string(search.Wanted)
+	}
+	return h
+}
+
+// newHit describes a title not in the library: available in the sources or not, with the
+// action the user may take (download or want it; request it for users).
+func (s *Server) newHit(ctx context.Context, u store.User, e core.Entity, key string) views.SearchHit {
+	h := views.SearchHit{Kind: string(e.Kind), Title: searchTitle(e), Meta: searchMeta(e), Image: e.ImageRefs["poster"],
+		Key: key, Year: e.Year, Artist: e.Extra["artist"], Author: e.Extra["author"], Platform: e.Extra["platform"],
+		State: string(search.Missing)}
+	if s.B.Index.DB != nil {
+		if a := (search.Finder{Index: s.B.Index, Kinds: s.B.Kinds}).Available(ctx, e); a.Releases > 0 {
+			h.State, h.Releases, h.Sources, h.Detail = string(search.Available), a.Releases, a.Sources, a.Best
+		}
+	}
+	switch {
+	case u.Role == "admin" && (e.Kind != core.KindGame || h.Platform != ""):
+		h.Action = "add"
+	case u.Role == "admin": // a game needs its platform: chosen on the add page
+		h.AddURL = "/" + kindPaths[e.Kind] + "/add?q=" + url.QueryEscape(addQuery(e)) + "&key=" + url.QueryEscape(key)
+	case u.Role == "user":
+		h.Action = "request"
+	}
+	return h
+}
+
+// searchAdd adds a search result to the library, monitored, and searches it at once: what
+// the sources have is downloaded now, anything else as soon as it shows up.
+func (s *Server) searchAdd(c *echo.Context) error {
+	ctx := c.Request().Context()
+	k := core.MediaKind(c.FormValue("kind"))
+	if !k.Valid() {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown kind")
+	}
+	back := "/search?q=" + url.QueryEscape(c.FormValue("q"))
+	ent, err := s.lookupEntity(ctx, k, strings.TrimSpace(c.FormValue("key")))
+	if err != nil {
+		return s.redirect(c, back, err.Error())
+	}
+	if ent.Extra == nil {
+		ent.Extra = map[string]string{}
+	}
+	if k == core.KindGame {
+		pl, ok := platform.BySlug(c.FormValue("platform"))
+		if !ok {
+			return s.redirect(c, back, "Choose the game's platform on its add page.")
+		}
+		ent.Extra["platform"] = pl.Slug
+	}
+	ent.Monitored = true
+	if k == core.KindTV {
+		applyMonitorOption(&ent, "all")
+	}
+	roots, _ := s.App.RootFolders(ctx, k)
+	if len(roots) == 0 {
+		return s.redirect(c, back, "Add a root folder for "+kindName(k)+" first (Settings → Root folders).")
+	}
+	ent.RootID = roots[0].ID
+	id, err := s.B.Engine.Add(ctx, ent, true)
+	if err != nil {
+		return s.redirect(c, back, "Cannot add: "+err.Error())
+	}
+	s.Log.Info("added", "kind", k, "title", ent.Title, "entity_id", id, "by", currentUser(c).Username, "from", "search")
+	msg := views.EntityTitle(ent) + " added: it is downloaded as soon as a source has it."
+	if c.FormValue("available") == "true" {
+		msg = views.EntityTitle(ent) + " added: downloading the best release."
+	}
+	return s.redirect(c, fmt.Sprintf("/%s/%d", kindPaths[k], id), msg)
 }
 
 func kindName(k core.MediaKind) string {

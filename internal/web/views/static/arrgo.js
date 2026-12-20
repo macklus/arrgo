@@ -80,7 +80,9 @@
     } else if (ev.key === "Enter" && i >= 0) {
       ev.preventDefault();
       var a = list[i].matches("a") ? list[i] : list[i].querySelector("a");
+      var b = list[i].querySelector("button[type=submit]");
       if (a) window.location.href = a.href;
+      else if (b) b.click(); // a title not in the library: download / want it / request it
     }
   });
 

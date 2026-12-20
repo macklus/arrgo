@@ -523,7 +523,7 @@ Full review against the owner's goals: `docs/dev/REVIEW.md` (findings and plan).
 - [x] Self-describing sources and download modules, listed once in `registry/plugins.go`
 - [x] Site connector (declarative, changeable domain) and library connectors
 - [x] YouTube source and downloader (yt-dlp); pending: whole-channel download without library items
-- [ ] Unified search: have / downloading / available / not available, one-click download or want
+- [x] Unified search: have / downloading / wanted / available / not available, one-click download or want (`internal/search`)
 - [ ] Docs, README, DECISIONS
 
 ## Status

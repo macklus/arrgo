@@ -3,40 +3,76 @@ package views
 import (
 	"fmt"
 	"net/url"
+	"strings"
 )
 
-// SearchHit is one result of the header search.
+// SearchHit is one result of the header search: a title from the content databases or the
+// library, with its state for the user.
 type SearchHit struct {
-	Kind     string
-	Title    string
-	Meta     string
-	URL      string // library page (in the library)
-	Image    string
-	Status   string
-	AddURL   string // add or request page (new)
-	AddLabel string
+	Kind   string
+	Title  string
+	Meta   string
+	Image  string
+	URL    string // library page (in the library)
+	Status string // library status (in the library)
+	// State: have, downloading, wanted (in the library); available, missing (not in it).
+	State    string
+	Detail   string // best quality: of the file (have) or of the releases (available)
+	Releases int    // releases in the sources (available)
+	Sources  int
+	// Action for a title not in the library: "add" (admin: download or want it), "request"
+	// (user); AddURL when it must be completed on the add page (a game without platform).
+	Action   string
+	AddURL   string
+	Key      string
+	Year     int
+	Artist   string
+	Author   string
+	Platform string
 }
 
 // SearchData is what the header search found.
 type SearchData struct {
-	Query     string
-	Kind      string // "" = every kind
-	Library   []SearchHit
-	New       []SearchHit
-	Counts    map[string]int // library matches per kind
-	NewCounts int
-	Errors    []string
+	Query   string
+	Kind    string // "" = every kind
+	CSRF    string
+	Results []SearchHit
+	Errors  []string
 }
 
-// CountLibrary counts the library hits of a kind already listed.
-func (d SearchData) CountLibrary(k any) int {
-	n := 0
-	for _, h := range d.Library {
-		if h.Kind == fmt.Sprint(k) {
-			n++
+// stateBadge is the badge of a result's state.
+func (h SearchHit) stateBadge() (class, text string) {
+	switch h.State {
+	case "have":
+		return "st-ok", "In library" + ifElse(h.Detail != "", " · "+h.Detail, "")
+	case "downloading":
+		return "st-dl", statusText(h.Status)
+	case "wanted":
+		if strings.Contains(h.Status, " of ") {
+			return StatusClass(h.Status), h.Status
 		}
+		return "st-off", ifElse(h.Status == "unmonitored", "In library, not wanted", "Wanted: waiting for a release")
+	case "available":
+		t := fmt.Sprintf("Available · %d release%s", h.Releases, ifElse(h.Releases == 1, "", "s"))
+		if h.Detail != "" {
+			t += " · best " + h.Detail
+		}
+		if h.Sources > 1 {
+			t += fmt.Sprintf(" · %d sources", h.Sources)
+		}
+		return "st-dl", t
 	}
-	return n
+	return "st-off", "Not in any source yet"
+}
+
+func (h SearchHit) actionLabel() string {
+	switch {
+	case h.Action == "request":
+		return "Request"
+	case h.State == "available":
+		return "Download"
+	}
+	return "Want it"
 }
 
 var searchTabs = []struct{ Kind, Label string }{{"", "All"}, {"movie", "Movies"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Books"}, {"game", "Games"}}
@@ -49,14 +85,50 @@ func searchURL(path, q, kind string) string {
 	return path + "?" + v.Encode()
 }
 
-func (d SearchData) libTotal() int {
-	n := 0
-	for k, c := range d.Counts {
-		if d.Kind == "" || d.Kind == k {
-			n += c
-		}
+templ searchBadge(h SearchHit) {
+	{{ class, text := h.stateBadge() }}
+	<span class={ "st", class }>{ text }</span>
+}
+
+// searchAction is the button of a result: open it, download or want it, or request it.
+templ searchAction(d SearchData, h SearchHit, primary bool) {
+	switch {
+		case h.URL != "":
+			<a class={ "btn", templ.KV("primary", primary) } href={ templ.SafeURL(h.URL) }>Open</a>
+		case h.Action == "add":
+			<form method="post" action="/search/add">
+				<input type="hidden" name="_csrf" value={ d.CSRF }/>
+				<input type="hidden" name="q" value={ d.Query }/>
+				<input type="hidden" name="kind" value={ h.Kind }/>
+				<input type="hidden" name="key" value={ h.Key }/>
+				<input type="hidden" name="platform" value={ h.Platform }/>
+				<input type="hidden" name="available" value={ fmt.Sprint(h.State == "available") }/>
+				<button class={ "btn", templ.KV("primary", primary) } type="submit" title={ ifElse(h.State == "available", "Add to the library and download the best release now", "Add to the library: downloaded as soon as a source has it") }>
+					@iconPlus()
+					{ h.actionLabel() }
+				</button>
+			</form>
+		case h.Action == "request":
+			<form method="post" action="/requests">
+				<input type="hidden" name="_csrf" value={ d.CSRF }/>
+				<input type="hidden" name="kind" value={ h.Kind }/>
+				<input type="hidden" name="key" value={ h.Key }/>
+				<input type="hidden" name="title" value={ h.Title }/>
+				<input type="hidden" name="year" value={ fmt.Sprint(h.Year) }/>
+				<input type="hidden" name="artist" value={ h.Artist }/>
+				<input type="hidden" name="author" value={ h.Author }/>
+				<input type="hidden" name="platform" value={ h.Platform }/>
+				<button class={ "btn", templ.KV("primary", primary) } type="submit">
+					@iconPlus()
+					Request
+				</button>
+			</form>
+		case h.AddURL != "":
+			<a class={ "btn", templ.KV("primary", primary) } href={ templ.SafeURL(h.AddURL) }>
+				@iconPlus()
+				Add
+			</a>
 	}
-	return n
 }
 
 // SearchDropdown is the live result list under the search box.
@@ -67,32 +139,20 @@ templ SearchDropdown(d SearchData) {
 		}
 	</div>
 	<div class="dd-group">
-		<div class="dd-group-h"><span>In your library</span><small>{ fmt.Sprint(d.libTotal()) }</small></div>
-		if len(d.Library) == 0 {
-			<p class="hint" style="padding: 6px 8px 8px">Nothing in your library matches.</p>
+		if len(d.Results) == 0 {
+			<p class="hint" style="padding: 6px 8px 8px">Nothing found.</p>
 		}
-		for _, h := range d.Library {
-			<a class="dd-row" href={ templ.SafeURL(h.URL) } role="option" aria-selected="false">
-				@thumb(h.Image, h.Kind == "music")
-				<span class="title"><strong>{ h.Title }</strong><small>{ h.Meta }</small></span>
-				@statusBadge(h.Status)
-			</a>
-		}
-	</div>
-	<div class="dd-group">
-		<div class="dd-group-h"><span>Add new</span><small>TMDB · MusicBrainz · Open Library</small></div>
-		if len(d.New) == 0 {
-			<p class="hint" style="padding: 6px 8px 8px">No new matches.</p>
-		}
-		for _, h := range d.New {
+		for _, h := range d.Results {
 			<div class="dd-row" role="option" aria-selected="false">
 				@thumb(h.Image, h.Kind == "music")
-				<span class="title"><strong>{ h.Title }</strong><small>{ h.Meta }</small></span>
-				if h.AddURL != "" {
-					<a class="btn" href={ templ.SafeURL(h.AddURL) }>
-						@iconPlus()
-						{ h.AddLabel }
-					</a>
+				if h.URL != "" {
+					<a class="title" href={ templ.SafeURL(h.URL) }><strong>{ h.Title }</strong><small>{ h.Meta }</small></a>
+				} else {
+					<span class="title"><strong>{ h.Title }</strong><small>{ h.Meta }</small></span>
+				}
+				@searchBadge(h)
+				if h.URL == "" {
+					@searchAction(d, h, false)
 				}
 			</div>
 		}
@@ -103,7 +163,7 @@ templ SearchDropdown(d SearchData) {
 	</div>
 }
 
-// SearchPage is the full results page.
+// SearchPage is the full results page: one card per title with its state and action.
 templ SearchPage(p Page, d SearchData) {
 	@layout(p) {
 		if d.Query == "" {
@@ -117,48 +177,29 @@ templ SearchPage(p Page, d SearchData) {
 			for _, e := range d.Errors {
 				<p role="alert">{ e }</p>
 			}
-			<section>
-				<h2>In your library <small>{ fmt.Sprint(d.libTotal()) }</small></h2>
-				if len(d.Library) == 0 {
-					<p class="hint">Nothing in your library matches.</p>
-				}
-				<div class="cards">
-					for _, h := range d.Library {
-						<a class="card-row" href={ templ.SafeURL(h.URL) }>
-							@thumb(h.Image, h.Kind == "music")
-							<span style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+			if len(d.Results) == 0 {
+				<p class="hint">Nothing found. Check the spelling, or connect more metadata providers in Settings → Providers.</p>
+			}
+			<div class="cards">
+				for _, h := range d.Results {
+					<div class="card-row">
+						@thumb(h.Image, h.Kind == "music")
+						<span style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1">
+							<span class="type">{ h.Kind }</span>
+							if h.URL != "" {
+								<a href={ templ.SafeURL(h.URL) }><strong>{ h.Title }</strong></a>
+							} else {
 								<strong>{ h.Title }</strong>
-								<small>{ h.Meta }</small>
-								@statusBadge(h.Status)
+							}
+							<small>{ h.Meta }</small>
+							@searchBadge(h)
+							<span>
+								@searchAction(d, h, true)
 							</span>
-						</a>
-					}
-				</div>
-			</section>
-			<section>
-				<h2>Add new <small>TMDB · MusicBrainz · Open Library</small></h2>
-				if len(d.New) == 0 {
-					<p class="hint">No new matches.</p>
+						</span>
+					</div>
 				}
-				<div class="cards">
-					for _, h := range d.New {
-						<div class="card-row">
-							@thumb(h.Image, h.Kind == "music")
-							<span style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1">
-								<span class="type">{ h.Kind }</span>
-								<strong>{ h.Title }</strong>
-								<small>{ h.Meta }</small>
-								if h.AddURL != "" {
-									<span><a class="btn primary" href={ templ.SafeURL(h.AddURL) }>
-										@iconPlus()
-										{ h.AddLabel }
-									</a></span>
-								}
-							</span>
-						</div>
-					}
-				</div>
-			</section>
+			</div>
 		}
 	}
 }

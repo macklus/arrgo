@@ -300,26 +300,35 @@ func (s *Server) addSubmit(c *echo.Context, k core.MediaKind) error {
 	return s.redirect(c, fmt.Sprintf("/%s/%d", kindPaths[k], id), views.EntityTitle(ent)+" added.")
 }
 
+// lookupEntity loads a title from the content databases by its provider key ("tmdb:603"),
+// refusing what is already in the library.
+func (s *Server) lookupEntity(ctx context.Context, k core.MediaKind, key string) (core.Entity, error) {
+	prov, id, ok := strings.Cut(key, ":")
+	if !ok {
+		return core.Entity{}, errors.New("bad provider id")
+	}
+	if existing, err := s.App.EntityByProviderID(ctx, k, prov, id); err == nil {
+		return core.Entity{}, fmt.Errorf("%s is already in the library", views.EntityTitle(existing))
+	}
+	if s.B.Meta == nil {
+		return core.Entity{}, errors.New("no metadata provider")
+	}
+	got, err := s.B.Meta.Get(ctx, k, catalog.GetID(key))
+	if err != nil {
+		return core.Entity{}, fmt.Errorf("cannot load %s: %w", key, err)
+	}
+	got.Kind = k
+	return *got, nil
+}
+
 // entityFromForm resolves the provider id (or manual fields) into a full entity.
 func (s *Server) entityFromForm(ctx context.Context, c *echo.Context, k core.MediaKind) (core.Entity, error) {
 	var ent core.Entity
-	key := strings.TrimSpace(c.FormValue("key"))
-	if key != "" {
-		prov, id, ok := strings.Cut(key, ":")
-		if !ok {
-			return ent, errors.New("bad provider id")
+	if key := strings.TrimSpace(c.FormValue("key")); key != "" {
+		var err error
+		if ent, err = s.lookupEntity(ctx, k, key); err != nil {
+			return ent, err
 		}
-		if existing, err := s.App.EntityByProviderID(ctx, k, prov, id); err == nil {
-			return ent, fmt.Errorf("%s is already in the library", views.EntityTitle(existing))
-		}
-		if s.B.Meta == nil {
-			return ent, errors.New("no metadata provider")
-		}
-		got, err := s.B.Meta.Get(ctx, k, catalog.GetID(key))
-		if err != nil {
-			return ent, fmt.Errorf("cannot load %s: %w", key, err)
-		}
-		ent = *got
 	} else {
 		ent = core.Entity{Kind: k, Title: strings.TrimSpace(c.FormValue("title")), Year: int(formInt(c, "year")),
 			IDs: map[string]string{}, Extra: map[string]string{}}
