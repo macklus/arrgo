@@ -89,7 +89,14 @@ func (n *Node) Sync(ctx context.Context) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	start := n.now()
-	if err := n.Source.Sync(ctx, n.DB, start); err != nil && !errors.Is(err, ErrLimit) {
+	err := n.Source.Sync(ctx, n.DB, start)
+	switch {
+	case errors.Is(err, ErrLimit):
+		// Debug mode: the catalog keeps only the records of this sync.
+		if _, err := n.DB.Sweep(ctx, n.Source.Kinds(), start); err != nil {
+			return err
+		}
+	case err != nil:
 		return fmt.Errorf("metanode %s: %w", n.Provider(), err)
 	}
 	if err := n.DB.SetState(ctx, "last_sync", strconv.FormatInt(start.Unix(), 10)); err != nil {

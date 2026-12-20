@@ -415,7 +415,10 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
 
 - Debug mode: a setting (`debug_limit`, from the setup's catalogs step and Settings → General)
   that makes every local catalog sync stop after 20 records (`metanode.WithLimit`, enforced in
-  the batcher all syncs write through; no prebuilt download) and every source read and Load all
+  the batcher all syncs write through and read again every second, so turning it on also stops
+  the syncs already running, such as the live providers' copies that start before the setup; a
+  stopped sync sweeps what it did not write, so an indexed catalog is cut to 20 too; no prebuilt
+  download) and every source read and Load all
   keep 20 items (the Telegram history is not followed). IMDb still reads its dataset files to the
   end (it writes only 20 titles). Rejected: a per-catalog limit field (the owner wants one switch).
 - Logo: a lowercase "a" on the accent tile with speed lines (the long "arrrr…" that goes), drawn

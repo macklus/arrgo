@@ -157,6 +157,9 @@ type batcher struct {
 	at   time.Time
 	recs []metadb.Record
 	n    int
+	// limitN is the record limit (debug mode), read again at limitAt + 1 s.
+	limitN  int
+	limitAt time.Time
 }
 
 func newBatcher(db *metadb.DB, at time.Time) *batcher { return &batcher{db: db, at: at} }
@@ -167,17 +170,30 @@ var ErrLimit = errors.New("item limit reached")
 
 type limitKey struct{}
 
-// WithLimit makes the syncs run with ctx stop after n records (0 = no limit): the debug
-// mode indexes a few titles of each catalog in seconds.
-func WithLimit(ctx context.Context, n int) context.Context {
-	if n <= 0 {
+// WithLimit makes the syncs run with ctx stop after limit() records (0 = no limit): the
+// debug mode indexes a few titles of each catalog in seconds. limit is asked at every record,
+// so turning the debug mode on also stops the syncs already running.
+func WithLimit(ctx context.Context, limit func() int) context.Context {
+	if limit == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, limitKey{}, n)
+	return context.WithValue(ctx, limitKey{}, limit)
+}
+
+// limit returns the record limit of ctx, read again at most once a second (it is a setting).
+func (b *batcher) limit(ctx context.Context) int {
+	fn, _ := ctx.Value(limitKey{}).(func() int)
+	if fn == nil {
+		return 0
+	}
+	if now := time.Now(); b.limitAt.IsZero() || now.Sub(b.limitAt) >= time.Second {
+		b.limitN, b.limitAt = fn(), now
+	}
+	return b.limitN
 }
 
 func (b *batcher) add(ctx context.Context, r metadb.Record) error {
-	if limit, _ := ctx.Value(limitKey{}).(int); limit > 0 && b.n >= limit {
+	if l := b.limit(ctx); l > 0 && b.n >= l {
 		if err := b.flush(ctx); err != nil {
 			return err
 		}
