@@ -40,6 +40,7 @@ const (
 	SchemeNZB      = "nzb"
 	SchemeTelegram = "tg"
 	SchemeHTTP     = "http"
+	SchemeYTDL     = "ytdl" // "ytdl+https://...": a video page downloaded with yt-dlp
 )
 
 // Scheme classifies a reference.
@@ -54,16 +55,18 @@ func Scheme(ref core.SourceRef) string {
 		return SchemeNZB
 	case strings.HasPrefix(s, "tg://"):
 		return SchemeTelegram
+	case strings.HasPrefix(s, "ytdl+"):
+		return SchemeYTDL
 	case strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://"):
 		return SchemeHTTP
 	}
 	return ""
 }
 
-// StripPrefix removes the "torrent+" / "nzb+" prefix.
+// StripPrefix removes the "torrent+" / "nzb+" / "ytdl+" prefix.
 func StripPrefix(ref core.SourceRef) string {
 	s := string(ref)
-	for _, p := range []string{"torrent+", "nzb+"} {
+	for _, p := range []string{"torrent+", "nzb+", "ytdl+"} {
 		s = strings.TrimPrefix(s, p)
 	}
 	return s

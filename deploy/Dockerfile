@@ -22,7 +22,7 @@ RUN --mount=type=secret,id=tmdb_api_key,required=false \
     -o /arrgo ./cmd/arrgo
 
 FROM alpine:3.22
-RUN apk add --no-cache ffmpeg ca-certificates tzdata   # ffprobe verifies real qualities
+RUN apk add --no-cache ffmpeg ca-certificates tzdata yt-dlp   # ffprobe verifies real qualities; yt-dlp for YouTube
 COPY --from=build /arrgo /usr/local/bin/arrgo
 ENV ARRGO_CONFIG=/config/config.yaml
 VOLUME ["/config", "/data"]

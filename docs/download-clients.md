@@ -58,6 +58,13 @@ Releases that are plain `http(s)://` links are downloaded by arrgo itself into
 `/data/downloads/http/<id>/`, through the same Cloudflare-aware fetcher as the sources. Interrupted
 downloads resume with `Range` requests, also after a restart (each folder keeps a `.url` file).
 
+## YouTube (yt-dlp)
+
+Releases from YouTube sources (`ytdl+https://…` references) are downloaded by arrgo with `yt-dlp`
+into `/data/downloads/youtube/<id>/`: best video and audio, merged into `.mkv` with ffmpeg.
+Interrupted downloads resume. YouTube changes often and `yt-dlp` follows: if downloads start
+failing, put a current `yt-dlp` binary in `/config/tools/` (it takes precedence over the image's).
+
 ## After the download: verify and unpack
 
 - **Verify**: the download must exist where the client says, contain media files of the item's kind

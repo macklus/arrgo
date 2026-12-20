@@ -154,11 +154,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			return id, a.Repo.Setting(context.Background(), "telegram_api_hash", "")
 		}}
 	a.Peers = &telegram.Peers{API: a.TG, Store: a.Repo}
-	a.Registry.SourceDeps = source.Deps{Fetch: a.Fetch, Log: log, Telegram: a.Peers,
+	tools := filepath.Join(cfg.ConfigDir, "tools") // helper programs (yt-dlp) that override the image's
+	a.Registry.SourceDeps = source.Deps{Fetch: a.Fetch, Log: log, Telegram: a.Peers, Tools: tools,
 		OnTelegramPack: func(ctx context.Context, ch telegram.Channel, m telegram.Message) {
 			a.Packs.HandleChannelPack(ctx, ch, m)
 		}}
-	a.Registry.DownloadDeps = download.Deps{Fetch: a.Fetch, Log: log, DataDir: cfg.DataDir, Telegram: a.Peers}
+	a.Registry.DownloadDeps = download.Deps{Fetch: a.Fetch, Log: log, DataDir: cfg.DataDir, Telegram: a.Peers, Tools: tools}
 	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
 		k, _ := a.tmdbKey()
 		return k

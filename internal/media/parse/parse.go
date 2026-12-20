@@ -18,9 +18,11 @@ import (
 const Version = 6
 
 var (
-	reSep      = regexp.MustCompile(`[._]+`)
-	reSpaces   = regexp.MustCompile(`\s+`)
-	reYear     = regexp.MustCompile(`\b((?:19|20)\d{2})\b`)
+	reSep    = regexp.MustCompile(`[._]+`)
+	reSpaces = regexp.MustCompile(`\s+`)
+	reYear   = regexp.MustCompile(`\b((?:19|20)\d{2})\b`)
+	// reBookYear: books may be centuries old, "(1853)" (only in brackets, to tell it from a number in the title).
+	reBookYear = regexp.MustCompile(`[(\[]((?:1[0-9]|20)\d{2})[)\]]`)
 	reRes      = regexp.MustCompile(`(?i)\b(2160p|4k|uhd|1080p|1080i|720p|576p|480p|360p)\b`)
 	reGroup    = regexp.MustCompile(`-\s?([A-Za-z0-9][A-Za-z0-9.]*?)(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|avi|m4v|ts|torrent|nzb))?$`)
 	reProper   = regexp.MustCompile(`(?i)\b(proper|repack|rerip|real)\b`)
@@ -582,7 +584,10 @@ func Music(raw string) (core.Parsed, bool) {
 	}
 	p.Artist = strings.TrimSpace(parts[0])
 	rest := parts[1]
-	if loc := reYear.FindStringSubmatchIndex(rest); loc != nil {
+	if loc := reBookYear.FindStringSubmatchIndex(rest); loc != nil {
+		p.Year, _ = strconv.Atoi(rest[loc[2]:loc[3]])
+		rest = rest[:loc[0]]
+	} else if loc := reYear.FindStringSubmatchIndex(rest); loc != nil {
 		p.Year, _ = strconv.Atoi(rest[loc[2]:loc[3]])
 		rest = rest[:loc[2]]
 	}
@@ -631,7 +636,10 @@ func Book(raw string) (core.Parsed, bool) {
 	}
 	p.Author = strings.TrimSpace(parts[0])
 	rest := parts[1]
-	if loc := reYear.FindStringSubmatchIndex(rest); loc != nil {
+	if loc := reBookYear.FindStringSubmatchIndex(rest); loc != nil {
+		p.Year, _ = strconv.Atoi(rest[loc[2]:loc[3]])
+		rest = rest[:loc[0]]
+	} else if loc := reYear.FindStringSubmatchIndex(rest); loc != nil {
 		p.Year, _ = strconv.Atoi(rest[loc[2]:loc[3]])
 		rest = rest[:loc[2]]
 	}

@@ -55,6 +55,52 @@ Newznab sources produce NZB releases, which need a usenet download client (plann
 
 Public and private channels read with a Telegram user account. See [Telegram](telegram.md).
 
+## Web sites (custom connector)
+
+**Web site (custom connector)** reads any site that lists downloads (a tracker, a forum, a blog)
+with CSS selectors, without code:
+
+| Field | Example | Meaning |
+| --- | --- | --- |
+| Site address | `https://site.example` | The only thing to change when the site moves to another domain. |
+| Latest releases path | `/torrents?page={page}` | The listing read every cycle; `{page}` enables **Load all**. Empty: only searched. |
+| Search path | `/search?q={query}` | Used by active searches. Empty: never searched. |
+| Release selector | `table.torrents tr` | One release in a listing. |
+| Title selector | `a.name` | Inside the release (empty: the text of the release page link). |
+| Release page selector | `a.name` | The link to the release's page; its address identifies the release. |
+| Download selector | `a[href^="magnet:"], a[href$=".torrent"]` | Magnet, `.torrent` or file link. |
+| The download link is on the release page | | Each new release's page is read to find the download link (at most 50 per read). |
+| Size, date selectors | `td.size` | Optional. |
+
+Magnets go to the torrent client, `.torrent` links are fetched by arrgo and sent to it, any other
+link is downloaded directly. Pages are fetched with the browser fingerprint and, behind Cloudflare
+or a captcha, through the solver (see below). **Test** reads the listing and fails when no release
+is found, which usually means a selector is wrong.
+
+## Digital libraries
+
+**Digital library** searches a library on demand for wanted books (libraries are not read in full)
+and downloads their files directly, best format first (`epub,mobi,pdf` by default):
+
+| Library | What it offers |
+| --- | --- |
+| `gutenberg` | Project Gutenberg's public domain books, through the Gutendex API. |
+| `internetarchive` | Internet Archive texts that have a free download (lending-only books are left out). |
+
+**Address** points a library at a mirror or a new address. Each library is a connector written for
+its API in `internal/source/library`: adding one is a value in that folder plus one line in its
+list (see [development](development.md)).
+
+## YouTube
+
+**YouTube channel or playlist** indexes the videos of a channel (`https://www.youtube.com/@name`)
+or playlist: the newest ones every cycle (**Videos per read**, 50 by default) and the whole channel
+with **Load all**. With the address empty, the source only searches YouTube. Releases are named
+"Channel - Video title"; set the source's **Media kind** when the channel publishes series or
+movies so they match your library. Videos are downloaded by the built-in YouTube module (see
+[download clients](download-clients.md)). Listings and downloads use `yt-dlp`, included in the
+image; a newer `yt-dlp` put in `/config/tools/` takes precedence.
+
 ## RSS
 
 Any RSS feed whose items link to `.torrent` files, magnets or NZBs. RSS feeds cannot be searched;

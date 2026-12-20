@@ -521,8 +521,8 @@ Full review against the owner's goals: `docs/dev/REVIEW.md` (findings and plan).
 - [x] Security fixes: host check without login, trusted proxies, local-only setup, login hardening, admin-only Newznab, mail/script/link/log fixes
 - [x] Layout: one folder per concept (mechanical moves, see REVIEW plan 1)
 - [x] Self-describing sources and download modules, listed once in `registry/plugins.go`
-- [ ] Site connector (declarative, changeable domain) and library connectors
-- [ ] YouTube source and downloader (yt-dlp)
+- [x] Site connector (declarative, changeable domain) and library connectors
+- [x] YouTube source and downloader (yt-dlp); pending: whole-channel download without library items
 - [ ] Unified search: have / downloading / available / not available, one-click download or want
 - [ ] Docs, README, DECISIONS
 

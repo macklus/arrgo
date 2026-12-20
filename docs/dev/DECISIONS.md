@@ -368,3 +368,24 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   (`source/telegram`) and the download module (`download/telegram`). The *Media kind* field is
   added to every source from `core.Kinds` (it lacked `game`).
 - Rejected: `init()` self-registration (hidden side effects, order-dependent tests).
+
+## 2026-12-20 — Site connectors, digital libraries and YouTube
+
+- Context: the owner wants web sites with custom connectors whose domain changes quickly,
+  public/private libraries searched on demand, and YouTube channels and searches.
+- Decision:
+  - `source/site`: a declarative connector (address + paths + CSS selectors) so a new site needs
+    no code and a moved site is one field. New dependency `github.com/andybalholm/cascadia`
+    (CSS selectors over `golang.org/x/net/html`, already a dependency): writing a selector engine
+    is real work.
+  - `source/library`: connectors written for each library's API, searched on demand only (Poll
+    returns nothing). Built in: Project Gutenberg (Gutendex) and Internet Archive (free downloads
+    only). Further libraries, including private ones, are added as connectors there or as site
+    connectors.
+  - `source/youtube` and `download/youtube` with `yt-dlp` (in the images; `/config/tools/yt-dlp`
+    overrides it because YouTube breaks old versions). References `ytdl+<url>`.
+  - Book release years in brackets may be any year from 1000 (classics).
+- Rejected: a headless browser for sites (trawl already solves challenges); scrapers for shadow
+  libraries shipped in the code (the site connector covers sites the user chooses).
+- Pending: downloading a whole channel without matching library items (videos that are not
+  movies or episodes need a library kind of their own).

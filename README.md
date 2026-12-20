@@ -36,6 +36,9 @@ Only features that work today are listed here.
 
 ### Sources
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
+- Web sites read with CSS selectors (custom connectors without code): latest releases, search, release pages, Load all; the site's address is one field, so a site that moves is fixed by changing it.
+- Digital libraries searched on demand for wanted books, best format first: Project Gutenberg and Internet Archive, each a connector written for its API; the address can point at a mirror.
+- YouTube channels and playlists (newest videos every cycle, the whole channel with Load all) and YouTube searches, with yt-dlp.
 - Telegram channels, public and private (invite links), read with a user account over MTProto: login from the web in three steps (application credentials, then phone, code and two-step password, then the logged-in account), full history then push updates, split releases grouped, FloodWait honoured.
 - Per-source pollers with cursor, deduplication, exponential back-off and `Retry-After`, catch-up on start; read every two hours by default, all at the same moment.
 - Local index (`index.db`) with full-text search; active searches by IMDb/TMDB id when the indexer supports them.
@@ -48,6 +51,7 @@ Only features that work today are listed here.
 - Stalled and failed download detection; failures blocklist the release and grab the next candidate.
 - SABnzbd and NZBGet for usenet (NZBs fetched by arrgo and uploaded).
 - Direct HTTP downloads with resume.
+- YouTube videos (and other sites yt-dlp supports) with yt-dlp, best video and audio merged, resumable; a newer yt-dlp in `/config/tools` takes precedence.
 - Native Telegram downloads (multi-part, resumable).
 
 ### Post-processing

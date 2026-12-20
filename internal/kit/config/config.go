@@ -377,7 +377,7 @@ func (c Config) MetaPath(name string) string {
 
 // EnsureDirs creates the /config and /data layout.
 func (c Config) EnsureDirs() error {
-	for _, d := range []string{"db", "meta", "telegram", "keys", "packs/incoming", "packs/outgoing", "backups", "scripts"} {
+	for _, d := range []string{"db", "meta", "telegram", "keys", "packs/incoming", "packs/outgoing", "backups", "scripts", "tools"} {
 		if err := os.MkdirAll(filepath.Join(c.ConfigDir, d), 0o750); err != nil {
 			return fmt.Errorf("create %s: %w", d, err)
 		}
