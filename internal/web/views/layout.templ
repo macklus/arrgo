@@ -244,6 +244,7 @@ templ header(p Page) {
 		</div>
 		<nav class="nav" aria-label="Main">
 			<a href="/" { current(section(p.Path) == "home")... }>Home</a>
+			<a href="/calendar" { current(section(p.Path) == "calendar")... }>Calendar</a>
 			<a href="/movies" { current(section(p.Path) == "movies")... }>Movies</a>
 			<a href="/tv" { current(section(p.Path) == "tv")... }>TV</a>
 			<a href="/music" { current(section(p.Path) == "music")... }>Music</a>
@@ -251,7 +252,6 @@ templ header(p Page) {
 			<a href="/games" { current(section(p.Path) == "games")... }>Games</a>
 			<a href="/queue" { current(section(p.Path) == "activity")... }>Activity</a>
 			<a href="/requests" { current(section(p.Path) == "requests")... }>Requests</a>
-			<a href="/calendar" { current(section(p.Path) == "calendar")... }>Calendar</a>
 			<a href="/available" { current(section(p.Path) == "available")... }>Available</a>
 			if p.Can("admin") {
 				<a href="/settings" { current(section(p.Path) == "settings")... }>Settings</a>
