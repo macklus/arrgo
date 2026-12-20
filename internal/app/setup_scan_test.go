@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +63,25 @@ func TestSetupScansOnlyWhenAsked(t *testing.T) {
 		}
 		if got := a.Repo.CountEntities(ctx, core.KindMovie) > 0; got != scan {
 			t.Errorf("scan ticked %v: library scanned %v", scan, got)
+		}
+		if !scan {
+			// Not scanned at the setup: Settings → Root folders → Scan does it.
+			page := w.page("/settings/roots")
+			if !strings.Contains(page, `name="back" value="/settings/roots"`) || !strings.Contains(page, ">Scan</button>") {
+				t.Fatalf("roots page has no Scan: %s", page)
+			}
+			roots, _ := a.Repo.RootFolders(ctx, core.KindMovie)
+			code, loc, _ := w.post("/library/scan", url.Values{"root_id": {fmt.Sprint(roots[0].ID)}, "back": {"/settings/roots"}})
+			if code != http.StatusSeeOther || loc != "/settings/roots" {
+				t.Fatalf("scan: %d %q", code, loc)
+			}
+			deadline := time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) && a.Repo.CountEntities(ctx, core.KindMovie) == 0 {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if a.Repo.CountEntities(ctx, core.KindMovie) == 0 {
+				t.Error("the Scan button did not scan the folder")
+			}
 		}
 		srv.Close()
 		cancel()

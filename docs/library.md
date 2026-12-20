@@ -27,11 +27,15 @@ The search box in the header is the quickest way to get something:
 
 ## When arrgo scans
 
-- At start-up, every root folder.
-- Every `scan.interval_min` minutes (default 360).
+arrgo never scans by itself at start-up: reading a whole library (and checking its videos) loads a
+NAS for a while. A scan runs only:
+
+- At the end of the setup, when **Scan the library now** is ticked (off by default).
+- On demand: **Scan** next to a folder in **Settings → Root folders**, or **Scan** / **Scan all root
+  folders** in **Settings → Library tools**.
+- Every `scan.interval_min` minutes, when set (default 0: never).
 - With `scan.watch: true`, 30 s after changes seen by fsnotify, only the changed folder. Do not
   enable it on NFS/SMB mounts: they do not deliver change events reliably.
-- On demand: **Library → Scan** (one root folder or all).
 - Imports record their files directly; they do not need a scan.
 
 ## What a scan does

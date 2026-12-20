@@ -185,8 +185,12 @@ func (s *Server) assignFile(c *echo.Context) error {
 }
 
 func (s *Server) libraryScan(c *echo.Context) error {
+	back := "/library"
+	if c.FormValue("back") == "/settings/roots" {
+		back = "/settings/roots"
+	}
 	if s.B.Scanner == nil {
-		return s.redirect(c, "/library", "Scanning is not available.")
+		return s.redirect(c, back, "Scanning is not available.")
 	}
 	ctx := context.WithoutCancel(c.Request().Context())
 	if id := formInt(c, "root_id"); id > 0 {
@@ -195,10 +199,10 @@ func (s *Server) libraryScan(c *echo.Context) error {
 			return err
 		}
 		go s.B.Scanner.ScanRoot(ctx, r, "")
-		return s.redirect(c, "/library", "Scanning "+r.Path+" in the background.")
+		return s.redirect(c, back, "Scanning "+r.Path+" in the background: the results are in Settings → Library tools.")
 	}
 	go s.B.Scanner.ScanAll(ctx)
-	return s.redirect(c, "/library", "Scanning every root folder in the background.")
+	return s.redirect(c, back, "Scanning every root folder in the background.")
 }
 
 // manualImportPage lists the media files under a folder with a guess of their item.

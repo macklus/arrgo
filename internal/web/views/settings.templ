@@ -314,10 +314,18 @@ templ Roots(p Page, roots []store.RootFolder, ps []store.Profile) {
 						<td>{ profileName(ps, r.ProfileID) }</td>
 						<td>{ humanBytes(r.FreeBytes()) }</td>
 						<td>
-							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/roots/%d/delete", r.ID)) }>
-								@csrfField(p)
-								<button type="submit">Delete</button>
-							</form>
+							<span class="acts" style="display: flex; gap: 6px; flex-wrap: wrap">
+								<form method="post" action="/library/scan" data-confirm={ "Scan all of " + r.Path + "? It reads every folder and checks each video, which loads a NAS for a while." }>
+									@csrfField(p)
+									<input type="hidden" name="root_id" value={ fmt.Sprint(r.ID) }/>
+									<input type="hidden" name="back" value="/settings/roots"/>
+									<button type="submit" title="Read the whole folder: new, changed, moved and deleted files">Scan</button>
+								</form>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/roots/%d/delete", r.ID)) }>
+									@csrfField(p)
+									<button type="submit">Delete</button>
+								</form>
+							</span>
 						</td>
 					</tr>
 				}
