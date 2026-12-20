@@ -513,6 +513,19 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 5. Library item without ids: put `/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.mkv` with no catalog indexed and scan (the item has no TMDB link); index a catalog that knows it: within half an hour (or after the next scan) the item gets its ids, overview and poster, and its history says *identified*.
 6. `ARRGO_INDEX_IDENTIFY_LIVE_PER_MINUTE=0`: only the local catalogs are asked (no TMDB/MusicBrainz calls in the log).
 
+## Review 2026-12-20
+
+Full review against the owner's goals: `docs/dev/REVIEW.md` (findings and plan).
+
+- [x] Quiet when idle (NAS): background work aligned to a two-hour cycle, sources every two hours, writes only on change (`docs/nas.md`)
+- [x] Security fixes: host check without login, trusted proxies, local-only setup, login hardening, admin-only Newznab, mail/script/link/log fixes
+- [ ] Layout: one folder per concept (mechanical moves, see REVIEW plan 1)
+- [ ] Self-describing sources and download modules, listed once in `app/plugins.go`
+- [ ] Site connector (declarative, changeable domain) and library connectors
+- [ ] YouTube source and downloader (yt-dlp)
+- [ ] Unified search: have / downloading / available / not available, one-click download or want
+- [ ] Docs, README, DECISIONS
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:
