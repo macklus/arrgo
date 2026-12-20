@@ -6,7 +6,7 @@ deduplicated by source and GUID. Searches for wanted items run against this loca
 also directly against the sources that support searching (when you add something, press **Search
 now**, or during the backlog search).
 
-Manage sources in **Settings → Providers → Sources** (admin). Each row shows the number of indexed items, the
+Manage sources in **Settings → Sources** (admin). Each row shows the number of indexed items, the
 last successful poll, the last error and the next poll; **Poll now** polls at once. While a source
 polls, its item count shows "polling…" and refreshes every 5 seconds.
 
@@ -15,7 +15,7 @@ before you added it: the whole history of a channel from its first message, or e
 indexer (`offset`, 100 per page, until a page is empty or repeats). It asks for confirmation because it
 can take a long time and the provider may rate-limit arrgo: FloodWait and Retry-After are waited out
 and the load goes on by itself, also after a restart (the progress is saved). The Items cell shows
-"loading all… N read" meanwhile. RSS feeds only offer their latest entries, so they have no Load all.
+"loading all… N read" meanwhile, and the home page lists the sources being read. RSS feeds only offer their latest entries, so they have no Load all.
 
 ## Available
 
@@ -111,7 +111,7 @@ they only feed the index on every poll. Tick **Items are NZB files** for usenet 
 - The cursor of each source (newest publication time seen) is stored, so a poll only processes what
   is new; GUIDs deduplicate anyway.
 - After an error the source waits 1 minute, then doubles the wait on each failure up to 6 hours.
-  `Retry-After` from the indexer is honoured. The error is shown in **Settings → Providers → Sources**.
+  `Retry-After` from the indexer is honoured. The error is shown in **Settings → Sources**.
 - On start-up every source is polled at once (catch-up).
 - Items that match nothing in the library are removed after `index.retention_days` (180).
 
@@ -130,5 +130,5 @@ Every request to a source (and every `.torrent` or direct download) goes through
    expires. After solving, arrgo retries the original request with the cookies to get the raw
    RSS/XML instead of the browser's rendering.
 
-Without `solver.url`, challenged sources fail with the challenge error in **Settings → Providers → Sources**.
+Without `solver.url`, challenged sources fail with the challenge error in **Settings → Sources**.
 **Settings → Health** warns when the solver is not reachable.

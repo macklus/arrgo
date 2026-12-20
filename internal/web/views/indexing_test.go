@@ -14,18 +14,19 @@ func TestIndexingSection(t *testing.T) {
 		{Label: "TVmaze", Running: true, Fraction: -1, Read: 2500},
 	}
 	var b strings.Builder
-	if err := IndexingSection(cats, now).Render(context.Background(), &b); err != nil {
+	srcs := []SourceIndexing{{Name: "Movies channel", Loading: true, Loaded: 1234}, {Name: "Jackett"}}
+	if err := IndexingSection(Indexing{Catalogs: cats, Sources: srcs, Now: now}).Render(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
 	html := b.String()
-	for _, want := range []string{"Indexing 2 catalogs", "<strong>40%</strong> done · 60% left", `value="40"`,
+	for _, want := range []string{"Indexing 4 catalogs and sources", "1,234 releases read", "Reading the newest releases", `href="/settings/sources"`, "<strong>40%</strong> done · 60% left", `value="40"`,
 		"Step 2 of 4: title.basics.tsv.gz", "about 15 min left", "1,500 titles indexed", "2,500 titles read", `hx-get="/ui/indexing"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q in %s", want, html)
 		}
 	}
 	b.Reset()
-	IndexingSection(nil, now).Render(context.Background(), &b)
+	IndexingSection(Indexing{Now: now}).Render(context.Background(), &b)
 	if strings.Contains(b.String(), "hx-get") {
 		t.Fatal("nothing indexing: no refreshing")
 	}

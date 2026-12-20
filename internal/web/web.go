@@ -103,6 +103,7 @@ func New(o Options) *Server {
 		{Href: "/settings/profiles", Title: "Quality profiles"},
 		{Href: "/settings/roots", Title: "Root folders"},
 		{Href: "/settings/providers", Title: "Providers"},
+		{Href: "/settings/sources", Title: "Sources"},
 		{Href: "/settings/clients", Title: "Download clients"},
 		{Href: "/settings/mediaservers", Title: "Media servers"},
 		{Href: "/settings/lists", Title: "Import lists"},

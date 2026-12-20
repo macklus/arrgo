@@ -45,26 +45,31 @@ func (s *Server) dashboard(c *echo.Context) error {
 		}
 		d.Coming = append(d.Coming, e)
 	}
-	d.Indexing, d.Now = s.catalogsIndexingNow(ctx), nowFunc()
+	d.Indexing = s.indexingNow(ctx)
 	return render(c, http.StatusOK, views.DashboardFragment(d, today.Format("2006-01-02")))
 }
 
 // indexing refreshes the home page's section of the catalogs being indexed.
 func (s *Server) indexing(c *echo.Context) error {
-	return render(c, http.StatusOK, views.IndexingSection(s.catalogsIndexingNow(c.Request().Context()), nowFunc()))
+	return render(c, http.StatusOK, views.IndexingSection(s.indexingNow(c.Request().Context())))
 }
 
-// catalogsIndexingNow lists the local catalogs with a sync running.
-func (s *Server) catalogsIndexingNow(ctx context.Context) []views.Catalog {
-	cs := s.catalogs()
-	if cs == nil {
-		return nil
-	}
-	var out []views.Catalog
-	for _, c := range cs.CatalogInfo(ctx).Catalogs {
-		if c.Running {
-			out = append(out, c)
+// indexingNow lists the local catalogs with a sync running and the sources being read.
+func (s *Server) indexingNow(ctx context.Context) views.Indexing {
+	x := views.Indexing{Now: nowFunc()}
+	if cs := s.catalogs(); cs != nil {
+		for _, c := range cs.CatalogInfo(ctx).Catalogs {
+			if c.Running {
+				x.Catalogs = append(x.Catalogs, c)
+			}
 		}
 	}
-	return out
+	if s.B != nil && s.B.Indexer != nil {
+		for _, st := range s.B.Indexer.Statuses() {
+			if st.Polling || st.Loading {
+				x.Sources = append(x.Sources, views.SourceIndexing{Name: st.Name, Loading: st.Loading, Loaded: st.Loaded})
+			}
+		}
+	}
+	return x
 }

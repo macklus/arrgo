@@ -83,7 +83,7 @@ func (r *Runner) entries(ctx context.Context, c store.Component) ([]candidate, e
 		}
 	case "trakt_list", "trakt_watchlist", "trakt_popular", "trakt_trending":
 		if r.Trakt == nil {
-			return nil, errors.New("trakt is not connected (Settings → Providers → Metadata providers)")
+			return nil, errors.New("trakt is not connected (Settings → Providers)")
 		}
 		var ents []core.Entity
 		var err error
