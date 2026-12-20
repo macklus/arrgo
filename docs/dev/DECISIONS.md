@@ -401,3 +401,12 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   monitored with the first root folder and searched at once), Request for users.
 - Rejected: loading the state of each dropdown row lazily (the index queries are cheap; one
   request keeps the dropdown simple).
+
+## 2026-12-20 — Unused metadata providers removed
+
+- Context: ten providers (AniDB, Discogs, Fanart.tv, Google Books, Hardcover, Last.fm,
+  MyAnimeList, OMDb, TheAudioDB, Trakt; ~3.7k lines with tests) were compiled, tested and
+  maintained but wired to nothing ("parked" in 2026-12-14).
+- Decision: removed; they remain in the git history (before commit "catalog: remove unused
+  providers") and come back as one folder plus one line in `app/livedefs.go`.
+- Rejected: keeping them parked (cost without use; the owner asked for simpler code).

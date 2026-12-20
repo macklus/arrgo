@@ -15,10 +15,8 @@ import (
 
 // liveDefs lists the live providers in the order they are asked and shown. All need no
 // key, so they are connected from the first start (an admin can disconnect them).
-//
-// Written but not offered for now (their packages stay under internal/catalog): OMDb,
-// Trakt (import lists), MyAnimeList, AniDB, Discogs, Last.fm, TheAudioDB, Google Books,
-// Hardcover and Fanart.tv.
+// Providers that need a key of the user's (OMDb, Trakt, Discogs...) were removed on
+// 2026-12-20; they are in the git history if one is wanted again.
 var liveDefs = []liveDef{
 	{Info: tvmaze.Info, Group: "Movies and series",
 		search: func(c catalog.Cache, cr catalog.Creds) core.MetadataProvider {

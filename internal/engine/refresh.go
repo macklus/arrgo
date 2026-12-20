@@ -20,7 +20,7 @@ func refreshKey(series core.Entity) string {
 	if id := series.IDs["tmdb"]; id != "" {
 		return id
 	}
-	for _, p := range []string{"tvmaze", "anilist", "mal", "anidb"} {
+	for _, p := range []string{"tvmaze", "anilist"} {
 		if id := series.IDs[p]; id != "" {
 			return p + ":" + id
 		}
