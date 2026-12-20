@@ -45,6 +45,9 @@ func (e *Engine) Run(ctx context.Context, tick, backlog time.Duration) {
 	}
 }
 
+// newDownloadGrace is how long a just grabbed download may be unknown to its client.
+const newDownloadGrace = 2 * time.Minute
+
 // Wake makes the tracking loop look at the jobs now (after a grab, a failure, a delay).
 func (e *Engine) Wake() {
 	e.mu.Lock()
@@ -134,6 +137,11 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 	}
 	p, err := c.Status(ctx, j.ClientRef)
 	if errors.Is(err, core.ErrNotFound) {
+		// Clients may register a new download a moment after accepting it (qBittorrent adds
+		// torrents asynchronously): only a download missing for a while is gone.
+		if j.Progress == 0 && e.now().Sub(j.ProgressAt) < newDownloadGrace {
+			return
+		}
 		e.Fail(ctx, j, "the download disappeared from "+j.Client, true)
 		return
 	}

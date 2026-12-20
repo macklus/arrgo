@@ -33,6 +33,7 @@ type fakeClient struct {
 	rar      map[string]bool // releases delivered as a RAR archive
 	seedDone bool
 	removed  []string
+	hidden   int // Status calls answering "not found" right after Add (the client registers it late)
 }
 
 func (f *fakeClient) Name() string { return "fake" }
@@ -66,6 +67,10 @@ func (f *fakeClient) Add(_ context.Context, r core.Release) (string, error) {
 func (f *fakeClient) Status(_ context.Context, ref string) (core.Progress, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.hidden > 0 {
+		f.hidden--
+		return core.Progress{}, core.ErrNotFound
+	}
 	for _, r := range f.removed {
 		if r == ref {
 			return core.Progress{}, core.ErrNotFound
@@ -478,5 +483,24 @@ func TestCleanRecycle(t *testing.T) {
 	left, _ := os.ReadDir(filepath.Join(v.data, ".recycle"))
 	if err != nil || n != 1 || len(left) != 2 {
 		t.Fatalf("cleaned %d, left %v, %v", n, left, err)
+	}
+}
+
+// A download client that registers a new download a moment later (qBittorrent adds torrents
+// asynchronously) is not taken for a lost download.
+func TestNewDownloadNotYetVisible(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.index(t, "Arrival.2016.1080p.WEB-DL-GRP")
+	id, err := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Arrival", Year: 2016, Monitored: true}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.client.hidden = 2
+	if err := v.e.SearchEntity(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if j := v.waitJob(t, id); j.Attempts != 0 {
+		t.Fatalf("the download was failed meanwhile: %+v", j)
 	}
 }
