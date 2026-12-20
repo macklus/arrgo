@@ -16,8 +16,8 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download/qbit"
-	"github.com/macklus/arrgo/internal/fetch"
-	"github.com/macklus/arrgo/internal/mediaserver"
+	"github.com/macklus/arrgo/internal/kit/fetch"
+	"github.com/macklus/arrgo/internal/notify/mediaserver"
 	"github.com/macklus/arrgo/internal/source/torznab"
 )
 

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metanode/metanodetest"
 )
 
 // Settings → Providers → Metadata providers: four tiles, amber until connected; IMDb is

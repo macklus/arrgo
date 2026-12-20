@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/store"
 )
 

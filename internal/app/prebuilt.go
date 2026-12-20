@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/macklus/arrgo/internal/config"
-	"github.com/macklus/arrgo/internal/metadata/metadb"
-	"github.com/macklus/arrgo/internal/metanode"
-	"github.com/macklus/arrgo/internal/prebuilt"
+	"github.com/macklus/arrgo/internal/catalog/metadb"
+	"github.com/macklus/arrgo/internal/catalog/metanode"
+	"github.com/macklus/arrgo/internal/catalog/prebuilt"
+	"github.com/macklus/arrgo/internal/kit/config"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )

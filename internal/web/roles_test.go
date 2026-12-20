@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/kit/auth"
 )
 
 // Done-when of iteration 1: two users with different roles only see what they are allowed to.

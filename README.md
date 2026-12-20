@@ -138,6 +138,6 @@ permissions in `.claude/settings.json`. Developer guide: [`docs/development.md`]
 
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE). The release-name parsers in `internal/parse/arr` are a port of
+GPL-3.0, see [LICENSE](LICENSE). The release-name parsers in `internal/media/parse/arr` are a port of
 [Sonarr](https://github.com/Sonarr/Sonarr) and [Radarr](https://github.com/Radarr/Radarr) (GPL-3.0,
 © Team Sonarr / Team Radarr); each file names its upstream source and commit.

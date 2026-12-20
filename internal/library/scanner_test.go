@@ -11,7 +11,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/movie"
-	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/search/quality"
 	"github.com/macklus/arrgo/internal/store"
 )
 

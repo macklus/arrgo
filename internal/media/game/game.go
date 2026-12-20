@@ -1,5 +1,5 @@
 // Package game is the games media kind plugin: a game is a top-level entity for one platform
-// (Extra["platform"], a slug of internal/platform), kept as "Platform/Title (Year)" with the
+// (Extra["platform"], a slug of internal/media/platform), kept as "Platform/Title (Year)" with the
 // download's files and folders inside, as the release had them (installers, disc images,
 // ROMs).
 package game
@@ -12,11 +12,11 @@ import (
 	"strings"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
-	"github.com/macklus/arrgo/internal/parse"
-	"github.com/macklus/arrgo/internal/platform"
-	"github.com/macklus/arrgo/internal/quality"
-	"github.com/macklus/arrgo/internal/textnorm"
+	"github.com/macklus/arrgo/internal/media/parse"
+	"github.com/macklus/arrgo/internal/media/platform"
+	"github.com/macklus/arrgo/internal/search/quality"
 )
 
 // Handler implements core.MediaHandler for games. Verify, when set, reports whether the

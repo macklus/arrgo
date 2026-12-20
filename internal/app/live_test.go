@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metadata"
 )
 
 // fakeTVmaze serves a two-show index, a search that only the live API answers ("Live
@@ -69,7 +69,7 @@ func TestLiveProviders(t *testing.T) {
 			t.Fatalf("logo of %s: %v", d.Info.Name, resp)
 		}
 	}
-	if _, err := a.Meta.Lookup(ctx, core.Query{Kind: core.KindTV, Text: "tvmaze: Lost"}); err != metadata.ErrNotConfigured {
+	if _, err := a.Meta.Lookup(ctx, core.Query{Kind: core.KindTV, Text: "tvmaze: Lost"}); err != catalog.ErrNotConfigured {
 		t.Fatalf("a disconnected provider was asked: %v", err)
 	}
 
@@ -85,7 +85,7 @@ func TestLiveProviders(t *testing.T) {
 		t.Fatalf("local copy: %+v", c)
 	}
 	res, err := a.Meta.Lookup(ctx, core.Query{Kind: core.KindTV, Text: "tvmaze: Lost"})
-	if err != nil || len(res) != 1 || res[0].Title != "Lost" || metadata.Key(res[0]) != "tvmaze:2" {
+	if err != nil || len(res) != 1 || res[0].Title != "Lost" || catalog.Key(res[0]) != "tvmaze:2" {
 		t.Fatalf("search from the local copy: %v %+v", err, res)
 	}
 	e, err := a.Meta.Get(ctx, core.KindTV, "tvmaze:1")

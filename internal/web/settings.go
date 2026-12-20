@@ -6,9 +6,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/macklus/arrgo/internal/auth"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/search/quality"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog/metanode"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metanode"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 

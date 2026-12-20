@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/app"
-	"github.com/macklus/arrgo/internal/config"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/config"
 	"github.com/macklus/arrgo/internal/store"
 )
 

@@ -14,39 +14,39 @@ import (
 	"strings"
 	"time"
 
-	"github.com/macklus/arrgo/internal/config"
+	"github.com/macklus/arrgo/internal/catalog"
+	"github.com/macklus/arrgo/internal/catalog/identify"
+	"github.com/macklus/arrgo/internal/catalog/metadb"
+	"github.com/macklus/arrgo/internal/catalog/metanode"
+	"github.com/macklus/arrgo/internal/catalog/providers/musicbrainz"
+	"github.com/macklus/arrgo/internal/catalog/providers/openlibrary"
+	"github.com/macklus/arrgo/internal/catalog/providers/tmdb"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download/direct"
 	"github.com/macklus/arrgo/internal/engine"
-	"github.com/macklus/arrgo/internal/events"
-	"github.com/macklus/arrgo/internal/fetch"
-	"github.com/macklus/arrgo/internal/health"
-	"github.com/macklus/arrgo/internal/identify"
-	"github.com/macklus/arrgo/internal/importlist"
+	"github.com/macklus/arrgo/internal/engine/probe"
+	"github.com/macklus/arrgo/internal/engine/unpack"
 	"github.com/macklus/arrgo/internal/indexer"
-	"github.com/macklus/arrgo/internal/indexpack"
+	"github.com/macklus/arrgo/internal/indexer/indexpack"
+	"github.com/macklus/arrgo/internal/kit/config"
+	"github.com/macklus/arrgo/internal/kit/events"
+	"github.com/macklus/arrgo/internal/kit/fetch"
+	"github.com/macklus/arrgo/internal/kit/health"
+	"github.com/macklus/arrgo/internal/kit/pack"
 	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/library"
+	"github.com/macklus/arrgo/internal/library/importlist"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/book"
 	"github.com/macklus/arrgo/internal/media/game"
 	"github.com/macklus/arrgo/internal/media/movie"
 	"github.com/macklus/arrgo/internal/media/music"
 	"github.com/macklus/arrgo/internal/media/tv"
-	"github.com/macklus/arrgo/internal/mediaserver"
-	"github.com/macklus/arrgo/internal/metadata"
-	"github.com/macklus/arrgo/internal/metadata/metadb"
-	"github.com/macklus/arrgo/internal/metadata/musicbrainz"
-	"github.com/macklus/arrgo/internal/metadata/openlibrary"
-	"github.com/macklus/arrgo/internal/metadata/tmdb"
-	"github.com/macklus/arrgo/internal/metanode"
 	"github.com/macklus/arrgo/internal/notify"
-	"github.com/macklus/arrgo/internal/pack"
-	"github.com/macklus/arrgo/internal/probe"
+	"github.com/macklus/arrgo/internal/notify/mediaserver"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/telegram"
-	"github.com/macklus/arrgo/internal/unpack"
 	"github.com/macklus/arrgo/internal/web"
 	"github.com/macklus/arrgo/internal/web/views"
 
@@ -77,7 +77,7 @@ type App struct {
 	Fetch    *fetch.Client
 	Registry *registry.Registry
 	TMDB     *tmdb.Client
-	Meta     *metadata.Chain
+	Meta     *catalog.Chain
 	Kinds    media.Registry
 	Indexer  *indexer.Manager
 	Engine   *engine.Engine
@@ -187,16 +187,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	// when TMDB has no key and no packs.
 	// Live providers (Settings → Providers) come after, each only while it is connected.
 	liveSearch, liveEnrich := a.liveProviders()
-	a.Meta = &metadata.Chain{Providers: append([]core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
+	a.Meta = &catalog.Chain{Providers: append([]core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
 		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol,
-		metadata.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}}, liveSearch...), Enrichers: liveEnrich}
+		catalog.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}}, liveSearch...), Enrichers: liveEnrich}
 	a.Identify = &identify.Identifier{Index: a.Index, App: a.Repo, Details: a.Meta, Log: log,
 		RetryAfter: time.Duration(cfg.Index.Identify.RetryDays) * 24 * time.Hour,
 		// The local catalogs, each asked on its own (no API calls)...
 		Local: []core.MetadataProvider{a.MetaTMDB, a.MetaDBs["imdb"], a.MetaDBs["musicbrainz"], a.MetaDBs["openlibrary"],
-			metadata.Keyed{MetadataProvider: a.MetaDBs["tvmaze"], Key: "tvmaze"},
-			metadata.Keyed{MetadataProvider: a.MetaDBs["anilist"], Key: "anilist"},
-			metadata.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}},
+			catalog.Keyed{MetadataProvider: a.MetaDBs["tvmaze"], Key: "tvmaze"},
+			catalog.Keyed{MetadataProvider: a.MetaDBs["anilist"], Key: "anilist"},
+			catalog.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}},
 		// ...then the provider APIs for what they do not know, a few a minute.
 		Live:          append([]core.MetadataProvider{a.TMDB, mb, ol}, liveSearch...),
 		LivePerMinute: func() int { return cfg.Index.Identify.LivePerMinute }}

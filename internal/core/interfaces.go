@@ -14,7 +14,7 @@ type Query struct {
 	Season  int
 	Episode int
 	IDs     map[string]string // tmdb, imdb, tvdb, mbid, isbn
-	// Platform narrows a game search to one platform slug (internal/platform); "" = any.
+	// Platform narrows a game search to one platform slug (internal/media/platform); "" = any.
 	Platform string
 }
 

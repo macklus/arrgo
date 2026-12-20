@@ -12,10 +12,10 @@ import (
 	"strings"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
-	"github.com/macklus/arrgo/internal/parse"
-	"github.com/macklus/arrgo/internal/quality"
-	"github.com/macklus/arrgo/internal/textnorm"
+	"github.com/macklus/arrgo/internal/media/parse"
+	"github.com/macklus/arrgo/internal/search/quality"
 )
 
 // Handler implements core.MediaHandler for TV.

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/textnorm"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 )
 
 // Registry maps each kind to its handler. It is built in internal/app.

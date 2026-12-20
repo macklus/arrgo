@@ -7,7 +7,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )

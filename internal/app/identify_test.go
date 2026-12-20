@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metadata/metadb"
 )
 
 // Releases from a source are identified: in the local TMDB catalog (Fight Club under its

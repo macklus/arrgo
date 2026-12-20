@@ -11,7 +11,7 @@ import (
 	"syscall"
 
 	"github.com/macklus/arrgo/internal/app"
-	"github.com/macklus/arrgo/internal/config"
+	"github.com/macklus/arrgo/internal/kit/config"
 )
 
 var version = "dev"

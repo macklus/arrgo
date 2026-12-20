@@ -10,7 +10,7 @@ import (
 	"syscall"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/search/quality"
 )
 
 // Profile is a stored quality profile.

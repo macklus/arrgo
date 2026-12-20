@@ -9,9 +9,9 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media/tv"
 	"github.com/macklus/arrgo/internal/store"
-	"github.com/macklus/arrgo/internal/textnorm"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 

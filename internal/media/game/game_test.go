@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/media/parse"
 )
 
 func TestMatchByPlatform(t *testing.T) {

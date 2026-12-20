@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metadata"
 )
 
 // The retro games catalog reads the platforms' DATs (here only the SNES one exists), answers
@@ -71,13 +71,13 @@ game (
 		time.Sleep(50 * time.Millisecond)
 	}
 	res, err := a.Meta.Lookup(ctx, core.Query{Kind: core.KindGame, Text: "Super Mario World", Platform: "snes"})
-	if err != nil || len(res) != 1 || metadata.Key(res[0]) != "libretro:snes:super-mario-world" || res[0].Extra["platform"] != "snes" {
+	if err != nil || len(res) != 1 || catalog.Key(res[0]) != "libretro:snes:super-mario-world" || res[0].Extra["platform"] != "snes" {
 		t.Fatalf("lookup: %v %+v", err, res)
 	}
 	if res, _ := a.Meta.Lookup(ctx, core.Query{Kind: core.KindGame, Text: "Super Mario World", Platform: "nes"}); len(res) != 0 {
 		t.Fatalf("platform filter: %+v", res)
 	}
-	e, err := a.Meta.Get(ctx, core.KindGame, metadata.GetID("libretro:snes:super-mario-world"))
+	e, err := a.Meta.Get(ctx, core.KindGame, catalog.GetID("libretro:snes:super-mario-world"))
 	if err != nil || e.Title != "Super Mario World" {
 		t.Fatalf("get: %v %+v", err, e)
 	}

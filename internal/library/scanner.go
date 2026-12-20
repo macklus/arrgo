@@ -10,14 +10,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
-	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/store"
-	"github.com/macklus/arrgo/internal/textnorm"
 )
 
-// Resolver looks entities up in the metadata providers (metadata.Chain).
+// Resolver looks entities up in the metadata providers (catalog.Chain).
 type Resolver interface {
 	Available(k core.MediaKind) bool
 	Lookup(ctx context.Context, q core.Query) ([]core.Entity, error)
@@ -402,8 +402,8 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 			}
 			res, err := s.Meta.Lookup(ctx, core.Query{Kind: root.Kind, Text: text, Year: p.Year, Platform: p.Platform})
 			if r, ok := media.Identify(res, p); err == nil && ok {
-				if k := metadata.Key(r); k != "" {
-					ent, _ = s.Meta.Get(ctx, root.Kind, metadata.GetID(k))
+				if k := catalog.Key(r); k != "" {
+					ent, _ = s.Meta.Get(ctx, root.Kind, catalog.GetID(k))
 				}
 				if ent == nil {
 					ent = &r

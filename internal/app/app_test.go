@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/macklus/arrgo/internal/config"
+	"github.com/macklus/arrgo/internal/kit/config"
 	"github.com/macklus/arrgo/internal/store"
 )
 

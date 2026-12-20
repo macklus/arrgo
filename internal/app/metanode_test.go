@@ -14,9 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metanode/metanodetest"
+	"github.com/macklus/arrgo/internal/kit/auth"
 )
 
 // Done-when of iteration 9: an instance resolves movies without calling TMDB.

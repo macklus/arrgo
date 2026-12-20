@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/macklus/arrgo/internal/auth"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/media/parse"
 )
 
 func TestExtras(t *testing.T) {

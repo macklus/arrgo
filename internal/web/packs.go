@@ -8,8 +8,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/macklus/arrgo/internal/indexpack"
-	"github.com/macklus/arrgo/internal/pack"
+	"github.com/macklus/arrgo/internal/indexer/indexpack"
+	"github.com/macklus/arrgo/internal/kit/pack"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )

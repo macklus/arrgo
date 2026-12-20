@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metadata"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -22,10 +22,10 @@ const settingLivePrefix = "provider."
 // liveDef is a live provider: its description and how to build it. A provider either finds
 // titles (search) or enriches what others find (enrich).
 type liveDef struct {
-	Info   metadata.Info
+	Info   catalog.Info
 	Group  string // heading in Settings → Providers (views.LiveGroupOrder)
-	search func(cache metadata.Cache, cred metadata.Creds) core.MetadataProvider
-	enrich func(cache metadata.Cache, cred metadata.Creds) core.Enricher
+	search func(cache catalog.Cache, cred catalog.Creds) core.MetadataProvider
+	enrich func(cache catalog.Cache, cred catalog.Creds) core.Enricher
 }
 
 func liveKey(prov, field string) string { return settingLivePrefix + prov + "." + field }
@@ -72,7 +72,7 @@ func (l *liveErrors) get(prov string) (liveErr, bool) {
 }
 
 // liveCreds reads a live provider's fields from the settings.
-func (a *App) liveCreds(prov string) metadata.Creds {
+func (a *App) liveCreds(prov string) catalog.Creds {
 	return func(field string) string { return a.Repo.Setting(context.Background(), liveKey(prov, field), "") }
 }
 
@@ -103,14 +103,14 @@ func (a *App) liveProviders() (search []core.MetadataProvider, enrich []core.Enr
 		if d.search != nil {
 			p := d.search(a.Cache, cred)
 			if db := a.MetaDBs[name]; db != nil {
-				p = metadata.WithLocal{MetadataProvider: p, Local: db, Ready: func() bool {
+				p = catalog.WithLocal{MetadataProvider: p, Local: db, Ready: func() bool {
 					return a.CatalogEnabled(name) && db.State(context.Background(), "last_sync") != ""
 				}}
 			}
-			search = append(search, metadata.Gate{MetadataProvider: p, On: a.liveOn(d), Report: rep})
+			search = append(search, catalog.Gate{MetadataProvider: p, On: a.liveOn(d), Report: rep})
 		}
 		if d.enrich != nil {
-			enrich = append(enrich, metadata.EnrichGate{Enricher: d.enrich(a.Cache, cred), On: a.liveOn(d), Report: rep})
+			enrich = append(enrich, catalog.EnrichGate{Enricher: d.enrich(a.Cache, cred), On: a.liveOn(d), Report: rep})
 		}
 	}
 	return search, enrich

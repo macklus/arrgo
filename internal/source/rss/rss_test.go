@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/fetch"
+	"github.com/macklus/arrgo/internal/kit/fetch"
 )
 
 func TestPoll(t *testing.T) {

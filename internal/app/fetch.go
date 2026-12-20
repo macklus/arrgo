@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/macklus/arrgo/internal/fetch"
+	"github.com/macklus/arrgo/internal/kit/fetch"
 	"github.com/macklus/arrgo/internal/store"
 )
 

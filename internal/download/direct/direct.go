@@ -24,7 +24,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
-	"github.com/macklus/arrgo/internal/fetch"
+	"github.com/macklus/arrgo/internal/kit/fetch"
 )
 
 // Client is the direct HTTP downloader.

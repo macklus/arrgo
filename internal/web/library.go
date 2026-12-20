@@ -12,15 +12,15 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/engine"
-	"github.com/macklus/arrgo/internal/health"
 	"github.com/macklus/arrgo/internal/indexer"
-	"github.com/macklus/arrgo/internal/indexpack"
+	"github.com/macklus/arrgo/internal/indexer/indexpack"
+	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/kit/health"
 	"github.com/macklus/arrgo/internal/media"
-	"github.com/macklus/arrgo/internal/metadata"
-	"github.com/macklus/arrgo/internal/platform"
+	"github.com/macklus/arrgo/internal/media/platform"
 	"github.com/macklus/arrgo/internal/registry"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/telegram"
@@ -32,7 +32,7 @@ type Backend struct {
 	Engine         *engine.Engine
 	Indexer        *indexer.Manager
 	Registry       *registry.Registry
-	Meta           *metadata.Chain
+	Meta           *catalog.Chain
 	Kinds          media.Registry
 	Index          store.Index
 	TMDBConfigured func() bool
@@ -245,7 +245,7 @@ func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
 			year, q = m, strings.TrimSpace(q[:len(q)-4])
 		}
 		res, err := s.B.Meta.Lookup(ctx, core.Query{Kind: k, Text: q, Year: year, Platform: f.Platform})
-		if err != nil && !errors.Is(err, metadata.ErrNotConfigured) {
+		if err != nil && !errors.Is(err, catalog.ErrNotConfigured) {
 			f.Error = "Lookup failed: " + err.Error()
 		}
 		for _, r := range res {
@@ -284,7 +284,7 @@ func yearSuffix(q string) int {
 }
 
 // lookupKey is the provider id used to add a lookup result: "tmdb:438631", "tvmaze:82".
-func lookupKey(e core.Entity) string { return metadata.Key(e) }
+func lookupKey(e core.Entity) string { return catalog.Key(e) }
 
 func (s *Server) addSubmit(c *echo.Context, k core.MediaKind) error {
 	ctx := c.Request().Context()
@@ -315,7 +315,7 @@ func (s *Server) entityFromForm(ctx context.Context, c *echo.Context, k core.Med
 		if s.B.Meta == nil {
 			return ent, errors.New("no metadata provider")
 		}
-		got, err := s.B.Meta.Get(ctx, k, metadata.GetID(key))
+		got, err := s.B.Meta.Get(ctx, k, catalog.GetID(key))
 		if err != nil {
 			return ent, fmt.Errorf("cannot load %s: %w", key, err)
 		}

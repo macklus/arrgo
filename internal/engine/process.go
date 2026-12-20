@@ -14,13 +14,13 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/engine/nfo"
+	"github.com/macklus/arrgo/internal/engine/pipeline"
+	"github.com/macklus/arrgo/internal/engine/unpack"
+	"github.com/macklus/arrgo/internal/kit/events"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
-	"github.com/macklus/arrgo/internal/nfo"
-	"github.com/macklus/arrgo/internal/pipeline"
 	"github.com/macklus/arrgo/internal/store"
-	"github.com/macklus/arrgo/internal/unpack"
 )
 
 // stepFunc adapts a function to core.Step.

@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/kit/events"
 	"github.com/macklus/arrgo/internal/kit/schedule"
-	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/store"
 )
 

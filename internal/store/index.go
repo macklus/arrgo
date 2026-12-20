@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/textnorm"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 )
 
 // Index is the repository over index.db. It implements core.IndexRepo.

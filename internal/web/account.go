@@ -6,7 +6,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/kit/auth"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 

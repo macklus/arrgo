@@ -36,7 +36,7 @@ they can be disabled one by one, and you can add your own rules in their syntax 
 *Radarr*, .NET regex syntax and their group names: `title`, `season`, `episode`, `absoluteepisode`,
 `airyear`/`airmonth`/`airday` for Sonarr; `title`, `year`, `edition` for Radarr).
 
-Sonarr and Radarr are GPL-3.0, like arrgo; the port lives in `internal/parse/arr` and names the
+Sonarr and Radarr are GPL-3.0, like arrgo; the port lives in `internal/media/parse/arr` and names the
 upstream files and commits it comes from.
 
 ## How a name is read (arrgo's rules)

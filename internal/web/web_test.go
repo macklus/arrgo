@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/kit/auth"
 	"github.com/macklus/arrgo/internal/store"
 )
 

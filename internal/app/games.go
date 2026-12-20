@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/macklus/arrgo/internal/platform"
+	"github.com/macklus/arrgo/internal/media/platform"
 )
 
 // maxVerifySize skips hashing files bigger than this (Blu-ray images): reading them would

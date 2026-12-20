@@ -14,14 +14,14 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
-	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/engine/unpack"
+	"github.com/macklus/arrgo/internal/kit/events"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/movie"
+	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/media/tv"
-	"github.com/macklus/arrgo/internal/parse"
-	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/search/quality"
 	"github.com/macklus/arrgo/internal/store"
-	"github.com/macklus/arrgo/internal/unpack"
 )
 
 // fakeClient "downloads" instantly by writing a file named after the release.

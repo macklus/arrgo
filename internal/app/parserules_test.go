@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/macklus/arrgo/internal/auth"
-	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/media/parse"
 )
 
 // Parse rules live in the database: builtin ones are synced, admins add their own on

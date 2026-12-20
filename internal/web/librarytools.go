@@ -13,11 +13,11 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/library"
 	"github.com/macklus/arrgo/internal/media"
-	"github.com/macklus/arrgo/internal/parse"
+	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/store"
-	"github.com/macklus/arrgo/internal/textnorm"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 

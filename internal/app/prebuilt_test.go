@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/macklus/arrgo/internal/metanode/metanodetest"
+	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
 )
 
 // waitCatalog waits until no sync of prov runs.

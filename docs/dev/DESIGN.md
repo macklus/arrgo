@@ -37,6 +37,30 @@ Flow: **Sources → Pollers and parser → index.db → Decider → Download rou
 
 Core interfaces (`internal/core/interfaces.go`): `Source`, `IndexRepo`, `Parser`, `Decider`, `Downloader`, `Step`, `MetadataProvider`, `MediaServer`, `Notifier`, `Fetcher`. The core does not know concrete media kinds.
 
+Code layout: one folder per concept.
+
+```
+internal/
+  core/      shared types and interfaces
+  app/       wiring: builds every component and starts the background work
+  store/     SQLite repositories and migrations
+  catalog/   content databases: the provider chain, providers/<name> (TMDB, MusicBrainz...),
+             metadb (local copies), metanode (sync and metadata packs), prebuilt, identify
+  indexer/   provider database: pollers, index maintenance, indexpack/ (index packs)
+  source/    content providers: torznab, rss, telegram...
+  download/  download modules: qbit, usenet, direct...; the router picks one per reference
+  search/    decide/ (best release), quality/ (profiles and scales)
+  engine/    grab → track → post-process: pipeline/, unpack/, probe/, nfo/
+  library/   scanner and organize, importlist/
+  media/     media kinds (movie, tv, music, book, game), parse/ (release names), platform/
+  notify/    notifiers, mediaserver/ (Plex, Jellyfin, Emby, Kodi)
+  telegram/  MTProto connection shared by the Telegram source and downloader
+  registry/  builds configured components from app.db
+  web/       handlers and views
+  kit/       support: config, events, textnorm, auth, pack (signing), fetch (HTTP + solver),
+             health, schedule (aligned periodic work)
+```
+
 ## 4. Download workflow
 
 Triggers:
@@ -87,7 +111,7 @@ Volumes:
 SQLite rules: WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`; write connection `MaxOpenConns=1`; separate read pool; batched inserts (~1000/tx); migrations embedded in `internal/store/migrations/<db>/NNNN_*.sql`.
 
 ### Index packs
-- `tar.zst` with `manifest.json` + `items.ndjson`; ed25519 signature of the manifest (`internal/pack`). The `.db` is never shared.
+- `tar.zst` with `manifest.json` + `items.ndjson`; ed25519 signature of the manifest (`internal/kit/pack`). The `.db` is never shared.
 - Full + deltas by msg_id range. On import, the source cursor jumps to `to`.
 - Verification: signature (TOFU per publisher in `publishers`) + sampling of N messages over MTProto (name and size) before merging. Staging before `index.db`.
 - Distribution: uploaded to the channel itself with `#arrgo-index` (the poller detects them), URL or manual upload.
@@ -99,7 +123,7 @@ SQLite rules: WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`;
 
 ## 7. Qualities
 
-Profile = ordered list (lowest → highest) + `min`, `max`, `cutoff` (defaults to `max`), `upgrades`. Implemented in `internal/quality` with tests.
+Profile = ordered list (lowest → highest) + `min`, `max`, `cutoff` (defaults to `max`), `upgrades`. Implemented in `internal/search/quality` with tests.
 - No file: any quality in `[min, max]` is accepted.
 - Upgrade only if the candidate is strictly higher and ≤ max, and the current one has not reached the cutoff. Same quality: only PROPER/REPACK.
 - Scales: video (source + resolution), music `MP3-192 < MP3-320 < FLAC < FLAC-24bit`, books `pdf < mobi < azw3 < epub`.

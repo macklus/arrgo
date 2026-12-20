@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/decide"
 	"github.com/macklus/arrgo/internal/download"
-	"github.com/macklus/arrgo/internal/events"
+	"github.com/macklus/arrgo/internal/kit/events"
 	"github.com/macklus/arrgo/internal/media"
-	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/search/decide"
+	"github.com/macklus/arrgo/internal/search/quality"
 	"github.com/macklus/arrgo/internal/store"
 )
 

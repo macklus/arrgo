@@ -8,9 +8,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/macklus/arrgo/internal/auth"
+	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/metadata"
+	"github.com/macklus/arrgo/internal/kit/auth"
 	"github.com/macklus/arrgo/internal/store"
 )
 
@@ -143,7 +143,7 @@ func (s *Server) resolveAdd(ctx context.Context, k core.MediaKind, req apiAddReq
 		if s.B.Meta == nil {
 			return ent, errors.New("no metadata provider")
 		}
-		got, err := s.B.Meta.Get(ctx, k, metadata.GetID(req.Key))
+		got, err := s.B.Meta.Get(ctx, k, catalog.GetID(req.Key))
 		if err != nil {
 			return ent, err
 		}

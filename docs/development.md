@@ -31,24 +31,24 @@ Jellyfin 8096, trawl 8191.
 cmd/arrgo           main
 internal/app        wiring of every component
 internal/core       shared types and interfaces (no concrete media kinds, sources or clients)
-internal/config     YAML + ARRGO_* overrides
+internal/kit/config     YAML + ARRGO_* overrides
 internal/store      SQLite (app, index, cache) + migrations + repositories
-internal/auth       passwords, roles, API tokens
-internal/quality    quality profiles
+internal/kit/auth       passwords, roles, API tokens
+internal/search/quality    quality profiles
 internal/web        Echo v5 server, sessions, CSRF; views in internal/web/views (templ)
-internal/events      in-process pub/sub (SSE)
-internal/textnorm   title normalisation
-internal/parse      release title parser (movies, TV, music, books)
+internal/kit/events      in-process pub/sub (SSE)
+internal/kit/textnorm   title normalisation
+internal/media/parse      release title parser (movies, TV, music, books)
 internal/media      media kind plugins (internal/media/movie, ...) behind core.MediaHandler
-internal/decide     decider: rejections, ranking, delay profile
-internal/metadata   provider chain; internal/metadata/tmdb
+internal/search/decide     decider: rejections, ranking, delay profile
+internal/catalog   provider chain; internal/catalog/providers/tmdb
 internal/source     torznab (also Newznab), rss, telegram
 internal/indexer    pollers, back-off, active search, re-parse, retention
 internal/download   router, path mapping; internal/download/qbit
-internal/mediaserver Plex, Jellyfin/Emby, Kodi, notification batching
+internal/notify/mediaserver Plex, Jellyfin/Emby, Kodi, notification batching
 internal/registry   builds sources/clients/media servers from app.db; settings specs for the web
 internal/engine     workflow: search → grab → track → verify/unpack/import → notify; failures
-internal/pipeline   step runner over the job state machine
+internal/engine/pipeline   step runner over the job state machine
 internal/integration integration tests (build tag integration)
 ```
 

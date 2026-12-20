@@ -3,11 +3,11 @@ package app
 import (
 	"strings"
 
-	"github.com/macklus/arrgo/internal/metadata/anilist"
-	"github.com/macklus/arrgo/internal/metadata/libretro"
-	"github.com/macklus/arrgo/internal/metadata/openlibrary"
-	"github.com/macklus/arrgo/internal/metadata/tvmaze"
-	"github.com/macklus/arrgo/internal/metanode"
+	"github.com/macklus/arrgo/internal/catalog/metanode"
+	"github.com/macklus/arrgo/internal/catalog/providers/anilist"
+	"github.com/macklus/arrgo/internal/catalog/providers/libretro"
+	"github.com/macklus/arrgo/internal/catalog/providers/openlibrary"
+	"github.com/macklus/arrgo/internal/catalog/providers/tvmaze"
 )
 
 // metaSource builds the metanode source of a provider from the configuration.

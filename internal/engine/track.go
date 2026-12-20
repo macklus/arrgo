@@ -7,8 +7,8 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/schedule"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/store"
-	"github.com/macklus/arrgo/internal/textnorm"
 )
 
 // Run tracks downloads and runs the backlog search.

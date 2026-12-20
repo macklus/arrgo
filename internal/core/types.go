@@ -14,7 +14,7 @@ const (
 	KindTV    MediaKind = "tv"
 	KindMusic MediaKind = "music"
 	KindBook  MediaKind = "book"
-	KindGame  MediaKind = "game" // Extra["platform"] holds the platform slug (internal/platform)
+	KindGame  MediaKind = "game" // Extra["platform"] holds the platform slug (internal/media/platform)
 )
 
 // Kinds lists every known media kind in display order.
@@ -62,7 +62,7 @@ type Parsed struct {
 	Absolute   int    // anime absolute episode number
 	Artist     string // music
 	Author     string // books
-	Platform   string // games: platform slug (internal/platform), "" = unknown
+	Platform   string // games: platform slug (internal/media/platform), "" = unknown
 	Quality    string
 	Codec      string
 	Audio      string // audio codec and channels: "DTS-HD MA 5.1", "AAC 2.0"

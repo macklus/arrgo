@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/textnorm"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 )
 
 const entityCols = `id, kind, coalesce(parent_id, 0), title, coalesce(year, 0), coalesce(season, 0), coalesce(episode, 0),

@@ -282,11 +282,11 @@ Each extra and the test that covers it:
 - [x] Remote path mapping: download clients and media servers (`qbit`, `usenet`, `mediaserver` tests)
 - [x] Recycle bin: upgrades and deletions go to `/data/.recycle`, retention `recycle.days` (`TestUpgradeRecyclesOldFile`, `TestCleanRecycle`, `TestExtras`)
 - [x] Notifications per event (`internal/notify` tests)
-- [x] Health checks (`internal/health` tests)
+- [x] Health checks (`internal/kit/health` tests)
 - [x] Backups, download (`TestBackupNowPrunes`, `TestBackupDownload`)
 - [x] Manual import (`TestManualImportAndOrganize`, `TestExistingLibraryImport`)
 - [x] Seeding limits and removal after seeding (`qbit` tests, `TestNFOAndSeedingRemoval`)
-- [x] Import lists (TMDB list, TMDB popular, plain ids) and exclusion list (`internal/importlist` tests, `TestExtras`)
+- [x] Import lists (TMDB list, TMDB popular, plain ids) and exclusion list (`internal/library/importlist` tests, `TestExtras`)
 - [x] Calendar and iCal (`TestExtras`)
 - [x] Kodi `.nfo`, off by default (`TestNFOAndSeedingRemoval`, `TestExtras`)
 - [x] Own Newznab/Torznab feed (`TestExtras`)
@@ -311,7 +311,7 @@ Done when: each extra with its test.
 ## After iteration 11 — Dev container and name parsing rules
 
 - [x] Dev container runs arrgo by itself on :7878 (`deploy/dev/arrgo-dev.sh`); `go build` works on the mounted source (git `safe.directory`); `make restart` and `make logs`
-- [x] Regex-driven name parser: clean, tv and movie rules with named groups; about 20 builtin schemes (scene, P2P, fansub, Spanish trackers, word forms in several languages, daily, mini-series, packs) (`internal/parse` rules tests)
+- [x] Regex-driven name parser: clean, tv and movie rules with named groups; about 20 builtin schemes (scene, P2P, fansub, Spanish trackers, word forms in several languages, daily, mini-series, packs) (`internal/media/parse` rules tests)
 - [x] Files inside downloads/library take season and title from their folders (`TestTVPath`, `TestPlanSeasonFromFolder`)
 - [x] Rules stored in `parse_rules`, builtin ones synced on start; Settings → Parsing tests names, toggles builtin rules, adds/edits/deletes own rules; index re-parsed after changes (`TestParseRulesInDatabase`)
 - [x] Docs: `docs/parsing.md`, README, DECISIONS
@@ -434,7 +434,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ## After iteration 11 — Sonarr and Radarr parsers
 
-- [x] `internal/parse/arr`: Go port of Sonarr's and Radarr's title, quality, language and release group parsers, regexes copied verbatim and run with regexp2 (.NET dialect); upstream test cases ported (tv 869/893, movie all in scope, quality 696, language and group 804/806; the rest need code outside each package and are covered end to end)
+- [x] `internal/media/parse/arr`: Go port of Sonarr's and Radarr's title, quality, language and release group parsers, regexes copied verbatim and run with regexp2 (.NET dialect); upstream test cases ported (tv 869/893, movie all in scope, quality 696, language and group 804/806; the rest need code outside each package and are covered end to end)
 - [x] Sonarr/Radarr title regexes stored as builtin parse rules (`engine` column, app migration 0010), listed and toggled in Settings → Parsing; admins can add rules in their syntax
 - [x] Full parser: Sonarr/Radarr reading first, arrgo's rules where Sonarr only finds an absolute number or a season pack but the name says the season; quality/languages/group from upstream (`TestSonarrCorpusThroughFullParser`, `TestRadarrTitlesThroughFullParser`, `TestTVNames`)
 - [x] Parsing in parallel in the indexer (one worker per CPU; about 1.4 ms per name single-threaded); leading `.*` patterns anchored like .NET does
@@ -497,7 +497,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 ## After iteration 11 — Identification
 
 - [x] Subjects for indexed releases (index migration 0004, backfill of existing rows), `idents` and `ident_ids` (`TestSubject`, `TestIdentsLifecycle`, `TestBackfillSubjects`)
-- [x] `internal/identify`: local catalogs for every title, live providers within `index.identify.live_per_minute`, movie → series fallback, retry after `retry_days`, live failures wait (`TestIndexedReleasesIdentified`, `TestLiveFailureWaits`, `TestCatalogsOnlyWithoutLive`)
+- [x] `internal/catalog/identify`: local catalogs for every title, live providers within `index.identify.live_per_minute`, movie → series fallback, retry after `retry_days`, live failures wait (`TestIndexedReleasesIdentified`, `TestLiveFailureWaits`, `TestCatalogsOnlyWithoutLive`)
 - [x] Library items without provider ids identified: ids, overview, artwork, episodes; duplicates left alone (`TestLibraryItemsIdentified`)
 - [x] Engine finds releases by provider ids (translated titles); newly identified releases search their monitored items; retention keeps them (`TestIdentifiedReleaseUnderAnotherTitle`, `TestPurgeKeepsIdentifiedReleases`)
 - [x] Available page: *Identified as* column and filter, progress line (app `TestIndexedReleasesIdentified`)
@@ -519,7 +519,7 @@ Full review against the owner's goals: `docs/dev/REVIEW.md` (findings and plan).
 
 - [x] Quiet when idle (NAS): background work aligned to a two-hour cycle, sources every two hours, writes only on change (`docs/nas.md`)
 - [x] Security fixes: host check without login, trusted proxies, local-only setup, login hardening, admin-only Newznab, mail/script/link/log fixes
-- [ ] Layout: one folder per concept (mechanical moves, see REVIEW plan 1)
+- [x] Layout: one folder per concept (mechanical moves, see REVIEW plan 1)
 - [ ] Self-describing sources and download modules, listed once in `app/plugins.go`
 - [ ] Site connector (declarative, changeable domain) and library connectors
 - [ ] YouTube source and downloader (yt-dlp)

@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/macklus/arrgo/internal/config"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/quality"
+	"github.com/macklus/arrgo/internal/kit/config"
+	"github.com/macklus/arrgo/internal/search/quality"
 	"github.com/macklus/arrgo/internal/store"
 )
 
