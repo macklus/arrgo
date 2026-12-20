@@ -197,7 +197,8 @@ func (s *Server) setupCatalogsForm(c *echo.Context) error {
 		return s.setupCatalogsDone(c)
 	}
 	d := cs.CatalogInfo(c.Request().Context())
-	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{}}
+	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{},
+		Debug: s.App.DebugLimit(c.Request().Context()) > 0}
 	any := false
 	for _, cat := range d.Catalogs {
 		f.Pick[cat.Provider], f.Prebuilt[cat.Provider] = cat.Enabled, cat.Prebuilt
@@ -214,6 +215,10 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 	if ok, err := s.setupAdmin(c, stepCatalogs); !ok {
 		return err
 	}
+	// Saved first: the catalogs started below read it.
+	if err := s.App.SetSetting(ctx, store.SettingDebugLimit, boolText(formBool(c, "debug"))); err != nil {
+		return err
+	}
 	cs := s.catalogs()
 	if cs == nil || c.FormValue("skip") != "" {
 		return s.setupCatalogsDone(c)
@@ -224,7 +229,7 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 		}
 	}
 	d := cs.CatalogInfo(ctx)
-	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{}}
+	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{}, Debug: formBool(c, "debug")}
 	for _, cat := range d.Catalogs {
 		f.Pick[cat.Provider] = formBool(c, "cat_"+cat.Provider)
 		f.Prebuilt[cat.Provider] = cat.Prebuilt && formBool(c, "prebuilt_"+cat.Provider)

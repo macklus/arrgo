@@ -1,9 +1,6 @@
 package views
 
-import (
-	"io/fs"
-	"strings"
-)
+import "strings"
 
 // templ views. Generate with: go tool templ generate (or `make generate`).
 // HTMX sends the CSRF token on every request through hx-headers on <body>.
@@ -31,9 +28,6 @@ func (p Page) Can(role string) bool {
 
 // SettingsSections are the settings pages (set by the web server).
 var SettingsSections []Link
-
-// HasLogo is true when static/logo.svg is embedded: it replaces the "arrgo" text.
-var HasLogo = func() bool { _, err := fs.Stat(Static, "static/logo.svg"); return err == nil }()
 
 // section names the main menu entry a path belongs to.
 func section(path string) string {
@@ -97,6 +91,7 @@ templ head(p Page) {
 		<meta name="viewport" content="width=device-width, initial-scale=1"/>
 		<title>{ p.Title } · arrgo</title>
 		<script>try{var t=localStorage.getItem("arrgo-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+		<link rel="icon" type="image/svg+xml" href="/static/logo.svg"/>
 		<link rel="stylesheet" href="/static/arrgo.css"/>
 		<link rel="stylesheet" href="/static/app.css"/>
 		<script src="/static/htmx.min.js" defer></script>
@@ -155,12 +150,30 @@ templ authLayout(p Page, wide bool) {
 
 templ brand() {
 	<a class="brand" href="/" aria-label="arrgo — go to Home">
-		if HasLogo {
-			<img src="/static/logo.svg" alt=""/>
-		} else {
-			arrgo
-		}
+		@logoMark()
+		<span class="brand-name" aria-hidden="true">arr<span>go</span></span>
 	</a>
+}
+
+// logoMark is arrgo's mark (also static/logo.svg, the favicon): a lowercase "a" on the
+// accent tile, with speed lines behind it — the long "arrrr…" that sets off and goes.
+templ logoMark() {
+	<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+		<defs>
+			<linearGradient id="arrgo-tile" x1="0" y1="0" x2="1" y2="1">
+				<stop offset="0" stop-color="#3b8cf0"></stop>
+				<stop offset="1" stop-color="#164f9f"></stop>
+			</linearGradient>
+		</defs>
+		<rect width="64" height="64" rx="15" fill="url(#arrgo-tile)"></rect>
+		<g fill="none" stroke="#fff" stroke-linecap="round">
+			<path d="M10 25h8" stroke-width="4.5" opacity=".55"></path>
+			<path d="M6 33h12" stroke-width="4.5" opacity=".85"></path>
+			<path d="M10 41h8" stroke-width="4.5" opacity=".55"></path>
+			<circle cx="36" cy="33" r="10.5" stroke-width="6"></circle>
+			<path d="M46.5 21v24" stroke-width="6"></path>
+		</g>
+	</svg>
 }
 
 templ csrfField(p Page) {

@@ -243,3 +243,26 @@ func TestLoadAllResumesAfterRestart(t *testing.T) {
 		t.Fatalf("did not resume: %v", src.tokens)
 	}
 }
+
+// The debug mode keeps a few items of each read.
+func TestDebugModeLimitsItems(t *testing.T) {
+	src := &fakeSource{}
+	for i := 0; i < 50; i++ {
+		src.items = append(src.items, core.Item{GUID: fmt.Sprint("g", i), Title: fmt.Sprintf("Movie.%d.2021.1080p.WEB-DL-GRP", i), Ref: "magnet:?x"})
+	}
+	m, got := setup(t, src)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.App.SetSetting(ctx, store.SettingDebugLimit, "true")
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case items := <-got:
+		if len(items) != store.DebugItems {
+			t.Fatalf("%d items in debug mode", len(items))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no items announced")
+	}
+}

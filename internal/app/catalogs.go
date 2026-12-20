@@ -208,11 +208,16 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 		// Remembered so a first indexing cut by a restart starts again the same way.
 		_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "first"), firstMethod(prebuilt))
 	}
+	debug := a.Repo.DebugLimit(context.Background())
+	if debug > 0 {
+		prebuilt = false // the debug mode indexes a few titles from the provider itself
+	}
 	go func() {
 		ctx := a.ctx
 		if ctx == nil {
 			ctx = context.Background()
 		}
+		ctx = metanode.WithLimit(ctx, debug)
 		defer func() {
 			a.catalogs.mu.Lock()
 			delete(a.catalogs.running, prov)
@@ -237,7 +242,7 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 			a.Log.Warn("prebuilt catalog not installed: indexing the provider's dumps instead", "provider", prov, "err", err)
 			a.setCatalogPhase(prov, "")
 		}
-		a.Log.Info("catalog sync started", "provider", prov)
+		a.Log.Info("catalog sync started", "provider", prov, "debug_limit", debug)
 		n := &metanode.Node{Source: a.catalogSource(prov), DB: a.MetaDBs[prov], Log: a.Log}
 		err := n.Sync(ctx)
 		if err != nil && ctx.Err() != nil {

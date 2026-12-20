@@ -8,7 +8,7 @@ integrated into the templ views.
 | `internal/web/views/static/arrgo.css` | The design's stylesheet, **unchanged** (source of truth for tokens, element styles and the documented classes). Replace it as a whole when the design is updated. |
 | `internal/web/views/static/app.css` | Small additions for server-rendered pages: one form per action (inline forms), filter groups built from links, `[hidden]`, bare tables. |
 | `internal/web/views/static/arrgo.js` | Theme switch (Light / Dark / System, stored in the browser), `/` to focus the search, dropdown menus, keyboard navigation of live search results, `data-confirm`. |
-| `internal/web/views/static/logo.svg` | Optional. When present it replaces the "arrgo" text in the header and the login card (40 px high). |
+| `internal/web/views/static/logo.svg` | arrgo's mark (favicon). The header and the login card draw the same mark inline (`logoMark` in `layout.templ`) next to the name "arr**go**" ("go" in the accent colour; styles in `app.css`). The mark: a lowercase "a" on the accent tile with speed lines behind it. |
 | `screens-reference/*.dc.html` | The prototype screens (markup reference; sample data is invented). |
 
 ## How the views use it

@@ -410,3 +410,14 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
 - Decision: removed; they remain in the git history (before commit "catalog: remove unused
   providers") and come back as one folder plus one line in `app/livedefs.go`.
 - Rejected: keeping them parked (cost without use; the owner asked for simpler code).
+
+## 2026-12-20 — Debug mode and logo
+
+- Debug mode: a setting (`debug_limit`, from the setup's catalogs step and Settings → General)
+  that makes every local catalog sync stop after 20 records (`metanode.WithLimit`, enforced in
+  the batcher all syncs write through; no prebuilt download) and every source read and Load all
+  keep 20 items (the Telegram history is not followed). IMDb still reads its dataset files to the
+  end (it writes only 20 titles). Rejected: a per-catalog limit field (the owner wants one switch).
+- Logo: a lowercase "a" on the accent tile with speed lines (the long "arrrr…" that goes), drawn
+  inline in the header and login card so it follows the light and dark themes, and as
+  `static/logo.svg` for the favicon. Nothing about pirates.

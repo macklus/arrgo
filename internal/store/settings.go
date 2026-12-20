@@ -31,3 +31,18 @@ func (a App) SetSetting(ctx context.Context, key, value string) error {
 	}
 	return nil
 }
+
+// SettingDebugLimit holds the item limit of the debug mode ("" = off).
+const SettingDebugLimit = "debug_limit"
+
+// DebugItems is how many items the debug mode indexes per catalog and per source.
+const DebugItems = 20
+
+// DebugLimit returns the item limit of the debug mode: each catalog and each source indexes
+// only that many items, to try arrgo in minutes (0 = off, the normal mode).
+func (a App) DebugLimit(ctx context.Context) int {
+	if a.DB == nil || a.Setting(ctx, SettingDebugLimit, "") != "true" {
+		return 0
+	}
+	return DebugItems
+}

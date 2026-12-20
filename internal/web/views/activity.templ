@@ -52,6 +52,7 @@ type General struct {
 	TMDBKeySource   string // settings | config | builtin | ""
 	UnpackPasswords string
 	WriteNFO        bool
+	Debug           bool
 }
 
 templ Queue(p Page, rows []QueueRow) {
@@ -401,6 +402,10 @@ templ GeneralSettings(p Page, g General) {
 			<fieldset>
 				<legend>Unpacking</legend>
 				<p><label>Archive passwords to try, one per line <textarea name="unpack_passwords" rows="3">{ g.UnpackPasswords }</textarea></label></p>
+			</fieldset>
+			<fieldset>
+				<legend>Debug</legend>
+				@debugField(g.Debug)
 			</fieldset>
 			<p><button type="submit">Save</button></p>
 		</form>

@@ -13,6 +13,7 @@ Only features that work today are listed here.
 ### Web and users
 - Search in one step: the header search resolves the words in the content databases of every kind and tells, for each title, whether it is **in the library** (open it), **downloading**, **wanted**, **available** in the sources (number of releases, best quality, sources: download it with one click) or **in no source yet** (want it: downloaded as soon as a source has it); users request instead. Live results with keyboard navigation, `/` to focus.
 - Designed interface: header with the search, main menu, light/dark/system theme, poster grids or lists, month calendar, mobile layout.
+- Debug mode (setup and Settings → General): each local catalog and each source indexes only 20 items, to try arrgo in minutes.
 - First-run setup: access (login with a single administrator, or open access without login), library language, the local catalogs to download (their first indexing starts at once), and the folders of the existing library (typed or picked with a folder browser), scanned once the catalogs of their kind are indexed. Access can be switched later in Settings → Users.
 - Library language: titles and overviews from TMDB translations; folders and files forced to that language for existing and new items, or only for new ones (Settings → General; the setup offers only new ones for now, renaming existing items is shown as coming soon). Releases named in that language match too.
 - Login/logout with server-side sessions stored in SQLite, CSRF protection on every form.

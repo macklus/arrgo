@@ -3,6 +3,8 @@ package views
 import (
 	"fmt"
 	"strings"
+
+	"github.com/macklus/arrgo/internal/store"
 )
 
 templ authForm(p Page, action, errMsg, button, pwAutocomplete, hint string) {
@@ -53,6 +55,7 @@ type SetupCatalogsForm struct {
 	Providers Providers
 	Pick      map[string]bool // provider → ticked
 	Prebuilt  map[string]bool // provider → download its prebuilt catalog
+	Debug     bool            // index only a few items of each catalog and source
 	Error     string
 }
 
@@ -202,12 +205,21 @@ templ SetupCatalogs(p Page, f SetupCatalogsForm) {
 			if f.Providers.FreeBytes > 0 {
 				<small>Free space for the catalogs (where /config lives): <strong>{ humanSize(f.Providers.FreeBytes) }</strong>.</small>
 			}
+			@debugField(f.Debug)
 			<div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
 				<button type="submit" name="skip" value="1" class="ghost" formnovalidate>Skip for now</button>
 				<button type="submit" class="primary">Continue</button>
 			</div>
 		</form>
 	}
+}
+
+// debugField is the debug mode switch (setup and Settings → General).
+templ debugField(on bool) {
+	<label>
+		<input type="checkbox" name="debug" checked?={ on }/>
+		<span>Debug mode: index only { fmt.Sprint(store.DebugItems) } items of each catalog and each source<br/><small>To try arrgo in minutes: catalogs stop after { fmt.Sprint(store.DebugItems) } titles (no prebuilt download), and each read or Load all of a source keeps { fmt.Sprint(store.DebugItems) } releases. Turn it off in Settings → General for real use.</small></span>
+	</label>
 }
 
 templ SetupLibrary(p Page, f SetupLibraryForm) {

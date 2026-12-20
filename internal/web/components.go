@@ -238,7 +238,7 @@ const (
 func (s *Server) generalPage(c *echo.Context) error {
 	ctx := c.Request().Context()
 	g := views.General{TMDBKeySet: s.App.Setting(ctx, settingTMDBKey, "") != "", WriteNFO: s.App.Setting(ctx, settingWriteNFO, "") == "true",
-		UnpackPasswords: s.App.Setting(ctx, settingUnpackPasswords, ""), Language: s.languageForm(ctx)}
+		UnpackPasswords: s.App.Setting(ctx, settingUnpackPasswords, ""), Language: s.languageForm(ctx), Debug: s.App.DebugLimit(ctx) > 0}
 	if g.Language.Force == "" {
 		g.Language.Force = views.ForceNew
 	}
@@ -261,6 +261,9 @@ func (s *Server) generalSave(c *echo.Context) error {
 		return err
 	}
 	if err := s.App.SetSetting(ctx, settingUnpackPasswords, strings.Join(strings.Fields(c.FormValue("unpack_passwords")), "\n")); err != nil {
+		return err
+	}
+	if err := s.App.SetSetting(ctx, store.SettingDebugLimit, boolText(formBool(c, "debug"))); err != nil {
 		return err
 	}
 	before := s.languageForm(ctx)

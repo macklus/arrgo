@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -88,7 +89,7 @@ func (n *Node) Sync(ctx context.Context) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	start := n.now()
-	if err := n.Source.Sync(ctx, n.DB, start); err != nil {
+	if err := n.Source.Sync(ctx, n.DB, start); err != nil && !errors.Is(err, ErrLimit) {
 		return fmt.Errorf("metanode %s: %w", n.Provider(), err)
 	}
 	if err := n.DB.SetState(ctx, "last_sync", strconv.FormatInt(start.Unix(), 10)); err != nil {

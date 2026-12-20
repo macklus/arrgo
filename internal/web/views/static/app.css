@@ -101,3 +101,10 @@ table.filtered th { vertical-align: top; }
   .subnav { width: 100%; }
   .subnav a { flex: 1; text-align: center; padding: 10px 12px; }
 }
+
+/* Brand: the mark (logoMark, static/logo.svg) and the name, "go" in the accent colour. */
+.brand { gap: 10px; }
+.brand svg.mark { height: 34px; width: 34px; }
+.brand .brand-name { font-size: 20px; font-weight: 750; letter-spacing: -.03em; }
+.brand .brand-name span { color: var(--accent); }
+@media (max-width: 640px) { .brand svg.mark { height: 30px; width: 30px; } .brand .brand-name { font-size: 18px; } }

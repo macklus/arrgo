@@ -161,7 +161,28 @@ type batcher struct {
 
 func newBatcher(db *metadb.DB, at time.Time) *batcher { return &batcher{db: db, at: at} }
 
+// ErrLimit stops a sync that reached the limit set with WithLimit (debug mode). Node.Sync
+// takes it as a finished sync.
+var ErrLimit = errors.New("item limit reached")
+
+type limitKey struct{}
+
+// WithLimit makes the syncs run with ctx stop after n records (0 = no limit): the debug
+// mode indexes a few titles of each catalog in seconds.
+func WithLimit(ctx context.Context, n int) context.Context {
+	if n <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, limitKey{}, n)
+}
+
 func (b *batcher) add(ctx context.Context, r metadb.Record) error {
+	if limit, _ := ctx.Value(limitKey{}).(int); limit > 0 && b.n >= limit {
+		if err := b.flush(ctx); err != nil {
+			return err
+		}
+		return ErrLimit
+	}
 	b.recs = append(b.recs, r)
 	b.n++
 	if len(b.recs) >= 1000 {

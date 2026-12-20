@@ -233,7 +233,7 @@ func (m *Manager) backfill(ctx context.Context, p *poller) {
 		m.Log.Info("load all finished", "source", p.comp.Name, "err", errMsg)
 	}
 	m.Log.Info("load all started", "source", p.comp.Name)
-	prevFirst, failures := "", 0
+	prevFirst, failures, loaded := "", 0, 0
 	for {
 		items, next, err := bf.Backfill(ctx, token)
 		if ctx.Err() != nil {
@@ -272,6 +272,10 @@ func (m *Manager) backfill(ctx context.Context, p *poller) {
 			m.OnNew(ctx, fresh)
 		}
 		m.setStatus(p, func(s *Status) { s.Loaded += len(items) })
+		if loaded += len(items); m.limitReached(ctx, loaded) {
+			finish("")
+			return
+		}
 		if next == "" {
 			finish("")
 			return
@@ -373,7 +377,7 @@ func (m *Manager) run(ctx context.Context, p *poller) {
 		// A source with a backlog (the history of a Telegram channel) goes on soon, and is
 		// still shown as polling.
 		more := false
-		if b, ok := p.src.(interface{ HasMore() bool }); ok && err == nil && b.HasMore() {
+		if b, ok := p.src.(interface{ HasMore() bool }); ok && err == nil && b.HasMore() && m.App.DebugLimit(ctx) == 0 {
 			more, wait = true, BacklogPause
 		}
 		m.setStatus(p, func(s *Status) {
@@ -396,6 +400,12 @@ func (m *Manager) run(ctx context.Context, p *poller) {
 	}
 }
 
+// limitReached reports whether the debug mode's item limit is reached.
+func (m *Manager) limitReached(ctx context.Context, n int) bool {
+	limit := m.App.DebugLimit(ctx)
+	return limit > 0 && n >= limit
+}
+
 func backoff(min, max time.Duration, failures int) time.Duration {
 	d := min
 	for i := 1; i < failures && d < max; i++ {
@@ -416,6 +426,9 @@ func (m *Manager) PollOnce(ctx context.Context, p *poller) (int, error) {
 	items, next, err := p.src.Poll(ctx, cursor)
 	if err != nil {
 		return 0, err
+	}
+	if limit := m.App.DebugLimit(ctx); limit > 0 && len(items) > limit {
+		items = items[:limit] // debug mode: a few items of each source
 	}
 	_, stored, err := m.store(ctx, p.comp.ID, p.kind, items)
 	if err != nil {
