@@ -130,7 +130,17 @@ type Available struct {
 }
 
 var availableKinds = []struct{ Value, Label string }{
-	{"movie", "Movie"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Book"}, {"game", "Game"},
+	{"movie", "Movie"}, {"tv", "Series"}, {"music", "Music"}, {"book", "Book"}, {"game", "Game"},
+}
+
+// kindLabel names a media kind for people: series, movie, book, music or game.
+func kindLabel(k string) string {
+	for _, v := range availableKinds {
+		if v.Value == k {
+			return v.Label
+		}
+	}
+	return ""
 }
 
 var langNames = map[string]string{
@@ -260,16 +270,7 @@ templ AvailablePage(p Page, v Available) {
 								</select>
 							</label>
 						</th>
-						<th scope="col">
-							<label class="col-filter">
-								<span>Identified as</span>
-								<select name="identified" form="available-filters" data-autosubmit aria-label="Filter by identification">
-									<option value="" selected?={ v.Filter.Identified == "" }>All</option>
-									<option value="yes" selected?={ v.Filter.Identified == "yes" }>Identified</option>
-									<option value="no" selected?={ v.Filter.Identified == "no" }>Not identified</option>
-								</select>
-							</label>
-						</th>
+						<th scope="col"><span class="col-filter"><span>Main series</span></span></th>
 						<th scope="col">@facetSelect("quality", "Quality", v.Filter.Quality, v.Facets["quality"], same)</th>
 						<th scope="col">@facetSelect("codec", "Video", v.Filter.Codec, v.Facets["codec"], same)</th>
 						<th scope="col">@facetSelect("audio", "Audio", v.Filter.Audio, v.Facets["audio"], same)</th>
@@ -287,8 +288,7 @@ templ AvailablePage(p Page, v Available) {
 								</select>
 							</label>
 						</th>
-						<th scope="col"><span class="col-filter"><span>Seen</span></span></th>
-						<th scope="col"><span class="col-filter"><span>Get it</span></span></th>
+						<th scope="col"><span class="col-filter"><span class="sr-only">Get it</span></span></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -304,23 +304,18 @@ templ AvailablePage(p Page, v Available) {
 							</td>
 							<td data-label="Type">
 								if r.identified() {
-									{ string(r.Ident.Kind) }
+									{ kindLabel(string(r.Ident.Kind)) }
 								} else {
-									{ string(r.Parsed.Kind) }
+									{ kindLabel(string(r.Parsed.Kind)) }
 								}
 							</td>
-							<td data-label="Identified as">
-								if r.identified() {
+							<td data-label="Main series">
+								if r.identified() && r.Ident.Kind == "tv" {
 									if u := IdentURL(string(r.Ident.Kind), r.Ident.Key); u != "" {
 										<a href={ templ.SafeURL(u) } rel="noopener noreferrer" target="_blank">{ identLabel(r.Ident) }</a>
 									} else {
 										{ identLabel(r.Ident) }
 									}
-									<br/><small><code>{ r.Ident.Key }</code></small>
-								} else if r.Ident != nil {
-									<small>Not found</small>
-								} else if r.Subject != "" && r.Subject != "-" {
-									<small>Waiting</small>
 								}
 							</td>
 							<td data-label="Quality">{ r.Parsed.Quality }</td>
@@ -330,7 +325,6 @@ templ AvailablePage(p Page, v Available) {
 							<td data-label="Subtitles">{ langName(r.Parsed.Subs) }</td>
 							<td data-label="Size">{ humanSize(r.Size) }</td>
 							<td data-label="Source">{ r.Source }</td>
-							<td data-label="Seen"><small>{ when(r.SeenAt) }</small></td>
 							<td data-label="Get it">
 								@availableActions(p, v, r)
 							</td>
@@ -362,21 +356,27 @@ templ AvailablePage(p Page, v Available) {
 // identified yet can only be searched by its title.
 templ availableActions(p Page, v Available, r AvailableRow) {
 	if r.identified() {
-		<span class="acts" style="display: flex; gap: 6px; flex-wrap: wrap">
+		<span class="acts" style="display: flex; gap: 2px; flex-wrap: nowrap">
 			<form method="post" action={ templ.SafeURL(fmt.Sprintf("/available/%d/download", r.ID)) }>
 				@csrfField(p)
 				<input type="hidden" name="back" value={ v.Filter.pageURL(v.Filter.Page) }/>
-				<button type="submit" class="primary" title="Add its title to the library if needed and download this release">Download</button>
+				<button type="submit" class="icon" title="Download this release" aria-label="Download this release">
+					@iconDownload()
+				</button>
 			</form>
 			if r.Ident.Kind == "tv" {
 				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/available/%d/series", r.ID)) } data-confirm={ "Download every season of " + identLabel(r.Ident) + "?" }>
 					@csrfField(p)
 					<input type="hidden" name="back" value={ v.Filter.pageURL(v.Filter.Page) }/>
-					<button type="submit" title="Monitor every season and download what is missing, now and as it shows up">Whole series</button>
+					<button type="submit" class="icon" title={ "Download the whole series: every season of " + identLabel(r.Ident) } aria-label="Download the whole series">
+						@iconSeasons()
+					</button>
 				</form>
 			}
 		</span>
 	} else if t := r.Parsed.Title; t != "" {
-		<a class="btn ghost" href={ templ.SafeURL("/search?q=" + url.QueryEscape(t)) } title="Not identified yet: find the title and add it from the search">Search</a>
+		<a class="ib" href={ templ.SafeURL("/search?q=" + url.QueryEscape(t)) } title="Not identified yet: find the title in the search" aria-label="Search this title" style="display: inline-flex; align-items: center; justify-content: center">
+			@iconSearch("16")
+		</a>
 	}
 }

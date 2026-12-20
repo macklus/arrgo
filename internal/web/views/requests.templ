@@ -57,7 +57,7 @@ templ Requests(p Page, rows []RequestRow, status string, roots []store.RootFolde
 								{ requestTitle(r.Request) }
 							}
 						</td>
-						<td data-label="Kind">{ string(r.Request.Kind) }</td>
+						<td data-label="Kind">{ kindLabel(string(r.Request.Kind)) }</td>
 						<td data-label="By">{ r.Request.Username }</td>
 						<td data-label="When"><small>{ when(r.Request.CreatedAt) }</small></td>
 						<td>

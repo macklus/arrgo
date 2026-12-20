@@ -69,7 +69,7 @@ templ LibraryOverview(p Page, h LibraryHome) {
 			<tbody>
 				for _, r := range h.Roots {
 					<tr>
-						<td>{ string(r.Root.Kind) }</td>
+						<td>{ kindLabel(string(r.Root.Kind)) }</td>
 						<td>{ r.Root.Path }</td>
 						<td>{ humanBytes(r.Root.FreeBytes()) }</td>
 						<td>{ r.LastScan }</td>
@@ -127,7 +127,7 @@ templ LibraryFiles(p Page, status string, rows []FileRow) {
 				for _, r := range rows {
 					<tr>
 						<td>{ r.Path }</td>
-						<td>{ r.Kind }</td>
+						<td>{ kindLabel(string(r.Kind)) }</td>
 						<td>{ humanBytes(r.File.Size) }</td>
 						<td>
 							if status == "missing" {
@@ -167,7 +167,7 @@ templ ManualImportPage(p Page, mi ManualImport) {
 					for _, r := range mi.Rows {
 						<tr>
 							<td>{ r.Path }</td>
-							<td>{ r.Kind }</td>
+							<td>{ kindLabel(string(r.Kind)) }</td>
 							<td>{ humanBytes(r.Size) }</td>
 							<td>
 								<form method="post" action="/library/import">

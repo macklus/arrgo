@@ -146,7 +146,7 @@ templ Exclusions(p Page, ex []store.Exclusion) {
 			<tbody>
 				for _, e := range ex {
 					<tr>
-						<td>{ string(e.Kind) }</td>
+						<td>{ kindLabel(string(e.Kind)) }</td>
 						<td>{ e.Title }</td>
 						<td>{ e.Key }</td>
 						<td>{ when(e.CreatedAt) }</td>

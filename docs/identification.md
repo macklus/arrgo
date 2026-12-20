@@ -11,9 +11,10 @@ This runs in the background, by itself; there is nothing to set up.
   title (`El.Club.De.La.Lucha.1999.1080p…`) is identified as *Fight Club* (`tmdb:550`), and the
   library item with that id finds it in searches, even though its title is different. When a
   release is identified as a monitored item of your library, that item is searched at once.
-- **The Available page** shows what each release is: an **Identified as** column with the title
-  and year, linked to the provider's page, and its key (`tmdb:550`). The column filter lists only
-  identified releases, or only the ones not identified. The line above the table shows how far
+- **The Available page** shows what each release is: its **Type** (series, movie, book, music or
+  game, from the identification when there is one) and, for episodes and season packs, the
+  **Main series** they belong to, linked to the provider's page. Identified releases can be
+  downloaded from there; the others only searched. The line above the table shows how far
   the identification has got: how many releases are identified, as how many titles, and how many
   titles are still waiting.
 - **The type is corrected.** A release without a category or episode markers is guessed as a

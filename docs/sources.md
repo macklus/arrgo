@@ -20,7 +20,7 @@ and the load goes on by itself, also after a restart (the progress is saved). Th
 ## Available
 
 **Available** (main menu, every user) lists what the sources have indexed, newest first, 100 per
-page. The column headers are the filters: release (title, full-text), type, identified as, quality,
+page. The column headers are the filters: release (title, full-text), type (series, movie, book, music or game), quality,
 video codec, audio, language, subtitles and source (with its item count); choosing a value applies it at once and
 **None** lists the items where that column is empty. Filters combine and are kept in the address, so a
 filtered view can be bookmarked; **Clear filters** resets them.
@@ -29,21 +29,21 @@ Movies show their title and year. Episodes show the episode, not the series: `S0
 when the series is in your library (the title comes from its metadata), otherwise `S01E02`,
 `Episode 12` (absolute numbering) or `Season 3` for packs. The raw release name is under each row.
 
-**Identified as** shows what the release is in the metadata providers (title, year, a link to the
-provider's page and its key, such as `tmdb:550`), *Waiting* while it is not checked yet and *Not
-found* when no provider knows it; see [Identification](identification.md).
+**Main series** names the series an episode or season pack belongs to (title and year, linked to
+the provider's page), once the release is identified; it is empty for anything that is not a
+series. See [Identification](identification.md).
 
-**Get it** (every user, viewers too) acts on an identified release:
+The icons at the end of each row (every user, viewers too) act on an identified release:
 
-- **Download** sends this very release to the download client. Its title is added to the library
+- **Download** (arrow into a tray) sends this very release to the download client. Its title is added to the library
   first when it is not there; a series is added without monitoring its other episodes, so only
   what you download from here is fetched. An episode goes to that episode, a season pack to its
   season.
-- **Whole series** (series only) adds the series with every season monitored (or, already in the
+- **Whole series** (stacked seasons; series only) adds the series with every season monitored (or, already in the
   library, monitors every episode) and searches everything missing: what the sources have is
   downloaded now, the rest as it shows up.
 
-A release not identified yet offers **Search**, which opens the search with its title.
+A release not identified yet offers **Search** (magnifier), which opens the search with its title.
 
 ## Torznab (Jackett, Prowlarr) and Newznab
 

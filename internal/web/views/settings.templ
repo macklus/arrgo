@@ -309,7 +309,7 @@ templ Roots(p Page, roots []store.RootFolder, ps []store.Profile) {
 			<tbody>
 				for _, r := range roots {
 					<tr>
-						<td>{ string(r.Kind) }</td>
+						<td>{ kindLabel(string(r.Kind)) }</td>
 						<td>{ r.Path }</td>
 						<td>{ profileName(ps, r.ProfileID) }</td>
 						<td>{ humanBytes(r.FreeBytes()) }</td>

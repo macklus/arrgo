@@ -78,11 +78,14 @@ func TestIndexedReleasesIdentified(t *testing.T) {
 		return string(b)
 	}
 	p := get("/available")
-	for _, want := range []string{"Fight Club (1999)", "tmdb:550", "https://www.themoviedb.org/movie/550", "Arrival (2016)", "tmdb:329865",
-		"3 identified (75%) as 2 titles", "Not found"} {
+	// Identified releases can be downloaded; the one nobody knows can only be searched.
+	for _, want := range []string{"3 identified (75%) as 2 titles", `href="/search?q=Nobody`} {
 		if !strings.Contains(p, want) {
 			t.Errorf("available page lacks %q", want)
 		}
+	}
+	if n := strings.Count(p, `aria-label="Download this release"`); n != 3 {
+		t.Errorf("%d download buttons", n)
 	}
 	if p := get("/available?identified=no"); !strings.Contains(p, "Nobody.Knows.This") || strings.Contains(p, "El.Club.De.La.Lucha") {
 		t.Errorf("not identified filter: %s", p)

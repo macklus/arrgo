@@ -69,7 +69,8 @@ func TestAvailableDownloadAndWholeSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := w.page("/available")
-	if strings.Count(page, ">Download</button>") != 1 || strings.Count(page, ">Whole series</button>") != 1 || !strings.Contains(page, `href="/search?q=Unknown`) {
+	if strings.Count(page, `aria-label="Download this release"`) != 1 || strings.Count(page, `aria-label="Download the whole series"`) != 1 ||
+		!strings.Contains(page, `href="/search?q=Unknown`) || !strings.Contains(page, ">Dark (2017)</a>") || !strings.Contains(page, `<td data-label="Type">Series</td>`) {
 		t.Fatalf("available actions: %s", page)
 	}
 	rows, _ := a.Index.Browse(ctx, store.ItemFilter{Limit: 10})
@@ -119,7 +120,7 @@ func TestAvailableDownloadAndWholeSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := login(t, srv.URL, "vera", "viewer password")
-	if p := v.page("/available"); !strings.Contains(p, ">Download</button>") {
+	if p := v.page("/available"); !strings.Contains(p, `aria-label="Download this release"`) {
 		t.Fatal("a viewer does not see Download")
 	}
 	if code, loc, body := v.post(fmt.Sprintf("/available/%d/series", ids[items[0].Title]), url.Values{}); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/tv/") {

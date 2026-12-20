@@ -185,7 +185,7 @@ templ SearchPage(p Page, d SearchData) {
 					<div class="card-row">
 						@thumb(h.Image, h.Kind == "music")
 						<span style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1">
-							<span class="type">{ h.Kind }</span>
+							<span class="type">{ kindLabel(string(h.Kind)) }</span>
 							if h.URL != "" {
 								<a href={ templ.SafeURL(h.URL) }><strong>{ h.Title }</strong></a>
 							} else {
