@@ -22,7 +22,7 @@ import (
 	"github.com/macklus/arrgo/internal/catalog/providers/openlibrary"
 	"github.com/macklus/arrgo/internal/catalog/providers/tmdb"
 	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/download/direct"
+	"github.com/macklus/arrgo/internal/download"
 	"github.com/macklus/arrgo/internal/engine"
 	"github.com/macklus/arrgo/internal/engine/probe"
 	"github.com/macklus/arrgo/internal/engine/unpack"
@@ -45,6 +45,7 @@ import (
 	"github.com/macklus/arrgo/internal/notify"
 	"github.com/macklus/arrgo/internal/notify/mediaserver"
 	"github.com/macklus/arrgo/internal/registry"
+	"github.com/macklus/arrgo/internal/source"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/telegram"
 	"github.com/macklus/arrgo/internal/web"
@@ -153,20 +154,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			return id, a.Repo.Setting(context.Background(), "telegram_api_hash", "")
 		}}
 	a.Peers = &telegram.Peers{API: a.TG, Store: a.Repo}
-	httpClient := &direct.Client{Dir: filepath.Join(cfg.DataDir, "downloads", "http"), Fetch: a.Fetch, Log: log}
-	tgClient := &telegram.Downloader{Peers: a.Peers, Dir: filepath.Join(cfg.DataDir, "downloads", "telegram"), Log: log}
-	a.Registry.Always = func() []core.Downloader { return []core.Downloader{tgClient, httpClient} }
-	a.Registry.SourceBuilders = map[string]indexer.Factory{
-		"telegram": func(c store.Component) (core.Source, error) {
-			if c.Get("channel") == "" {
-				return nil, errors.New("channel is required")
-			}
-			return &telegram.Source{ID: c.ID, Label: c.Name, Ref: c.Get("channel"), Peers: a.Peers,
-				OnPack: func(ctx context.Context, ch telegram.Channel, m telegram.Message) {
-					a.Packs.HandleChannelPack(ctx, ch, m)
-				}}, nil
-		},
-	}
+	a.Registry.SourceDeps = source.Deps{Fetch: a.Fetch, Log: log, Telegram: a.Peers,
+		OnTelegramPack: func(ctx context.Context, ch telegram.Channel, m telegram.Message) {
+			a.Packs.HandleChannelPack(ctx, ch, m)
+		}}
+	a.Registry.DownloadDeps = download.Deps{Fetch: a.Fetch, Log: log, DataDir: cfg.DataDir, Telegram: a.Peers}
 	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
 		k, _ := a.tmdbKey()
 		return k

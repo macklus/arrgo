@@ -357,3 +357,14 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
   `notify`, `web`, plus `kit` for support code. Package names kept except `metadata` → `catalog`.
 - Rejected: renaming `indexer` to `index` and `engine` to `workflow` (churn in every file for no
   gain in clarity).
+
+## 2026-12-20 — Self-describing sources and download modules
+
+- Context: a new source or download client meant editing a switch in `registry.go`, its form in
+  `specs.go` and sometimes `app.go` (Telegram needed builders injected from `app`).
+- Decision: each module declares a `source.Type` / `download.Type` (name, label, fields,
+  constructor taking shared `Deps`) next to its code; `internal/registry/plugins.go` lists them.
+  The Telegram package is split into the shared connection (`internal/telegram`), the source
+  (`source/telegram`) and the download module (`download/telegram`). The *Media kind* field is
+  added to every source from `core.Kinds` (it lacked `game`).
+- Rejected: `init()` self-registration (hidden side effects, order-dependent tests).

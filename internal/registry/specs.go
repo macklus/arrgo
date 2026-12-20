@@ -3,18 +3,13 @@
 // settings change. It also describes their settings so the web can render generic forms.
 package registry
 
-import "github.com/macklus/arrgo/internal/store"
+import (
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/store"
+)
 
 // Field describes one setting of a component type.
-type Field struct {
-	Key      string
-	Label    string
-	Type     string // text | password | number | bool | textarea | select
-	Default  string
-	Help     string
-	Options  []string // for select
-	Required bool
-}
+type Field = core.Field
 
 // Spec describes a component type.
 type Spec struct {
@@ -24,56 +19,34 @@ type Spec struct {
 	Fields []Field
 }
 
-var kindField = Field{Key: "kind", Label: "Media kind", Type: "select", Options: []string{"", "movie", "tv", "music", "book"},
+// kindField is added to every source: the media kind of all its items.
+var kindField = Field{Key: "kind", Label: "Media kind", Type: "select", Options: kindOptions(),
 	Help: "Force the kind of every item of this source; empty guesses it from the category and title."}
 
+func kindOptions() []string {
+	out := []string{""}
+	for _, k := range core.Kinds {
+		out = append(out, string(k))
+	}
+	return out
+}
+
+// pluginSpecs describes the sources and download modules from their Types.
+func pluginSpecs() []Spec {
+	var out []Spec
+	for _, t := range Sources {
+		out = append(out, Spec{Table: store.TableSources, Type: t.Name, Label: t.Label, Fields: append(append([]Field{}, t.Fields...), kindField)})
+	}
+	for _, t := range Downloads {
+		if !t.Builtin {
+			out = append(out, Spec{Table: store.TableClients, Type: t.Name, Label: t.Label, Fields: t.Fields})
+		}
+	}
+	return out
+}
+
 // Specs lists every component type arrgo knows.
-var Specs = []Spec{
-	{Table: store.TableSources, Type: "torznab", Label: "Torznab (Jackett, Prowlarr)", Fields: []Field{
-		{Key: "url", Label: "URL", Type: "text", Required: true, Help: "Torznab endpoint, e.g. http://jackett:9117/api/v2.0/indexers/all/results/torznab/"},
-		{Key: "api_key", Label: "API key", Type: "password"},
-		{Key: "categories", Label: "Categories", Type: "text", Default: "2000,5000", Help: "Comma separated Newznab categories polled (2000 movies, 5000 TV, 3000 audio, 7000 books)."},
-		kindField,
-	}},
-	{Table: store.TableSources, Type: "newznab", Label: "Newznab (usenet indexer)", Fields: []Field{
-		{Key: "url", Label: "URL", Type: "text", Required: true, Help: "Newznab API, e.g. https://indexer.example/api"},
-		{Key: "api_key", Label: "API key", Type: "password"},
-		{Key: "categories", Label: "Categories", Type: "text", Default: "2000,5000"},
-		kindField,
-	}},
-	{Table: store.TableSources, Type: "telegram", Label: "Telegram channel", Fields: []Field{
-		{Key: "channel", Label: "Channel", Type: "text", Required: true, Help: "@name, https://t.me/name, an invite link https://t.me/+... (private channels) or, for a private channel the account is already in, its id (-100…), its Telegram Web address (https://web.telegram.org/a/#-100…) or a message link (https://t.me/c/…). Log in first in Settings → Telegram."},
-		kindField,
-	}},
-	{Table: store.TableSources, Type: "rss", Label: "RSS feed", Fields: []Field{
-		{Key: "url", Label: "Feed URL", Type: "text", Required: true},
-		{Key: "usenet", Label: "Items are NZB files", Type: "bool"},
-		kindField,
-	}},
-	{Table: store.TableClients, Type: "qbittorrent", Label: "qBittorrent", Fields: []Field{
-		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://qbittorrent:8080"},
-		{Key: "username", Label: "Username", Type: "text", Default: "admin"},
-		{Key: "password", Label: "Password", Type: "password"},
-		{Key: "category", Label: "Category", Type: "text", Default: "arrgo"},
-		{Key: "save_path", Label: "Save path (as qBittorrent sees it)", Type: "text", Default: "/data/downloads/torrent"},
-		{Key: "ratio", Label: "Seed ratio limit", Type: "number", Help: "0 keeps qBittorrent's default."},
-		{Key: "seed_minutes", Label: "Seeding time limit (minutes)", Type: "number"},
-		{Key: "remove_after_seeding", Label: "Remove torrents after seeding", Type: "bool", Default: "true"},
-		{Key: "path_map", Label: "Remote path mapping", Type: "textarea", Help: "One \"remote=local\" per line when qBittorrent sees another path."},
-	}},
-	{Table: store.TableClients, Type: "sabnzbd", Label: "SABnzbd", Fields: []Field{
-		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://sabnzbd:8080"},
-		{Key: "api_key", Label: "API key", Type: "password", Required: true, Help: "SABnzbd → Config → General → API Key."},
-		{Key: "category", Label: "Category", Type: "text", Default: "arrgo"},
-		{Key: "path_map", Label: "Remote path mapping", Type: "textarea", Help: "One \"remote=local\" per line when SABnzbd sees another path."},
-	}},
-	{Table: store.TableClients, Type: "nzbget", Label: "NZBGet", Fields: []Field{
-		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://nzbget:6789"},
-		{Key: "username", Label: "Username", Type: "text", Default: "nzbget"},
-		{Key: "password", Label: "Password", Type: "password"},
-		{Key: "category", Label: "Category", Type: "text", Default: "arrgo"},
-		{Key: "path_map", Label: "Remote path mapping", Type: "textarea"},
-	}},
+var Specs = append(pluginSpecs(), []Spec{
 	{Table: store.TableMediaServers, Type: "jellyfin", Label: "Jellyfin", Fields: []Field{
 		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://jellyfin:8096"},
 		{Key: "token", Label: "API key", Type: "password", Required: true, Help: "Jellyfin Dashboard → API Keys."},
@@ -96,7 +69,7 @@ var Specs = []Spec{
 		{Key: "audio", Label: "Music library", Type: "bool"},
 		{Key: "path_map", Label: "Path mapping", Type: "textarea"},
 	}},
-}
+}...)
 
 func init() {
 	Specs = append(Specs,

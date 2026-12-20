@@ -205,3 +205,38 @@ type FloodWaitError struct{ Wait time.Duration }
 func (e *FloodWaitError) Error() string { return "FLOOD_WAIT (" + e.Wait.String() + ")" }
 
 var _ API = (*Fake)(nil)
+
+// MemKV is an in-memory KV for tests.
+type MemKV struct {
+	mu sync.Mutex
+	M  map[string]string
+}
+
+func (k *MemKV) Setting(_ context.Context, key, def string) string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if v, ok := k.M[key]; ok {
+		return v
+	}
+	return def
+}
+
+func (k *MemKV) SetSetting(_ context.Context, key, v string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.M == nil {
+		k.M = map[string]string{}
+	}
+	k.M[key] = v
+	return nil
+}
+
+// FakeChannel returns an authorized fake account in one private channel (invite AbCdEf123)
+// and the peers over it, for the tests of the source and the downloader.
+func FakeChannel() (*Fake, *Peers, Channel) {
+	f := NewFake()
+	f.Authorize()
+	ch := Channel{ID: 1001, AccessHash: 99, Title: "Private movies"}
+	f.AddChannel(ch, "AbCdEf123")
+	return f, &Peers{API: f, Store: &MemKV{}}, ch
+}

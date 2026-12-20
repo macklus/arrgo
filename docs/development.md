@@ -27,28 +27,30 @@ Jellyfin 8096, trawl 8191.
 
 ## Layout
 
+One folder per concept (see `docs/dev/DESIGN.md` section 3):
+
 ```
 cmd/arrgo           main
-internal/app        wiring of every component
 internal/core       shared types and interfaces (no concrete media kinds, sources or clients)
-internal/kit/config     YAML + ARRGO_* overrides
+internal/app        wiring: builds every component and starts the background work
 internal/store      SQLite (app, index, cache) + migrations + repositories
-internal/kit/auth       passwords, roles, API tokens
-internal/search/quality    quality profiles
+internal/catalog    content databases: provider chain, providers/<name>, metadb (local copies),
+                    metanode (sync and metadata packs), prebuilt, identify
+internal/indexer    provider database: pollers, back-off, active search, re-parse, retention;
+                    indexpack/ (signed index packs)
+internal/source     content providers, one folder each: torznab (also Newznab), rss, telegram
+internal/download   download modules, one folder each: qbit, usenet, direct, telegram; router
+internal/registry   plugins.go (the list of sources and download modules), builds them from app.db
+internal/search     decide/ (rejections, ranking, delay), quality/ (profiles and scales)
+internal/engine     search → grab → track → verify/unpack/import → notify; pipeline/, unpack/,
+                    probe/, nfo/
+internal/library    scanner, organize; importlist/
+internal/media      media kinds (movie, tv, music, book, game) behind core.MediaHandler;
+                    parse/ (release names, Sonarr/Radarr port in parse/arr), platform/ (games)
+internal/notify     notifiers; mediaserver/ (Plex, Jellyfin/Emby, Kodi, batching)
+internal/telegram   MTProto connection shared by the Telegram source and download module
 internal/web        Echo v5 server, sessions, CSRF; views in internal/web/views (templ)
-internal/kit/events      in-process pub/sub (SSE)
-internal/kit/textnorm   title normalisation
-internal/media/parse      release title parser (movies, TV, music, books)
-internal/media      media kind plugins (internal/media/movie, ...) behind core.MediaHandler
-internal/search/decide     decider: rejections, ranking, delay profile
-internal/catalog   provider chain; internal/catalog/providers/tmdb
-internal/source     torznab (also Newznab), rss, telegram
-internal/indexer    pollers, back-off, active search, re-parse, retention
-internal/download   router, path mapping; internal/download/qbit
-internal/notify/mediaserver Plex, Jellyfin/Emby, Kodi, notification batching
-internal/registry   builds sources/clients/media servers from app.db; settings specs for the web
-internal/engine     workflow: search → grab → track → verify/unpack/import → notify; failures
-internal/engine/pipeline   step runner over the job state machine
+internal/kit        support: config, events, textnorm, auth, pack, fetch, health, schedule
 internal/integration integration tests (build tag integration)
 ```
 
@@ -60,13 +62,16 @@ internal/integration integration tests (build tag integration)
   services.
 - Migrations are tested against a temporary SQLite file.
 
-## Adding a source, a client or a media kind
+## Adding a source, a download module or a media kind
 
-- **Source**: implement `core.Source` (`Poll` with a cursor, `Search` or `core.ErrUnsupported`),
-  add a builder in `internal/registry/registry.go` (`SourceFactories`) and its settings `Spec` in
-  `internal/registry/specs.go`. The web form and the test button come for free.
-- **Download client**: implement `core.Downloader` (`Handles` by reference scheme), add it to
-  `Registry.Client` and a `Spec`. Implement `Test(ctx)` for the test button.
+- **Source**: a folder under `internal/source/<name>` implementing `core.Source` (`Poll` with a
+  cursor, `Search` or `core.ErrUnsupported`; optionally `core.Backfiller` for *Load all* and
+  `Test(ctx)` for the test button) and declaring a `source.Type` (name, label, settings fields,
+  constructor). Add it to `Sources` in `internal/registry/plugins.go`. The settings form, the
+  *Media kind* field, the test button and the poller come for free.
+- **Download module**: a folder under `internal/download/<name>` implementing `core.Downloader`
+  (`Handles` by reference scheme) and declaring a `download.Type` (`Builtin: true` when it needs
+  no settings). Add it to `Downloads` in `internal/registry/plugins.go`.
 - **Media server**: implement `core.MediaServer` (+ `Test`), add it to `registry.MediaServer`.
 - **Media kind**: implement `core.MediaHandler` in `internal/media/<kind>` (parser, matching,
   folder naming, file placement) and register it in `internal/app` (`a.Kinds`).

@@ -5,19 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
-	"github.com/macklus/arrgo/internal/download/qbit"
-	"github.com/macklus/arrgo/internal/download/usenet"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/notify"
 	"github.com/macklus/arrgo/internal/notify/mediaserver"
-	"github.com/macklus/arrgo/internal/source/rss"
-	"github.com/macklus/arrgo/internal/source/torznab"
+	"github.com/macklus/arrgo/internal/source"
 	"github.com/macklus/arrgo/internal/store"
 )
 
@@ -26,21 +21,16 @@ type Tester interface {
 	Test(ctx context.Context) error
 }
 
-// ClientBuilder builds a download client of a type registered later (e.g. telegram).
-type ClientBuilder func(c store.Component) (core.Downloader, error)
-
 // Registry builds and caches components.
 type Registry struct {
 	App   store.App
 	Fetch core.Fetcher
 	Log   *slog.Logger
-	// Extra builders by type, for packages that cannot be imported here.
-	ClientBuilders map[string]ClientBuilder
-	SourceBuilders map[string]indexer.Factory
 	// ScriptDir is the folder script notifiers may run programs from.
 	ScriptDir string
-	// Always are clients that exist without settings (direct HTTP downloads).
-	Always func() []core.Downloader
+	// SourceDeps and DownloadDeps are handed to the source and download module constructors.
+	SourceDeps   source.Deps
+	DownloadDeps download.Deps
 
 	mu      sync.Mutex
 	router  *download.Router
@@ -78,8 +68,16 @@ func (r *Registry) build() {
 			router.Clients = append(router.Clients, d)
 		}
 	}
-	if r.Always != nil {
-		router.Clients = append(router.Clients, r.Always()...)
+	for _, t := range Downloads {
+		if !t.Builtin {
+			continue
+		}
+		d, err := t.New(r.DownloadDeps, store.Component{Name: t.Label, Type: t.Name})
+		if err != nil {
+			r.Log.Debug("built-in download module not usable", "module", t.Name, "err", err)
+			continue
+		}
+		router.Clients = append(router.Clients, d)
 	}
 	var servers []core.MediaServer
 	if comps, err := r.App.Components(ctx, store.TableMediaServers); err == nil {
@@ -136,35 +134,12 @@ func (r *Registry) RemoveAfterSeeding() bool {
 	return r.seedRem
 }
 
-func floatOf(s string) float64 { f, _ := strconv.ParseFloat(strings.TrimSpace(s), 64); return f }
-
-// Client builds a download client.
+// Client builds a configured download module.
 func (r *Registry) Client(c store.Component) (core.Downloader, error) {
-	switch c.Type {
-	case "qbittorrent":
-		if c.Get("url") == "" {
-			return nil, errors.New("url is required")
+	for _, t := range Downloads {
+		if t.Name == c.Type && !t.Builtin {
+			return t.New(r.DownloadDeps, c)
 		}
-		var maps []download.PathMap
-		maps = download.ParsePathMaps(c.Get("path_map"))
-		return &qbit.Client{Label: c.Name, URL: c.Get("url"), Username: c.Get("username"), Password: c.Get("password"),
-			Category: c.Get("category"), SavePath: c.Get("save_path"), RatioMax: floatOf(c.Get("ratio")),
-			SeedMin: c.Int("seed_minutes", 0), PathMaps: maps, Fetch: r.Fetch}, nil
-	case "sabnzbd":
-		if c.Get("url") == "" || c.Get("api_key") == "" {
-			return nil, errors.New("url and api key are required")
-		}
-		return &usenet.SABnzbd{Label: c.Name, URL: c.Get("url"), APIKey: c.Get("api_key"), Category: c.Get("category"),
-			PathMaps: download.ParsePathMaps(c.Get("path_map")), Fetch: r.Fetch}, nil
-	case "nzbget":
-		if c.Get("url") == "" {
-			return nil, errors.New("url is required")
-		}
-		return &usenet.NZBGet{Label: c.Name, URL: c.Get("url"), User: c.Get("username"), Password: c.Get("password"),
-			Category: c.Get("category"), PathMaps: download.ParsePathMaps(c.Get("path_map")), Fetch: r.Fetch}, nil
-	}
-	if b, ok := r.ClientBuilders[c.Type]; ok {
-		return b(c)
 	}
 	return nil, fmt.Errorf("unknown download client type %q", c.Type)
 }
@@ -186,40 +161,13 @@ func MediaServer(c store.Component) (core.MediaServer, error) {
 	return nil, fmt.Errorf("unknown media server type %q", c.Type)
 }
 
-func intList(s string) []int {
-	var out []int
-	for _, p := range strings.Split(s, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
-// SourceFactories returns the builders the indexer uses.
+// SourceFactories returns the builders the indexer uses, by source type.
 func (r *Registry) SourceFactories() map[string]indexer.Factory {
-	f := map[string]indexer.Factory{
-		"torznab": func(c store.Component) (core.Source, error) { return r.torznab(c, false) },
-		"newznab": func(c store.Component) (core.Source, error) { return r.torznab(c, true) },
-		"rss": func(c store.Component) (core.Source, error) {
-			if c.Get("url") == "" {
-				return nil, errors.New("url is required")
-			}
-			return &rss.Source{ID: c.ID, Label: c.Name, URL: c.Get("url"), Usenet: c.Bool("usenet"), Fetch: r.Fetch}, nil
-		},
-	}
-	for k, b := range r.SourceBuilders {
-		f[k] = b
+	f := map[string]indexer.Factory{}
+	for _, t := range Sources {
+		f[t.Name] = func(c store.Component) (core.Source, error) { return t.New(r.SourceDeps, c) }
 	}
 	return f
-}
-
-func (r *Registry) torznab(c store.Component, usenet bool) (core.Source, error) {
-	if c.Get("url") == "" {
-		return nil, errors.New("url is required")
-	}
-	return &torznab.Source{ID: c.ID, Label: c.Name, URL: c.Get("url"), APIKey: c.Get("api_key"),
-		Categories: intList(c.Get("categories")), Usenet: usenet, Fetch: r.Fetch}, nil
 }
 
 // Test builds a component from unsaved settings and checks it.

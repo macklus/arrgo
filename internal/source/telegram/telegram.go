@@ -1,112 +1,31 @@
+// Package telegram is the Telegram channel source: it indexes the documents posted in one
+// channel (full history first, then what is new), grouping the parts of split releases.
 package telegram
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"mime"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/macklus/arrgo/internal/core"
+	tg "github.com/macklus/arrgo/internal/telegram"
 )
-
-// KV stores small values (app.db settings).
-type KV interface {
-	Setting(ctx context.Context, key, def string) string
-	SetSetting(ctx context.Context, key, value string) error
-}
-
-// Peers resolves channel references once and remembers them (resolving usernames has strict
-// flood limits). Entries live in app.db: the access hash is per account and stays local.
-type Peers struct {
-	API   API
-	Store KV
-
-	mu   sync.Mutex
-	byID map[int64]Channel
-}
-
-func (p *Peers) remember(ctx context.Context, ref string, ch Channel) {
-	p.mu.Lock()
-	if p.byID == nil {
-		p.byID = map[int64]Channel{}
-	}
-	p.byID[ch.ID] = ch
-	p.mu.Unlock()
-	if p.Store != nil {
-		b, _ := json.Marshal(ch)
-		_ = p.Store.SetSetting(ctx, "tg_peer:"+ref, string(b))
-		_ = p.Store.SetSetting(ctx, "tg_peer_id:"+strconv.FormatInt(ch.ID, 10), string(b))
-	}
-}
-
-func (p *Peers) stored(ctx context.Context, key string) (Channel, bool) {
-	var ch Channel
-	if p.Store == nil {
-		return ch, false
-	}
-	v := p.Store.Setting(ctx, key, "")
-	return ch, v != "" && json.Unmarshal([]byte(v), &ch) == nil && ch.ID != 0
-}
-
-// Resolve returns the channel of a reference, from memory, app.db or Telegram.
-func (p *Peers) Resolve(ctx context.Context, ref string) (Channel, error) {
-	if ch, ok := p.stored(ctx, "tg_peer:"+ref); ok {
-		p.mu.Lock()
-		if p.byID == nil {
-			p.byID = map[int64]Channel{}
-		}
-		p.byID[ch.ID] = ch
-		p.mu.Unlock()
-		return ch, nil
-	}
-	ch, err := p.API.Resolve(ctx, ref)
-	if err != nil {
-		return ch, wrapFlood(err)
-	}
-	p.remember(ctx, ref, ch)
-	return ch, nil
-}
-
-// ByID returns a channel already seen (needed to download tg:// references).
-func (p *Peers) ByID(ctx context.Context, id int64) (Channel, error) {
-	p.mu.Lock()
-	ch, ok := p.byID[id]
-	p.mu.Unlock()
-	if ok {
-		return ch, nil
-	}
-	if ch, ok := p.stored(ctx, "tg_peer_id:"+strconv.FormatInt(id, 10)); ok {
-		return ch, nil
-	}
-	return p.Resolve(ctx, strconv.FormatInt(id, 10))
-}
-
-// wrapFlood turns FLOOD_WAIT into core.RetryAfterError so pollers back off as asked.
-func wrapFlood(err error) error {
-	var fw *FloodWaitError
-	if errors.As(err, &fw) {
-		return &core.RetryAfterError{After: fw.Wait, Err: err}
-	}
-	return err
-}
 
 // Source indexes the documents posted in one channel. The cursor is the last message id.
 type Source struct {
 	ID    int64
 	Label string
 	Ref   string // channel reference typed by the user
-	Peers *Peers
+	Peers *tg.Peers
 	// MaxPerPoll bounds one poll (the first poll walks the full history in several polls).
 	MaxPerPoll int
 	// OnPack receives messages tagged #arrgo-index with a pack file (index packs).
-	OnPack func(ctx context.Context, ch Channel, m Message)
+	OnPack func(ctx context.Context, ch tg.Channel, m tg.Message)
 
 	more atomic.Bool // the last poll stopped at MaxPerPoll: history is left
 }
@@ -127,7 +46,7 @@ func (s *Source) Name() string {
 }
 
 // Channel resolves the source's channel.
-func (s *Source) Channel(ctx context.Context) (Channel, error) { return s.Peers.Resolve(ctx, s.Ref) }
+func (s *Source) Channel(ctx context.Context) (tg.Channel, error) { return s.Peers.Resolve(ctx, s.Ref) }
 
 // Poll returns the releases posted after the cursor, oldest first.
 func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, error) {
@@ -165,14 +84,14 @@ func (s *Source) read(ctx context.Context, after int) ([]core.Item, int, bool, e
 	if limit <= 0 {
 		limit = 2000
 	}
-	var msgs []Message
+	var msgs []tg.Message
 	for len(msgs) < limit {
 		page, err := s.Peers.API.History(ctx, ch, after, 100)
 		if err != nil {
 			if len(msgs) > 0 {
 				break // keep what arrived; the next call continues from here
 			}
-			return nil, after, false, wrapFlood(err)
+			return nil, after, false, tg.WrapFlood(err)
 		}
 		if len(page) == 0 {
 			break
@@ -180,9 +99,9 @@ func (s *Source) read(ctx context.Context, after int) ([]core.Item, int, bool, e
 		msgs = append(msgs, page...)
 		after = page[len(page)-1].ID
 	}
-	var docs []Message
+	var docs []tg.Message
 	for _, m := range msgs {
-		if s.OnPack != nil && m.File != nil && IsPackMessage(m) {
+		if s.OnPack != nil && m.File != nil && tg.IsPackMessage(m) {
 			s.OnPack(ctx, ch, m)
 			continue
 		}
@@ -203,12 +122,7 @@ func (s *Source) Test(ctx context.Context) error {
 		return err
 	}
 	_, err = s.Peers.API.History(ctx, ch, 0, 1)
-	return wrapFlood(err)
-}
-
-// IsPackMessage reports an index pack posted to the channel (#arrgo-index + .tar.zst).
-func IsPackMessage(m Message) bool {
-	return m.File != nil && strings.Contains(m.Text, "#arrgo-index") && strings.HasSuffix(strings.ToLower(m.File.Name), ".tar.zst")
+	return tg.WrapFlood(err)
 }
 
 var (
@@ -233,7 +147,7 @@ func partOf(name string) (string, int) {
 
 // releaseTitle picks the release name of a document: the file name, or the caption when
 // the file name says nothing ("video.mp4").
-func releaseTitle(m Message) string {
+func releaseTitle(m tg.Message) string {
 	name := m.File.Name
 	base, _ := partOf(name)
 	if base == "" || reGeneric.MatchString(base) {
@@ -246,7 +160,7 @@ func releaseTitle(m Message) string {
 
 // GroupItems turns documents into items; the parts of a split release (.7z.001, .partN.rar)
 // become one item whose reference lists every message.
-func GroupItems(sourceID, channelID int64, msgs []Message) []core.Item {
+func GroupItems(sourceID, channelID int64, msgs []tg.Message) []core.Item {
 	type group struct {
 		item core.Item
 		ids  []int
@@ -283,23 +197,8 @@ func GroupItems(sourceID, channelID int64, msgs []Message) []core.Item {
 	for _, k := range order {
 		g := groups[k]
 		g.item.GUID = fmt.Sprintf("%d:%d", channelID, g.ids[0])
-		g.item.Ref = core.SourceRef(MessageRef(channelID, g.ids...))
+		g.item.Ref = core.SourceRef(tg.MessageRef(channelID, g.ids...))
 		out = append(out, g.item)
 	}
 	return out
-}
-
-// RunUpdates wakes the poller of a channel when Telegram pushes a new message.
-func RunUpdates(ctx context.Context, api API, wake func(channelID int64)) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case id, ok := <-api.Updates():
-			if !ok {
-				return
-			}
-			wake(id)
-		}
-	}
 }

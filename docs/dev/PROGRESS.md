@@ -520,7 +520,7 @@ Full review against the owner's goals: `docs/dev/REVIEW.md` (findings and plan).
 - [x] Quiet when idle (NAS): background work aligned to a two-hour cycle, sources every two hours, writes only on change (`docs/nas.md`)
 - [x] Security fixes: host check without login, trusted proxies, local-only setup, login hardening, admin-only Newznab, mail/script/link/log fixes
 - [x] Layout: one folder per concept (mechanical moves, see REVIEW plan 1)
-- [ ] Self-describing sources and download modules, listed once in `app/plugins.go`
+- [x] Self-describing sources and download modules, listed once in `registry/plugins.go`
 - [ ] Site connector (declarative, changeable domain) and library connectors
 - [ ] YouTube source and downloader (yt-dlp)
 - [ ] Unified search: have / downloading / available / not available, one-click download or want

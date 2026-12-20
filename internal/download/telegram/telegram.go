@@ -1,3 +1,5 @@
+// Package telegram downloads tg:// references (documents of Telegram channels) natively,
+// multi-part and resumable.
 package telegram
 
 import (
@@ -14,12 +16,13 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
+	tg "github.com/macklus/arrgo/internal/telegram"
 )
 
 // Downloader downloads tg:// references (one or more messages) natively over MTProto into
 // /data/downloads/telegram/<channel>_<first message>/. Partial files resume after a restart.
 type Downloader struct {
-	Peers *Peers
+	Peers *tg.Peers
 	Dir   string
 	Log   *slog.Logger
 
@@ -45,7 +48,7 @@ func (d *Downloader) Handles(ref core.SourceRef) bool {
 
 // Add starts the download; the client reference is the folder name.
 func (d *Downloader) Add(ctx context.Context, r core.Release) (string, error) {
-	ch, ids, err := ParseMessageRef(string(r.Ref))
+	ch, ids, err := tg.ParseMessageRef(string(r.Ref))
 	if err != nil {
 		return "", err
 	}
@@ -90,7 +93,7 @@ func (d *Downloader) setErr(j *tgJob, err error) {
 }
 
 func (d *Downloader) run(ctx context.Context, id, ref string, j *tgJob) {
-	chID, ids, err := ParseMessageRef(ref)
+	chID, ids, err := tg.ParseMessageRef(ref)
 	if err != nil {
 		d.setErr(j, err)
 		return
@@ -102,7 +105,7 @@ func (d *Downloader) run(ctx context.Context, id, ref string, j *tgJob) {
 	}
 	msgs, err := d.Peers.API.Messages(ctx, ch, ids)
 	if err != nil {
-		d.setErr(j, wrapFlood(err))
+		d.setErr(j, tg.WrapFlood(err))
 		return
 	}
 	if len(msgs) != len(ids) {
@@ -143,7 +146,7 @@ func (d *Downloader) run(ctx context.Context, id, ref string, j *tgJob) {
 				j.done = base + done
 				d.mu.Unlock()
 			})
-			var fw *FloodWaitError
+			var fw *tg.FloodWaitError
 			if err != nil && errors.As(err, &fw) && attempt < 10 {
 				select {
 				case <-ctx.Done():

@@ -29,6 +29,7 @@ import (
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/kit/pack"
 	"github.com/macklus/arrgo/internal/media/parse"
+	tgsource "github.com/macklus/arrgo/internal/source/telegram"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/telegram"
 )
@@ -366,7 +367,7 @@ func (s *Service) verifySample(ctx context.Context, ch telegram.Channel, items [
 		if err != nil {
 			return fmt.Errorf("cannot verify the pack against the channel: %w", err)
 		}
-		got := telegram.GroupItems(0, ch.ID, msgs)
+		got := tgsource.GroupItems(0, ch.ID, msgs)
 		if len(got) != 1 {
 			return fmt.Errorf("pack item %q does not match the channel (messages %v)", it.Title, ids)
 		}
