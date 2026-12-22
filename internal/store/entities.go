@@ -133,8 +133,8 @@ func (a App) Entities(ctx context.Context, f EntityFilter) ([]core.Entity, error
 		args = append(args, *f.Monitored)
 	}
 	if f.Search != "" {
-		where = append(where, "title LIKE ?")
-		args = append(args, "%"+f.Search+"%")
+		where = append(where, `title LIKE ? ESCAPE '\'`)
+		args = append(args, "%"+likeEscaper.Replace(f.Search)+"%")
 	}
 	if len(f.TitleNorm) > 0 {
 		where = append(where, "title_norm IN ("+strings.TrimSuffix(strings.Repeat("?,", len(f.TitleNorm)), ",")+")")
@@ -225,3 +225,6 @@ func (a App) SetMonitored(ctx context.Context, id int64, monitored bool) error {
 	_, err := a.W.ExecContext(ctx, `UPDATE entities SET monitored = ? WHERE id = ?`, monitored, id)
 	return err
 }
+
+// likeEscaper makes % and _ in a search match themselves.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

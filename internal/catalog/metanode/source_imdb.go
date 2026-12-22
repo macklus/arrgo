@@ -81,13 +81,6 @@ func nullable(v string) string {
 	return v
 }
 
-type imdbEpisode struct {
-	id, parent      string
-	season, episode int
-	title           string
-	year            int
-}
-
 // Sync rebuilds the mirror when the datasets changed (IMDb refreshes them daily).
 //
 // MinVotes 0 keeps every movie and series, also those without a rating. Memory stays

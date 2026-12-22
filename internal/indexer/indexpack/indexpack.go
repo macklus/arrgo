@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/indexer"
 	"github.com/macklus/arrgo/internal/kit/pack"
@@ -389,6 +391,7 @@ func (s *Service) ImportURL(ctx context.Context, url string) (Result, error) {
 		resp, err = s.Fetch.Do(ctx, req)
 	} else {
 		resp, err = http.DefaultClient.Do(req)
+		err = fetch.RedactErr(err)
 	}
 	if err != nil {
 		return Result{}, err

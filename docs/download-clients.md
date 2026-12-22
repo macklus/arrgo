@@ -57,6 +57,10 @@ job is removed from the client with its files (the library keeps its hardlink or
 Releases that are plain `http(s)://` links are downloaded by arrgo itself into
 `/data/downloads/http/<id>/`, through the same Cloudflare-aware fetcher as the sources. Interrupted
 downloads resume with `Range` requests, also after a restart (each folder keeps a `.url` file).
+Files of any size are streamed to disk; a connection that ends before the announced size is
+resumed, never taken as the whole file, and a download that receives nothing for two minutes is
+retried. File names from the server or the link that would leave the download folder are
+replaced by the last part of the link (or `download.bin`).
 
 ## YouTube (yt-dlp)
 

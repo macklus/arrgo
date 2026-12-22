@@ -105,8 +105,10 @@ func (e *Engine) verify(t target, j *core.Job) error {
 		if unpack.Suspicious(f) {
 			return fmt.Errorf("%w: %s", unpack.ErrSuspicious, filepath.Base(f))
 		}
-		info, err := os.Stat(f)
-		if err != nil {
+		// Regular files only: a symbolic link in a download could point anywhere (the
+		// database, say) and would be copied into the library.
+		info, err := os.Lstat(f)
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
 		if t.handler.MediaFile(f, info.Size()) || unpack.IsArchive(f) {

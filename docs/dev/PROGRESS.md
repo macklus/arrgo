@@ -526,6 +526,20 @@ Full review against the owner's goals: `docs/dev/REVIEW.md` (findings and plan).
 - [x] Unified search: have / downloading / wanted / available / not available, one-click download or want (`internal/search`)
 - [ ] Docs, README, DECISIONS
 
+## Review 2026-12-22
+
+Security and quality review of the whole code: `docs/dev/REVIEW.md` ("Review 2026-12-22"),
+decisions in DECISIONS 2026-12-22.
+
+- [x] Direct downloads stream (no 64 MiB cut, size checked, idle timeout), safe file names
+- [x] API keys and bot tokens redacted from HTTP errors everywhere
+- [x] Magnet hash from `xt` only; qBittorrent refs must be an info-hash
+- [x] Sessions bound to the password (change ends other sessions; no id reuse), password change throttled
+- [x] Open-access API refuses cross-site writes; setup checks the host; body limit and server timeouts
+- [x] Panics recovered in background loops and source polls; `Tx` always rolls back; Retry-After clamped
+- [x] DB files 0600, imports skip symlinks, LIKE escaped, htmx checksum, workflow injection, circl/x/net
+- [ ] Open items listed in REVIEW (SSRF guard, index/prebuilt pack trust, shared HTTP helper, dead code)
+
 ## Status
 
 All 12 iterations are done, plus the work above. Open points for the user:

@@ -417,35 +417,46 @@ func (a *App) Start(ctx context.Context) {
 	}
 	if len(a.Nodes) > 0 {
 		for _, n := range a.Nodes {
-			go n.Run(ctx, time.Duration(a.Cfg.Metanode.IntervalMin)*time.Minute)
+			schedule.Go(ctx, a.Log, "metanode", func(ctx context.Context) {
+				n.Run(ctx, time.Duration(a.Cfg.Metanode.IntervalMin)*time.Minute)
+			})
 		}
 		go schedule.Every(ctx, 24*time.Hour, daily)
 		return
 	}
-	go a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
-	go a.Lists.Run(ctx, schedule.Cycle)
+	// Long-running loops restart after a panic (schedule.Go) instead of ending the process.
+	schedule.Go(ctx, a.Log, "metadata feeds", func(ctx context.Context) {
+		a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
+	})
+	schedule.Go(ctx, a.Log, "import lists", func(ctx context.Context) { a.Lists.Run(ctx, schedule.Cycle) })
 	a.resumeCatalogs(ctx)
 	go schedule.Every(ctx, schedule.Cycle, a.updateCatalogs)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)
 	}
-	go a.Engine.Run(ctx, time.Duration(a.Cfg.Engine.TickSeconds)*time.Second, time.Duration(a.Cfg.Engine.BacklogIntervalMin)*time.Minute)
-	go a.Scanner.Run(ctx, time.Duration(a.Cfg.Scan.IntervalMin)*time.Minute, a.Cfg.Scan.Watch)
-	go a.Identify.Run(ctx, 24*time.Hour)
+	schedule.Go(ctx, a.Log, "engine", func(ctx context.Context) {
+		a.Engine.Run(ctx, time.Duration(a.Cfg.Engine.TickSeconds)*time.Second, time.Duration(a.Cfg.Engine.BacklogIntervalMin)*time.Minute)
+	})
+	schedule.Go(ctx, a.Log, "library scanner", func(ctx context.Context) {
+		a.Scanner.Run(ctx, time.Duration(a.Cfg.Scan.IntervalMin)*time.Minute, a.Cfg.Scan.Watch)
+	})
+	schedule.Go(ctx, a.Log, "identification", func(ctx context.Context) { a.Identify.Run(ctx, 24*time.Hour) })
 	go schedule.Every(ctx, 24*time.Hour, func(ctx context.Context) {
 		daily(ctx)
 		a.maintenance(ctx)
 	})
-	go a.Health.Loop(ctx, schedule.Cycle)
+	schedule.Go(ctx, a.Log, "health checks", func(ctx context.Context) { a.Health.Loop(ctx, schedule.Cycle) })
 	if a.Cfg.Telegram.LiveUpdates {
-		go telegram.RunUpdates(ctx, a.TG, a.wakeTelegramSource)
+		schedule.Go(ctx, a.Log, "telegram updates", func(ctx context.Context) { telegram.RunUpdates(ctx, a.TG, a.wakeTelegramSource) })
 	}
 }
 
 // Run starts the background loops and the HTTP server until ctx is cancelled.
 func (a *App) Run(ctx context.Context) error {
 	a.Start(ctx)
-	srv := &http.Server{Addr: a.Cfg.Listen, Handler: a.Web, ReadHeaderTimeout: 10 * time.Second}
+	// No WriteTimeout: /events streams for as long as a page is open.
+	srv := &http.Server{Addr: a.Cfg.Listen, Handler: a.Web, ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 15 * time.Minute, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 1)
 	go func() {
 		a.Log.Info("arrgo started", "listen", a.Cfg.Listen, "mode", a.Cfg.Mode, "version", a.Version)

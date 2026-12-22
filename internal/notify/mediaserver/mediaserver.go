@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/macklus/arrgo/internal/kit/fetch"
 )
 
 // PathMap translates arrgo paths (/data/media/...) into media server paths.
@@ -130,6 +132,7 @@ func (p *Plex) sections(ctx context.Context) ([]plexSection, error) {
 	}
 	req.Header.Set("X-Plex-Token", p.Token)
 	resp, err := client(p.HTTP).Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +186,7 @@ func client(c *http.Client) *http.Client {
 
 func do(c *http.Client, req *http.Request) error {
 	resp, err := c.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return err
 	}

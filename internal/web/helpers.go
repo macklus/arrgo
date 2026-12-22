@@ -60,9 +60,6 @@ func splitList(s string) []string {
 	return out
 }
 
-// isHTMX reports whether the request comes from htmx.
-func isHTMX(c *echo.Context) bool { return c.Request().Header.Get("HX-Request") == "true" }
-
 func parseFloat(s string) float64 {
 	f, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	return f

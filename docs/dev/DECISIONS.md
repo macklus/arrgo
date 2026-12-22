@@ -472,3 +472,41 @@ Rejected: identifying each release on its own (hundreds of lookups for one serie
 - Solver: trawl is the only solver arrgo supports for Cloudflare challenges and captchas for now;
   the docs no longer offer FlareSolverr or Byparr (they speak the same protocol but are not
   tested).
+
+## 2026-12-22 — Security and quality review
+
+Findings and what is still open: `docs/dev/REVIEW.md`, section "Review 2026-12-22".
+
+- **Large bodies.** `fetch.Client.Do` buffers at most 64 MiB and fails with `ErrTooLarge` above it
+  (it cut the body silently, so direct downloads over 64 MiB were saved truncated and marked
+  done). Large files use `fetch.Client.Stream`: the stored Cloudflare session, the solver once on
+  a challenge, no overall timeout, cut after two minutes without bytes. The direct module also
+  compares the bytes received with Content-Length and resumes on a mismatch.
+- **Secrets in errors.** `*url.Error` carries the full request URL (API keys in query strings,
+  Telegram bot tokens in the path) into job errors, health messages shown to every role, logs and
+  notifications. `fetch.RedactErr` rewrites it; `fetch.Client` and every plain HTTP call apply it.
+- **Torrent references.** Only `xt` parameters of a magnet give its hash, and qBittorrent's
+  Status/Remove accept only a 40-hex info-hash (`hashes=all` deletes every torrent).
+- **Sessions follow the password.** A session holds a tag of its user's password hash, checked on
+  every request: a password change or reset ends the other sessions, and a session never passes
+  to a new user who reuses a deleted user's id (users ids are rowids). Existing sessions end once
+  after the upgrade. Rejected: an AUTOINCREMENT migration (rebuilds the users table and its
+  foreign keys, and still leaves password changes open).
+- **Open access.** The API without a token refuses unsafe methods sent cross-site
+  (Sec-Fetch-Site, else a foreign Origin); scripts send neither and keep working. The setup also
+  checks the host name (DNS rebinding).
+- **Limits.** Request bodies at most 4 MiB (an uploaded index pack: the pack limit), server
+  read timeout 15 minutes and idle timeout 2 minutes (no write timeout: `/events` streams).
+  Password changes share the argon2 slots and the login limiter.
+- **Robustness.** Background loops run under `schedule.Go` (a panic is logged with its stack and
+  the loop starts again a minute later); a panic while reading a source becomes that source's
+  error; `DB.Tx` always rolls back, so a panic cannot hold the single writer; Retry-After is
+  clamped to a day (huge values overflowed to a negative wait).
+- **Files.** Databases, their WAL files and backups are 0600; direct downloads keep `.url` 0600;
+  imports take regular files only (a symbolic link in a download could point at the database);
+  file names from servers and Telegram go through `download.SafeFileName`.
+- **Build.** htmx is checked against its SHA-256 (the official SRI matched the pinned file);
+  `circl` 1.6.3 and `x/net` 0.64.0 for published advisories; the dev workflow passes the branch
+  name through `env`. `x/crypto/openpgp` (pulled in by xtractr for RPM) has no fix; it is only
+  initialised, never used.
+

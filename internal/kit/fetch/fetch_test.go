@@ -3,9 +3,11 @@ package fetch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -142,5 +144,61 @@ func TestBrowserClient(t *testing.T) {
 	resp.Body.Close()
 	if string(body) != "hello there" || resp.Header.Get("X-Test") != "yes" {
 		t.Fatalf("%q %v", body, resp.Header)
+	}
+}
+
+func TestTooLargeIsAnErrorNotACut(t *testing.T) {
+	old := maxBody
+	maxBody = 10
+	defer func() { maxBody = old }()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("0123456789ABC"))
+	}))
+	defer srv.Close()
+	c := &Client{Plain: http.DefaultClient}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/x?apikey=SECRET", nil)
+	_, err := c.Do(context.Background(), req)
+	if !errors.Is(err, ErrTooLarge) || strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("err %v", err)
+	}
+	// Stream hands over the whole body, with the stored session.
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ck, _ := r.Cookie("cf_clearance")
+		if ck == nil || ck.Value != "ok" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(strings.Repeat("x", 100)))
+	}))
+	defer srv2.Close()
+	host := strings.TrimPrefix(srv2.URL, "http://")
+	host = host[:strings.IndexByte(host, ':')]
+	sess := &memSessions{m: map[string]Session{host: {Cookies: []Cookie{{Name: "cf_clearance", Value: "ok"}}, Expires: time.Now().Add(time.Hour)}}}
+	c = &Client{Plain: http.DefaultClient, Sessions: sess}
+	req, _ = http.NewRequest(http.MethodGet, srv2.URL, nil)
+	resp, err := c.Stream(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || len(b) != 100 {
+		t.Fatalf("stream %d %d", resp.StatusCode, len(b))
+	}
+}
+
+func TestRedact(t *testing.T) {
+	for _, in := range []string{
+		"http://sab:8080/api?apikey=SECRET&mode=queue",
+		"https://api.telegram.org/bot123:SECRET/sendMessage",
+		"http://user:SECRET@host/path",
+	} {
+		if got := Redact(in); strings.Contains(got, "SECRET") || !strings.Contains(got, "%2A%2A%2A") {
+			t.Errorf("Redact(%q) = %q", in, got)
+		}
+	}
+	_, err := http.Get("http://127.0.0.1:1/api?apikey=SECRET")
+	if err == nil || strings.Contains(RedactErr(err).Error(), "SECRET") {
+		t.Fatalf("RedactErr: %v", err)
 	}
 }

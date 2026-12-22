@@ -126,8 +126,8 @@ func (d *Downloader) run(ctx context.Context, id, ref string, j *tgJob) {
 	dir := filepath.Join(d.Dir, id)
 	var base int64
 	for _, m := range msgs {
-		name := filepath.Base(m.File.Name)
-		if name == "" || name == "." {
+		name := download.SafeFileName(m.File.Name)
+		if name == "" {
 			name = "message-" + strconv.Itoa(m.ID) + ".bin"
 		}
 		final := filepath.Join(dir, name)

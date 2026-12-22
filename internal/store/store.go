@@ -50,6 +50,11 @@ func Open(file string) (*DB, error) {
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", file, err)
 	}
+	// Secrets live here (component settings, API keys): owner only, also when the file
+	// existed before with wider rights.
+	for _, f := range []string{file, file + "-wal", file + "-shm"} {
+		_ = os.Chmod(f, 0o600)
+	}
 	r, err := sql.Open(Driver, "file:"+file+"?mode=ro&"+pragmas)
 	if err != nil {
 		w.Close()
@@ -85,8 +90,8 @@ func (d *DB) Tx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
+	defer tx.Rollback() // no-op after Commit; frees the single writer if fn panics
 	if err := fn(tx); err != nil {
-		tx.Rollback()
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -160,5 +165,5 @@ func Backup(ctx context.Context, db *sql.DB, dst string) error {
 	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, dst); err != nil {
 		return fmt.Errorf("vacuum into %s: %w", dst, err)
 	}
-	return nil
+	return os.Chmod(dst, 0o600)
 }

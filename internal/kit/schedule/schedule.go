@@ -5,6 +5,8 @@ package schedule
 
 import (
 	"context"
+	"log/slog"
+	"runtime/debug"
 	"time"
 )
 
@@ -34,9 +36,40 @@ func Every(ctx context.Context, every time.Duration, fn func(context.Context)) {
 			t.Stop()
 			return
 		case <-t.C:
-			fn(ctx)
+			call(ctx, slog.Default(), "periodic job", fn)
 		}
 	}
+}
+
+// Go runs fn in its own goroutine. A panic is logged with its stack and fn starts again a
+// minute later, until ctx ends: one bad payload never stops the whole process.
+func Go(ctx context.Context, log *slog.Logger, name string, fn func(context.Context)) {
+	go func() {
+		for call(ctx, log, name, fn) {
+			t := time.NewTimer(restartAfter)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
+// restartAfter is the pause before Go starts a task again after a panic.
+var restartAfter = time.Minute
+
+// call runs fn and reports whether it panicked.
+func call(ctx context.Context, log *slog.Logger, name string, fn func(context.Context)) (panicked bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("background task panicked", "task", name, "panic", r, "stack", string(debug.Stack()))
+			panicked = true
+		}
+	}()
+	fn(ctx)
+	return false
 }
 
 // Wait blocks until the next aligned slot of every, a wake signal or the end of ctx. It

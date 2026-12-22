@@ -95,6 +95,31 @@ func (s *Server) localOnly(next echo.HandlerFunc) echo.HandlerFunc {
 		if !localIP(c.RealIP()) {
 			return echo.NewHTTPError(http.StatusForbidden, "finish the setup from your local network")
 		}
+		if !s.hostAllowed(c.Request().Host) { // a rebinding page must not claim the setup
+			return openHostError
+		}
 		return next(c)
 	}
+}
+
+// crossSite reports whether a request that changes something comes from another web site.
+// Browsers send Sec-Fetch-Site (and Origin on cross-origin posts); scripts send neither and
+// pass. It guards the API in open mode, where no token is needed.
+func crossSite(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return false
+	case "cross-site", "same-site":
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	return err != nil || !strings.EqualFold(u.Host, r.Host)
 }

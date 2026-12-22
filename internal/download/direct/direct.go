@@ -64,7 +64,7 @@ func (c *Client) Add(ctx context.Context, r core.Release) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".url"), []byte(string(r.Ref)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".url"), []byte(string(r.Ref)), 0o600); err != nil {
 		return "", err
 	}
 	c.start(id, string(r.Ref))
@@ -77,7 +77,7 @@ func (c *Client) start(id, ref string) *job {
 	if c.jobs == nil {
 		c.jobs = map[string]*job{}
 	}
-	if j, ok := c.jobs[id]; ok && !(j.failed != nil) {
+	if j, ok := c.jobs[id]; ok && j.failed == nil {
 		return j
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -87,24 +87,33 @@ func (c *Client) start(id, ref string) *job {
 	return j
 }
 
+// streamer is a fetcher that can hand over a large body without buffering it (fetch.Client).
+type streamer interface {
+	Stream(ctx context.Context, req *http.Request) (*http.Response, error)
+}
+
 func (c *Client) do(ctx context.Context, req *http.Request) (*http.Response, error) {
+	if s, ok := c.Fetch.(streamer); ok {
+		return s.Stream(ctx, req)
+	}
 	if c.Fetch != nil {
 		return c.Fetch.Do(ctx, req)
 	}
-	return (&http.Client{}).Do(req.WithContext(ctx))
+	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
+	return resp, fetch.RedactErr(err)
 }
 
-// fileName picks the name from Content-Disposition or the URL path.
+// fileName picks the name from Content-Disposition or the URL path (u.Path is already
+// decoded). Only the last element is kept; names that would leave the folder are refused.
 func fileName(resp *http.Response, ref string) string {
-	if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil && params["filename"] != "" {
-		return filepath.Base(params["filename"])
+	if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil {
+		if n := download.SafeFileName(params["filename"]); n != "" {
+			return n
+		}
 	}
 	if u, err := url.Parse(ref); err == nil {
-		if b := path.Base(u.Path); b != "/" && b != "." && b != "" {
-			if dec, err := url.PathUnescape(b); err == nil {
-				return dec
-			}
-			return b
+		if n := download.SafeFileName(path.Base(u.Path)); n != "" {
+			return n
 		}
 	}
 	return "download.bin"
@@ -138,13 +147,12 @@ func (c *Client) run(ctx context.Context, id, ref string, j *job) {
 		}
 		resp, err := c.do(ctx, req)
 		if err != nil {
-			if ctx.Err() != nil {
+			if !sleep(ctx, time.Duration(attempt+1)*2*time.Second) {
 				return
 			}
-			time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
 			continue
 		}
-		if len(name) == 0 {
+		if download.SafeFileName(string(name)) == "" {
 			name = []byte(fileName(resp, ref))
 			_ = os.WriteFile(filepath.Join(dir, ".name"), name, 0o644)
 		}
@@ -183,21 +191,38 @@ func (c *Client) run(ctx context.Context, id, ref string, j *job) {
 			c.mu.Unlock()
 		}})
 		resp.Body.Close()
-		f.Close()
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
 		have += n
+		if err == nil && total >= 0 && have != total {
+			err = fmt.Errorf("got %d of %d bytes", have, total) // cut connection: resume with Range
+		}
 		if err == nil {
 			c.finish(j, dir, part, string(name))
 			return
 		}
-		if ctx.Err() != nil {
+		if !sleep(ctx, time.Duration(attempt+1)*2*time.Second) {
 			return
 		}
 	}
 	fail(errors.New("too many interrupted attempts"))
 }
 
+// sleep waits d, or less when ctx ends; it reports whether to go on.
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
 func (c *Client) finish(j *job, dir, part, name string) {
-	final := filepath.Join(dir, filepath.Base(name))
+	final := filepath.Join(dir, download.SafeFileName(name))
 	if err := os.Rename(part, final); err != nil {
 		c.mu.Lock()
 		j.failed = err
@@ -232,7 +257,10 @@ func (c *Client) Status(ctx context.Context, id string) (core.Progress, error) {
 	if !ok {
 		if _, err := os.Stat(filepath.Join(dir, ".done")); err == nil {
 			name, _ := os.ReadFile(filepath.Join(dir, ".name"))
-			return core.Progress{Done: true, Percent: 100, Path: filepath.Join(dir, string(name))}, nil
+			if n := download.SafeFileName(string(name)); n != "" {
+				return core.Progress{Done: true, Percent: 100, Path: filepath.Join(dir, n)}, nil
+			}
+			return core.Progress{}, fmt.Errorf("download %s: bad file name", id)
 		}
 		ref, err := os.ReadFile(filepath.Join(dir, ".url"))
 		if err != nil {

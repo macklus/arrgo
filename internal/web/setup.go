@@ -321,8 +321,8 @@ func (s *Server) setupAdmin(c *echo.Context, step string) (bool, error) {
 	if s.authMode(ctx) == AuthOpen {
 		return true, nil
 	}
-	u, err := s.App.UserByID(ctx, s.Sessions.GetInt64(ctx, sessUserID))
-	if err != nil || u.Disabled || u.Role != string(auth.RoleAdmin) {
+	u, ok := s.sessionUser(ctx)
+	if !ok || u.Role != string(auth.RoleAdmin) {
 		return false, c.Redirect(http.StatusSeeOther, "/login")
 	}
 	return true, nil

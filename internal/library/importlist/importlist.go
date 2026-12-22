@@ -8,12 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/macklus/arrgo/internal/kit/schedule"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/macklus/arrgo/internal/kit/fetch"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/store"
@@ -81,6 +83,7 @@ func (r *Runner) entries(ctx context.Context, c store.Component) ([]candidate, e
 			resp, err = r.Fetch.Do(ctx, req)
 		} else {
 			resp, err = http.DefaultClient.Do(req)
+			err = fetch.RedactErr(err)
 		}
 		if err != nil {
 			return nil, err

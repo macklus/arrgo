@@ -2,7 +2,9 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -39,9 +41,19 @@ func (s *Server) renderAccount(c *echo.Context, newToken string) error {
 func (s *Server) accountPassword(c *echo.Context) error {
 	ctx := c.Request().Context()
 	u := currentUser(c)
-	if ok, _ := auth.CheckPassword(c.FormValue("current"), u.PasswordHash()); !ok {
+	// Same limits as the login: a stolen session cannot guess the password at full speed.
+	key := "user:" + strconv.FormatInt(u.ID, 10)
+	if blocked, wait := s.Limiter.Attempt(key); blocked {
+		return s.redirect(c, "/account", "Too many failed attempts. Try again in "+wait.Round(time.Second).String()+".")
+	}
+	ok, err := s.checkPassword(ctx, c.FormValue("current"), u.PasswordHash())
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return s.redirect(c, "/account", "The current password is wrong.")
 	}
+	s.Limiter.Reset(key)
 	pw := c.FormValue("password")
 	if len(pw) < MinPasswordLen {
 		return s.redirect(c, "/account", "The new password needs at least 10 characters.")
@@ -56,6 +68,7 @@ func (s *Server) accountPassword(c *echo.Context) error {
 	if err := s.Sessions.RenewToken(ctx); err != nil {
 		return err
 	}
+	s.Sessions.Put(ctx, sessPwTag, pwTag(h)) // this session goes on, the others end
 	return s.redirect(c, "/account", "Password changed.")
 }
 

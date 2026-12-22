@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/macklus/arrgo/internal/kit/fetch"
 )
 
 // Kodi rescans through JSON-RPC: VideoLibrary.Scan (or AudioLibrary.Scan) with a directory.
@@ -38,6 +40,7 @@ func (k *Kodi) rpc(ctx context.Context, method string, params any) error {
 		req.SetBasicAuth(k.User, k.Password)
 	}
 	resp, err := client(k.HTTP).Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return err
 	}

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
 )
@@ -33,6 +35,7 @@ func fetchNZB(ctx context.Context, f core.Fetcher, ref core.SourceRef) ([]byte, 
 		resp, err = f.Do(ctx, req)
 	} else {
 		resp, err = (&http.Client{Timeout: time.Minute}).Do(req)
+		err = fetch.RedactErr(err)
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("fetch nzb: %w", err)
@@ -98,6 +101,7 @@ func (s *SABnzbd) api(ctx context.Context, v url.Values, out any) error {
 		return err
 	}
 	resp, err := s.client().Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return fmt.Errorf("sabnzbd: %w", err)
 	}
@@ -150,6 +154,7 @@ func (s *SABnzbd) Add(ctx context.Context, r core.Release) (string, error) {
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	resp, err := s.client().Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return "", fmt.Errorf("sabnzbd: %w", err)
 	}
@@ -268,6 +273,7 @@ func (n *NZBGet) rpc(ctx context.Context, method string, params []any, out any) 
 		hc = &http.Client{Timeout: time.Minute}
 	}
 	resp, err := hc.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return fmt.Errorf("nzbget: %w", err)
 	}

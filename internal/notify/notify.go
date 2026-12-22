@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/store"
 )
@@ -41,6 +43,7 @@ func post(ctx context.Context, hc *http.Client, u, contentType string, body []by
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
 	resp, err := hc.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return err
 	}

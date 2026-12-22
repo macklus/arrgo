@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
 )
@@ -75,6 +77,7 @@ func (c *Client) login(ctx context.Context) error {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Referer", c.URL)
 	resp, err := c.http().Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return fmt.Errorf("qbittorrent login: %w", err)
 	}
@@ -99,6 +102,7 @@ func (c *Client) do(ctx context.Context, build func() (*http.Request, error)) ([
 		req = req.WithContext(ctx)
 		req.Header.Set("Referer", c.URL)
 		resp, err := c.http().Do(req)
+		err = fetch.RedactErr(err)
 		if err != nil {
 			return nil, fmt.Errorf("qbittorrent: %w", err)
 		}
@@ -130,21 +134,49 @@ func (c *Client) Test(ctx context.Context) error {
 	return err
 }
 
-var reBTIH = regexp.MustCompile(`(?i)xt=urn:btih:([a-z0-9]+)`)
+var reHex40 = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// MagnetHash extracts the info-hash of a magnet link (hex, lower case).
+// MagnetHash extracts the info-hash of a magnet link (hex, lower case), or "" when the link
+// has no valid one. Only the xt parameters count, so a hash written in another parameter
+// (the display name, say) cannot stand in for the real one.
 func MagnetHash(magnet string) string {
-	m := reBTIH.FindStringSubmatch(magnet)
-	if m == nil {
+	_, query, ok := strings.Cut(magnet, "?")
+	if !ok || !strings.HasPrefix(strings.ToLower(magnet), "magnet:") {
 		return ""
 	}
-	h := strings.ToLower(m[1])
-	if len(h) == 32 { // base32
-		if b, err := base32Decode(strings.ToUpper(h)); err == nil {
-			return fmt.Sprintf("%x", b)
+	q, err := url.ParseQuery(query)
+	if err != nil {
+		return ""
+	}
+	for k, vs := range q {
+		if !strings.EqualFold(k, "xt") && !strings.HasPrefix(strings.ToLower(k), "xt.") {
+			continue
+		}
+		for _, v := range vs {
+			h, ok := strings.CutPrefix(strings.ToLower(v), "urn:btih:")
+			if !ok {
+				continue
+			}
+			if len(h) == 32 { // base32
+				if b, err := base32Decode(strings.ToUpper(h)); err == nil {
+					h = fmt.Sprintf("%x", b)
+				}
+			}
+			if reHex40.MatchString(h) {
+				return h
+			}
 		}
 	}
-	return h
+	return ""
+}
+
+// validHash refuses references that are not one info-hash: qBittorrent reads "all" or a
+// "|"-separated list in the hashes parameter.
+func validHash(hash string) error {
+	if !reHex40.MatchString(hash) {
+		return fmt.Errorf("torrent %q: not an info-hash: %w", hash, core.ErrNotFound)
+	}
+	return nil
 }
 
 // fetchTorrent downloads a .torrent link. Some indexers redirect to a magnet instead.
@@ -167,6 +199,7 @@ func (c *Client) fetchTorrent(ctx context.Context, link string) (data []byte, ma
 		resp, err = c.Fetch.Do(ctx, req)
 	} else {
 		resp, err = noRedirect.Do(req)
+		err = fetch.RedactErr(err)
 	}
 	if err != nil {
 		var uerr *url.Error
@@ -289,6 +322,9 @@ type torrentInfo struct {
 
 // Status reports the progress of a torrent.
 func (c *Client) Status(ctx context.Context, hash string) (core.Progress, error) {
+	if err := validHash(hash); err != nil {
+		return core.Progress{}, err
+	}
 	b, err := c.do(ctx, func() (*http.Request, error) {
 		return http.NewRequest(http.MethodGet, c.api("torrents/info?hashes="+url.QueryEscape(hash)), nil)
 	})
@@ -324,6 +360,9 @@ func (c *Client) Status(ctx context.Context, hash string) (core.Progress, error)
 
 // Remove deletes a torrent, with or without its data.
 func (c *Client) Remove(ctx context.Context, hash string, deleteData bool) error {
+	if err := validHash(hash); err != nil {
+		return err
+	}
 	form := url.Values{"hashes": {hash}, "deleteFiles": {strconv.FormatBool(deleteData)}}.Encode()
 	_, err := c.do(ctx, func() (*http.Request, error) {
 		req, err := http.NewRequest(http.MethodPost, c.api("torrents/delete"), strings.NewReader(form))

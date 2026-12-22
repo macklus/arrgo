@@ -116,3 +116,27 @@ func TestIndexSearch(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
+
+func TestLikeEscaper(t *testing.T) {
+	db, err := Open(t.TempDir() + "/t.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, c := range []struct {
+		title, search string
+		want          bool
+	}{
+		{"100% Wolf", "100%", true},
+		{"1000 Wolf", "100%", false},
+		{"a_b", "a_b", true},
+		{"axb", "a_b", false},
+		{`C:\dir`, `:\d`, true},
+	} {
+		var got bool
+		err := db.R.QueryRow(`SELECT ? LIKE ? ESCAPE '\'`, c.title, "%"+likeEscaper.Replace(c.search)+"%").Scan(&got)
+		if err != nil || got != c.want {
+			t.Errorf("%q LIKE %q = %v (%v), want %v", c.title, c.search, got, err, c.want)
+		}
+	}
+}

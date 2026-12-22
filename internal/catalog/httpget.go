@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
+
+	"github.com/macklus/arrgo/internal/kit/fetch"
 
 	"github.com/macklus/arrgo/internal/core"
 )
@@ -116,6 +117,7 @@ func (g *JSONGetter) do(ctx context.Context, method, url string, body []byte, ac
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
 	resp, err := hc.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", g.Name, err)
 	}
@@ -128,8 +130,7 @@ func (g *JSONGetter) do(ctx context.Context, method, url string, body []byte, ac
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, fmt.Errorf("%s: %w", g.Name, core.ErrNotFound)
 	case resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests:
-		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return nil, &core.RetryAfterError{After: time.Duration(max(after, 1)) * time.Second, Err: fmt.Errorf("%s: rate limited", g.Name)}
+		return nil, &core.RetryAfterError{After: core.RetryAfter(resp.Header.Get("Retry-After"), time.Second), Err: fmt.Errorf("%s: rate limited", g.Name)}
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, fmt.Errorf("%s: HTTP %d (check the key in Settings → Providers)", g.Name, resp.StatusCode)
 	case resp.StatusCode >= 400:

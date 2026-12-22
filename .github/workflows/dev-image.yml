@@ -104,11 +104,15 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Summary
+        # Values go through env, never into the script text (a branch name could hold $(...)).
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           {
-            echo "### Development image published (${{ github.ref_name }})"
+            echo "### Development image published (${REF_NAME})"
             echo
             echo '```'
-            echo "${{ steps.meta.outputs.tags }}"
+            echo "${TAGS}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

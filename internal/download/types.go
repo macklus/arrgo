@@ -2,6 +2,8 @@ package download
 
 import (
 	"log/slog"
+	"path/filepath"
+	"strings"
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/store"
@@ -27,4 +29,22 @@ type Type struct {
 	// called once with an empty component.
 	Builtin bool
 	New     func(d Deps, c store.Component) (core.Downloader, error)
+}
+
+// SafeFileName returns the last element of a file name that came from outside (an HTTP
+// header, a URL, a Telegram message), or "" when nothing usable is left: no "..", no hidden
+// names (they clash with the modules' own marker files), no NUL, at most 200 bytes.
+func SafeFileName(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	if name == "." || name == ".." || name == "/" || strings.ContainsRune(name, 0) || strings.HasPrefix(name, ".") {
+		return ""
+	}
+	if len(name) > 200 { // most file systems stop at 255 bytes
+		ext := filepath.Ext(name)
+		if len(ext) > 20 {
+			ext = ""
+		}
+		name = strings.ToValidUTF8(name[:200-len(ext)], "") + ext
+	}
+	return name
 }

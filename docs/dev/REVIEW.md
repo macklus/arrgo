@@ -96,3 +96,57 @@ Gutenberg...); web-site connectors with a changeable domain; the three-state sea
    ids; one-click download or want.
 5. Later: catalog descriptor (one place per metadata provider), media-kind descriptor, menu and
    settings simplification, setup asks for a source and a download client.
+
+# Review 2026-12-22 — security and quality
+
+Whole code (55k lines of Go) read by area, plus `govulncheck`, `staticcheck` and `go test -race`.
+Fixed items are in DECISIONS 2026-12-22. Still open, by priority:
+
+## Security
+
+1. **SSRF guard** (medium). Links from remote data are fetched as they come: the site connector
+   follows detail links to any host (`source/site/site.go` around `page.Parse(link)`), and
+   Torznab/RSS enclosures and Gutendex formats reach the direct downloader. Plan: a dialer
+   `Control` hook in `kit/fetch` refusing loopback, link-local and private ranges for URLs taken
+   from remote data (configurable for LAN indexers); the site connector keeps to its base host.
+2. **Index packs from Telegram** (medium). Downloaded without a size check, read fully (up to
+   512 MiB in memory) before the trust decision, rejected files never deleted, partial files never
+   retried (`indexer/indexpack/indexpack.go`, `kit/pack/archive.go`). Plan: size cap before the
+   download, manifest first and verified before the items, `.part` then rename, delete on reject.
+3. **Prebuilt catalogs and metadata feeds** (medium). Prebuilt manifests are not signed (only
+   hashed, from the same host) and their `Filters` go into settings unchecked; feed plans come
+   from the unsigned `index.json` and publishers are trusted by name on first use. Plan: sign the
+   prebuilt manifest with a key built into the binary; check signed `From/To` against the plan;
+   pin the key per feed.
+4. **Index pack cursor** (low-medium). A pack's `To` moves the source cursor without checking for
+   gaps (`indexpack.go`, cursor update).
+5. **Manual import** (low, admin only). The `quality` form field reaches the file name unchecked
+   and `place` does not check the destination stays in the root folder; reuse `unpack.SafeJoin`.
+6. **Shared download folders** (low-medium). Direct and YouTube folders are keyed by the URL hash,
+   so two jobs for one link share a folder and a failed one deletes the other's data.
+7. **Shutdown** does not wait for background work before closing the databases; ApplyLanguage
+   saves the whole entity after a slow call (lost concurrent edits).
+8. Lower: plaintext secrets in `config_json` (protected by 0600 now), Docker image without
+   `USER` (the compose file sets it), base images and actions pinned by tag, not digest; first
+   come claims the setup on the LAN; SMTP without timeout; media-server path prefixes without a
+   separator boundary; yt-dlp without `--ignore-config`.
+
+## Quality and performance
+
+1. **One HTTP helper** in `kit/fetch` (`Get`/`JSON` with limit, typed not-found, clamped
+   Retry-After, redacted errors) for the ~12 copies of "GET, check status, LimitReader, ReadAll"
+   in catalog providers, sources, packs and prebuilt; one default client instead of nine
+   `&http.Client{Timeout: …}` fallbacks; `tmdb.get` onto `catalog.JSONGetter`.
+2. **Metadata packs stream** instead of loading the whole catalog 2–3 times
+   (`metadb.Since` → `EncodeRecords` → one transaction); `metadb.PutAt` prepares its statements
+   once per batch.
+3. **Dead code in the Sonarr/Radarr port** (~330 lines: subtitle language parsing, roman
+   numerals, movie/tv helpers with no caller) and unused store/registry functions. Decide: delete,
+   or keep for upstream parity and say so here. Add `deadcode` to CI.
+4. Built-in arr patterns compiled three times at start-up; N+1 queries in the unified search
+   (`search.InLibrary` and `Finder.Available` per result); small duplicates (`YearOf`,
+   `PlainText`, `slicesHas`, the jobs map in direct/youtube/telegram, repository scan loops).
+5. `internal/app` still holds domain logic (catalog runner, Telegram fallbacks).
+
+`TestBacklogPollsAgainSoonAndShowsPolling` can fail under `-race` on a loaded machine (timing,
+also before this review).

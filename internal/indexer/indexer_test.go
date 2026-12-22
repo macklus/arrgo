@@ -147,7 +147,7 @@ func TestBacklogPollsAgainSoonAndShowsPolling(t *testing.T) {
 	if polls != 3 {
 		t.Fatalf("polls %d, want 3 (backlog then the interval)", polls)
 	}
-	if st := m.Statuses(); st[0].Polling || st[0].NextPoll.Sub(time.Now()) < time.Minute {
+	if st := m.Statuses(); st[0].Polling || time.Until(st[0].NextPoll) < time.Minute {
 		t.Fatalf("after the backlog: %+v", st[0])
 	}
 	m.PollNow(0)
@@ -200,7 +200,7 @@ func TestLoadAllPagesThroughTheBacklog(t *testing.T) {
 	if err := m.LoadAll(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(15 * time.Second) // slow under -race
 	for time.Now().Before(deadline) && m.Statuses()[0].Loading {
 		time.Sleep(5 * time.Millisecond)
 	}

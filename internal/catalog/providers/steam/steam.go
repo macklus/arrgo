@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
 )
@@ -259,6 +261,7 @@ func (c *Client) exists(ctx context.Context, u string) bool {
 		hc = http.DefaultClient
 	}
 	resp, err := hc.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return false // network trouble: not remembered
 	}

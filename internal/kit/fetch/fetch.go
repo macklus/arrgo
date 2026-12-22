@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -143,8 +144,15 @@ func (c *Client) tier1() Doer {
 	return &http.Client{Timeout: 60 * time.Second}
 }
 
-// send runs req on tier 1 with the stored session of its domain, buffering the body.
-func (c *Client) send(ctx context.Context, req *http.Request, sess *Session) (*http.Response, []byte, error) {
+// maxBody is the largest body Do buffers. Bigger answers fail with ErrTooLarge instead of
+// being cut: large files go through Stream.
+var maxBody = 64 << 20
+
+// ErrTooLarge is returned by Do when a body is bigger than it buffers (64 MiB).
+var ErrTooLarge = errors.New("response too large to buffer")
+
+// prepare clones req for tier 1 with the stored session of its domain.
+func prepare(ctx context.Context, req *http.Request, sess *Session) *http.Request {
 	r := req.Clone(ctx)
 	if r.Header.Get("User-Agent") == "" {
 		r.Header.Set("User-Agent", DefaultUserAgent)
@@ -157,29 +165,40 @@ func (c *Client) send(ctx context.Context, req *http.Request, sess *Session) (*h
 			r.AddCookie(&http.Cookie{Name: ck.Name, Value: ck.Value})
 		}
 	}
-	resp, err := c.tier1().Do(r)
+	return r
+}
+
+// send runs req on tier 1 with the stored session of its domain, buffering the body.
+func (c *Client) send(ctx context.Context, req *http.Request, sess *Session) (*http.Response, []byte, error) {
+	resp, err := c.tier1().Do(prepare(ctx, req, sess))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, RedactErr(err)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBody)+1))
 	resp.Body.Close()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, RedactErr(err)
+	}
+	if len(body) > maxBody {
+		return nil, nil, fmt.Errorf("%s: %w", Redact(req.URL.String()), ErrTooLarge)
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, body, nil
 }
 
+func (c *Client) session(ctx context.Context, domain string) *Session {
+	if c.Sessions != nil {
+		if s, ok := c.Sessions.Load(ctx, domain); ok && time.Now().Before(s.Expires) {
+			return &s
+		}
+	}
+	return nil
+}
+
 // Do implements core.Fetcher.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	domain := req.URL.Hostname()
-	var sess *Session
-	if c.Sessions != nil {
-		if s, ok := c.Sessions.Load(ctx, domain); ok && time.Now().Before(s.Expires) {
-			sess = &s
-		}
-	}
-	resp, body, err := c.send(ctx, req, sess)
+	resp, body, err := c.send(ctx, req, c.session(ctx, domain))
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +207,7 @@ func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, err
 	}
 	sol, err := c.Solver.Solve(ctx, req.URL.String())
 	if err != nil {
-		return nil, fmt.Errorf("%s is behind a challenge and the solver failed: %w", domain, err)
+		return nil, fmt.Errorf("%s is behind a challenge and the solver failed: %w", domain, RedactErr(err))
 	}
 	ttl := c.ClearanceTTL
 	if ttl == 0 {
@@ -209,8 +228,89 @@ func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, err
 		Request: req}, nil
 }
 
+// Stream sends a GET for a large file without buffering it and without an overall timeout:
+// the body is cut only when nothing arrives for StreamIdle. The stored session of the domain
+// is used; a challenge is solved once through Do and the request sent again.
+// The caller closes the body.
+func (c *Client) Stream(ctx context.Context, req *http.Request) (*http.Response, error) {
+	domain := req.URL.Hostname()
+	resp, err := streamOnce(ctx, req, c.session(ctx, domain))
+	if err != nil || c.Solver == nil || req.Method != http.MethodGet || !challengeStatus(resp) {
+		return resp, err
+	}
+	resp.Body.Close()
+	r, err := c.Do(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	r.Body.Close()
+	return streamOnce(ctx, req, c.session(ctx, domain))
+}
+
+// StreamIdle is how long Stream waits for the next bytes of a body.
+var StreamIdle = 2 * time.Minute
+
+// bulk is the client of Stream: timeouts for connecting and for the headers, none for the body.
+var bulk = &http.Client{Transport: &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	TLSHandshakeTimeout:   30 * time.Second,
+	ResponseHeaderTimeout: time.Minute,
+	IdleConnTimeout:       90 * time.Second,
+	ForceAttemptHTTP2:     true,
+}}
+
+func streamOnce(ctx context.Context, req *http.Request, sess *Session) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	resp, err := bulk.Do(prepare(ctx, req, sess))
+	if err != nil {
+		cancel()
+		return nil, RedactErr(err)
+	}
+	resp.Body = &idleBody{rc: resp.Body, cancel: cancel, t: time.AfterFunc(StreamIdle, cancel)}
+	return resp, nil
+}
+
+// idleBody cancels the request when no bytes arrive for StreamIdle.
+type idleBody struct {
+	rc     io.ReadCloser
+	cancel context.CancelFunc
+	t      *time.Timer
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	n, err := b.rc.Read(p)
+	if n > 0 {
+		b.t.Reset(StreamIdle)
+	}
+	return n, RedactErr(err)
+}
+
+func (b *idleBody) Close() error {
+	b.t.Stop()
+	b.cancel()
+	return b.rc.Close()
+}
+
+func challengeStatus(resp *http.Response) bool {
+	if resp.StatusCode != 403 && resp.StatusCode != 503 && resp.StatusCode != 429 {
+		return false
+	}
+	return strings.Contains(resp.Header.Get("Server"), "cloudflare") || resp.Header.Get("cf-mitigated") != "" ||
+		strings.Contains(resp.Header.Get("Server"), "ddos-guard")
+}
+
+// RedactErr hides secrets in the URL of a *url.Error (net/http puts the whole request URL,
+// API key included, in its errors). Other errors are returned as they are.
+func RedactErr(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		ue.URL = Redact(ue.URL)
+	}
+	return err
+}
+
 // Redact hides secrets in a URL before it is logged: query values whose name looks like a
-// key, token or passkey, and the user information.
+// key, token or passkey, Telegram bot tokens in the path, and the user information.
 func Redact(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -221,6 +321,12 @@ func Redact(raw string) string {
 	}
 	if u.User != nil {
 		u.User = url.User("***")
+	}
+	if i := strings.Index(u.Path, "/bot"); i >= 0 { // api.telegram.org/bot<token>/method
+		rest := u.Path[i+4:]
+		if j := strings.IndexByte(rest, '/'); j > 0 {
+			u.Path, u.RawPath = u.Path[:i+4]+"***"+rest[j:], ""
+		}
 	}
 	q := u.Query()
 	for k := range q {

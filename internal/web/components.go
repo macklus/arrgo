@@ -3,11 +3,12 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/macklus/arrgo/internal/core"
-	"github.com/macklus/arrgo/internal/kit/schedule"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 
 	"github.com/labstack/echo/v5"
 

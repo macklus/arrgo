@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
 )
@@ -86,6 +88,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 		c.Called()
 	}
 	resp, err := hc.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return fmt.Errorf("tmdb %s: %w", path, err)
 	}
@@ -98,8 +101,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 	case resp.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("tmdb %s: %w", path, core.ErrNotFound)
 	case resp.StatusCode == http.StatusTooManyRequests:
-		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return &core.RetryAfterError{After: time.Duration(max(after, 1)) * time.Second, Err: fmt.Errorf("tmdb rate limit")}
+		return &core.RetryAfterError{After: core.RetryAfter(resp.Header.Get("Retry-After"), time.Second), Err: fmt.Errorf("tmdb rate limit")}
 	case resp.StatusCode >= 400:
 		return fmt.Errorf("tmdb %s: HTTP %d", path, resp.StatusCode)
 	}

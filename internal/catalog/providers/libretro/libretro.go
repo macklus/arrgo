@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
@@ -71,6 +73,7 @@ func (c *Client) open(ctx context.Context, path string) (io.ReadCloser, error) {
 		hc = http.DefaultClient
 	}
 	resp, err := hc.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return nil, fmt.Errorf("libretro: %s: %w", path, err)
 	}

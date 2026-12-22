@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/pack"
+
 	"github.com/a-h/templ"
 	"github.com/alexedwards/scs/v2"
 	"github.com/labstack/echo/v5"
@@ -33,6 +35,7 @@ import (
 
 const (
 	sessUserID = "uid"
+	sessPwTag  = "pw" // pwTag of the user when the session started
 	ctxUser    = "user"
 	csrfKey    = "csrf"
 )
@@ -133,6 +136,13 @@ func New(o Options) *Server {
 			return nil
 		},
 	}))
+	// Forms and API bodies are small; only an uploaded index pack is big (compressed, at most
+	// the uncompressed limit of a pack). Without a limit a client could send gigabytes before
+	// the login is even checked.
+	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{LimitBytes: 4 << 20,
+		Skipper: func(c *echo.Context) bool { return c.Request().URL.Path == "/settings/packs/import" }}))
+	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{LimitBytes: pack.MaxPackBytes,
+		Skipper: func(c *echo.Context) bool { return c.Request().URL.Path != "/settings/packs/import" }}))
 	e.Use(middleware.Secure())
 	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
 		Skipper: func(c *echo.Context) bool { return c.Request().URL.Path == "/events" },
@@ -276,14 +286,8 @@ func (s *Server) requireUser(min auth.Role) echo.MiddlewareFunc {
 				c.Set(ctxUser, openUser)
 				return next(c)
 			}
-			uid := s.Sessions.GetInt64(ctx, sessUserID)
-			if uid == 0 {
-				return c.Redirect(http.StatusSeeOther, "/login")
-			}
-			// Reload the user on every request: role changes and disabling apply at once.
-			u, err := s.App.UserByID(ctx, uid)
-			if err != nil || u.Disabled {
-				_ = s.Sessions.Destroy(ctx)
+			u, ok := s.sessionUser(ctx)
+			if !ok {
 				return c.Redirect(http.StatusSeeOther, "/login")
 			}
 			if !auth.Role(u.Role).Can(min) {
@@ -305,6 +309,9 @@ func (s *Server) requireAPIToken(next echo.HandlerFunc) echo.HandlerFunc {
 			if s.authMode(c.Request().Context()) == AuthOpen {
 				if !s.hostAllowed(c.Request().Host) {
 					return openHostError
+				}
+				if crossSite(c.Request()) {
+					return echo.NewHTTPError(http.StatusForbidden, "cross-site API request refused: send an API key")
 				}
 				c.Set(ctxUser, openUser) // no login: the API is open too
 				return next(c)

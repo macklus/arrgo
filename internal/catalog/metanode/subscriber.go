@@ -5,13 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/macklus/arrgo/internal/kit/schedule"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/macklus/arrgo/internal/kit/fetch"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 
 	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/core"
@@ -39,6 +41,7 @@ func (s *Subscriber) get(ctx context.Context, u string) (io.ReadCloser, error) {
 		resp, err = s.Fetch.Do(ctx, req)
 	} else {
 		resp, err = (&http.Client{Timeout: 10 * time.Minute}).Do(req)
+		err = fetch.RedactErr(err)
 	}
 	if err != nil {
 		return nil, err

@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -24,3 +26,15 @@ func (e *RetryAfterError) Error() string {
 }
 
 func (e *RetryAfterError) Unwrap() error { return e.Err }
+
+// RetryAfter reads an HTTP Retry-After header in seconds, kept between floor and a day:
+// a missing or huge value (which would overflow to a negative wait) never makes a caller
+// retry at once.
+func RetryAfter(header string, floor time.Duration) time.Duration {
+	s, _ := strconv.ParseInt(strings.TrimSpace(header), 10, 64)
+	const day = 24 * time.Hour
+	if s > int64(day/time.Second) {
+		return day
+	}
+	return max(time.Duration(s)*time.Second, floor)
+}

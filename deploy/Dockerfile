@@ -8,8 +8,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
+# htmx is served to every browser: the pinned file must match its checksum.
 RUN test -s internal/web/views/static/htmx.min.js \
- || wget -qO internal/web/views/static/htmx.min.js https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js
+ || wget -qO internal/web/views/static/htmx.min.js https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js; \
+ echo "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447  internal/web/views/static/htmx.min.js" | sha256sum -c -
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 # arrgo's TMDB key comes from a BuildKit secret (not stored in the image history):

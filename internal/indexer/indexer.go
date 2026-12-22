@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -418,7 +419,14 @@ func backoff(min, max time.Duration, failures int) time.Duration {
 }
 
 // PollOnce polls one source, stores and announces the items. It returns how many arrived.
-func (m *Manager) PollOnce(ctx context.Context, p *poller) (int, error) {
+func (m *Manager) PollOnce(ctx context.Context, p *poller) (n int, err error) {
+	// Sources parse remote data: a panic there is this source's error, not the end of arrgo.
+	defer func() {
+		if r := recover(); r != nil {
+			m.Log.Error("source panicked", "source", p.comp.Name, "panic", r, "stack", string(debug.Stack()))
+			n, err = 0, fmt.Errorf("internal error while reading the source: %v", r)
+		}
+	}()
 	cursor, err := m.Index.Cursor(ctx, p.comp.ID)
 	if err != nil {
 		return 0, err
@@ -556,6 +564,13 @@ func (m *Manager) reparse(ctx context.Context) {
 }
 
 func (m *Manager) reparsePass(ctx context.Context) {
+	// The kind a source is forced to (games, say) applies again, as on the first parse.
+	kinds := map[int64]core.MediaKind{}
+	m.mu.Lock()
+	for id, p := range m.pollers {
+		kinds[id] = p.kind
+	}
+	m.mu.Unlock()
 	for ctx.Err() == nil {
 		stale, err := m.Index.Stale(ctx, parse.CurrentVersion(), 1000)
 		if err != nil || len(stale) == 0 {
@@ -564,7 +579,7 @@ func (m *Manager) reparsePass(ctx context.Context) {
 		items := make([]core.Item, len(stale))
 		each(len(stale), func(i int) {
 			items[i] = stale[i].Item
-			if p, ok := m.parse(stale[i].Title, 0, ""); ok {
+			if p, ok := m.parse(stale[i].Title, 0, kinds[stale[i].SourceID]); ok {
 				items[i].Parsed = p
 			} else {
 				items[i].Parsed = core.Parsed{Title: stale[i].Title}

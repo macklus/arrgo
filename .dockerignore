@@ -4,3 +4,5 @@ tmp
 config
 data
 *_templ.go
+.env
+*.session

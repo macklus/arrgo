@@ -45,8 +45,11 @@ HTMX := internal/web/views/static/htmx.min.js
 
 assets: $(HTMX) ## download pinned htmx
 
+HTMX_SHA256 := e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447
+
 $(HTMX):
-	curl -sSfL -o $@ https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js
+	curl -sSfL -o $@.tmp https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js
+	echo "$(HTMX_SHA256)  $@.tmp" | sha256sum -c - && mv $@.tmp $@
 
 check: generate assets ## gofmt + vet + tests
 	@test -z "$$(gofmt -l cmd internal | grep -v '_templ.go')" || (gofmt -l cmd internal | grep -v '_templ.go'; echo "gofmt: unformatted files"; exit 1)

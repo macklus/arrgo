@@ -18,12 +18,16 @@ The setup asks whether arrgo requires a login (see [getting started](getting-sta
   The administrator cannot be demoted, disabled or deleted.
 - **Login off (open access).** Nobody logs in: every visitor, and every API call without a token,
   acts as the administrator. There are no accounts (no Account page, no logout). Use it only on a
-  trusted network.
+  trusted network. API calls that change something without a token are refused when a browser
+  sends them from another web site (so a page you visit cannot drive arrgo); scripts such as
+  `curl` are not affected, and a token always works.
 
 **Settings → Users → Access** switches between them. Turning the login on asks for the administrator
 (or creates it when there is none); turning it off asks for confirmation.
 
 Every user changes their own password and manages their API tokens in **Account** (`/account`).
+Changing a password, or an admin resetting it, logs that user out everywhere else; the browser
+where it was changed stays logged in. Wrong current passwords are throttled like failed logins.
 
 ## Requests
 

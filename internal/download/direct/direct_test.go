@@ -6,11 +6,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/download"
+	"github.com/macklus/arrgo/internal/kit/fetch"
 )
 
 func wait(t *testing.T, c *Client, id string) core.Progress {
@@ -82,5 +85,42 @@ func TestHTTPError(t *testing.T) {
 	id, _ := c.Add(context.Background(), core.Release{Item: core.Item{Ref: core.SourceRef(srv.URL + "/x.mkv")}})
 	if p := wait(t, c, id); !p.Failed {
 		t.Fatalf("404 should fail: %+v", p)
+	}
+}
+
+// A connection cut in the middle is resumed, never taken as the whole file; a file name
+// that would leave the folder is not used.
+func TestCutConnectionAndUnsafeName(t *testing.T) {
+	content := strings.Repeat("abcdefghij", 1000)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Disposition", `attachment; filename=".."`)
+		if calls == 1 {
+			w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+			w.Write([]byte(content[:3000]))
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		http.ServeContent(w, r, "", time.Now(), strings.NewReader(content))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	c := &Client{Dir: dir, Fetch: &fetch.Client{Plain: http.DefaultClient}}
+	id, err := c.Add(context.Background(), core.Release{Item: core.Item{Ref: core.SourceRef(srv.URL + "/get")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wait(t, c, id)
+	if !p.Done || filepath.Dir(p.Path) != filepath.Join(dir, id) || filepath.Base(p.Path) != "get" {
+		t.Fatalf("progress %+v", p)
+	}
+	if b, _ := os.ReadFile(p.Path); string(b) != content {
+		t.Fatalf("content: %d bytes", len(b))
+	}
+	for _, n := range []string{"..", ".", "/", "", ".hidden", "a\x00b"} {
+		if download.SafeFileName(n) != "" {
+			t.Errorf("SafeFileName(%q) accepted", n)
+		}
 	}
 }

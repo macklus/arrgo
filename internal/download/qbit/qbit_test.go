@@ -18,7 +18,6 @@ const torrentFile = "d8:announce3:url4:infod6:lengthi5e4:name5:a.mkv12:piece len
 
 type fakeQbit struct {
 	mu       sync.Mutex
-	loggedIn bool
 	added    map[string]string // field → value of the last add
 	state    string
 	progress float64
@@ -155,5 +154,27 @@ func TestMagnetBase32(t *testing.T) {
 	}
 	if _, err := InfoHash([]byte("garbage")); err == nil {
 		t.Fatal("garbage is not a torrent")
+	}
+}
+
+// A hash hidden in another parameter, or a reference qBittorrent reads as "every torrent",
+// never reaches the client.
+func TestMagnetHashOnlyFromXT(t *testing.T) {
+	real := strings.Repeat("ab", 20)
+	for magnet, want := range map[string]string{
+		"magnet:?dn=xxt=urn:btih:all&xt=urn:btih:" + real:          real,
+		"magnet:?xt=urn:btih:all":                                  "",
+		"magnet:?dn=xt%3Durn%3Abtih%3A" + strings.Repeat("cd", 20): "",
+		"magnet:?xt=urn:btih:" + strings.ToUpper(real) + "&tr=x":   real,
+	} {
+		if got := MagnetHash(magnet); got != want {
+			t.Errorf("MagnetHash(%q) = %q, want %q", magnet, got, want)
+		}
+	}
+	c := &Client{URL: "http://127.0.0.1:1"}
+	for _, ref := range []string{"all", real + "|" + real, ""} {
+		if err := c.Remove(context.Background(), ref, true); err == nil || !strings.Contains(err.Error(), "not an info-hash") {
+			t.Errorf("Remove(%q): %v", ref, err)
+		}
 	}
 }

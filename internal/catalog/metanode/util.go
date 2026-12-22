@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/catalog/metadb"
 )
 
@@ -84,6 +86,7 @@ func doOnce(ctx context.Context, client *http.Client, method, url string, header
 		req.Header.Set(header[i], header[i+1])
 	}
 	resp, err := client.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return nil, true, err
 	}

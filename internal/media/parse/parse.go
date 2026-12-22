@@ -547,18 +547,24 @@ func tidyTitle(t string) string {
 	return strings.TrimSpace(strings.Trim(reSpaces.ReplaceAllString(t, " "), " -(["))
 }
 
+var (
+	reHiRes = regexp.MustCompile(`24[\s-]?bit|hi[\s-]?res|24-(44|48|88|96|176|192)`)
+	reV0    = regexp.MustCompile(`\bv0\b`)
+	reV2    = regexp.MustCompile(`\bv2\b`)
+)
+
 // MusicQuality maps a title to a quality of quality.MusicScale ("" if unknown).
 func MusicQuality(t string) string {
 	l := strings.ToLower(t)
 	hasFLAC := strings.Contains(l, "flac") || strings.Contains(l, "lossless") || strings.Contains(l, "alac")
 	switch {
-	case hasFLAC && (regexp.MustCompile(`24[\s-]?bit|hi[\s-]?res|24-(44|48|88|96|176|192)`).MatchString(l)):
+	case hasFLAC && (reHiRes.MatchString(l)):
 		return "FLAC-24bit"
 	case hasFLAC:
 		return "FLAC"
-	case strings.Contains(l, "320") || regexp.MustCompile(`\bv0\b`).MatchString(l):
+	case strings.Contains(l, "320") || reV0.MatchString(l):
 		return "MP3-320"
-	case strings.Contains(l, "mp3") || strings.Contains(l, "192") || strings.Contains(l, "256") || regexp.MustCompile(`\bv2\b`).MatchString(l):
+	case strings.Contains(l, "mp3") || strings.Contains(l, "192") || strings.Contains(l, "256") || reV2.MatchString(l):
 		return "MP3-192"
 	}
 	return ""

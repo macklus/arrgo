@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/klauspost/compress/zstd"
 	"modernc.org/sqlite"
 )
@@ -270,6 +272,7 @@ func get(ctx context.Context, client *http.Client, url string) (io.ReadCloser, e
 		return nil, err
 	}
 	resp, err := client.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return nil, err
 	}

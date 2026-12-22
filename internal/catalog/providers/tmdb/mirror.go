@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/core"
 )
 
@@ -47,6 +49,7 @@ func (c *Client) ExportIDs(ctx context.Context, base string, kind core.MediaKind
 		hc = &http.Client{Timeout: 10 * time.Minute}
 	}
 	resp, err := hc.Do(req)
+	err = fetch.RedactErr(err)
 	if err != nil {
 		return nil, fmt.Errorf("tmdb export: %w", err)
 	}

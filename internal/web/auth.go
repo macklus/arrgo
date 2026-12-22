@@ -1,6 +1,9 @@
 package web
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strconv"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -50,13 +54,10 @@ func (s *Server) loginSubmit(c *echo.Context) error {
 	if err == nil && !u.Disabled {
 		hash = u.PasswordHash()
 	}
-	select {
-	case s.hashing <- struct{}{}:
-	case <-ctx.Done():
-		return ctx.Err()
+	ok, cerr := s.checkPassword(ctx, pw, hash)
+	if cerr != nil {
+		return cerr
 	}
-	ok, _ := auth.CheckPassword(pw, hash)
-	<-s.hashing
 	ok = ok && err == nil && !u.Disabled
 	if !ok {
 		s.Log.Info("login failed", "user", user, "ip", ip)
@@ -72,11 +73,51 @@ func (s *Server) startSession(c *echo.Context, uid int64) error { return s.start
 
 func (s *Server) startSessionTo(c *echo.Context, uid int64, to string) error {
 	ctx := c.Request().Context()
+	u, err := s.App.UserByID(ctx, uid)
+	if err != nil {
+		return err
+	}
 	if err := s.Sessions.RenewToken(ctx); err != nil { // prevents session fixation
 		return err
 	}
 	s.Sessions.Put(ctx, sessUserID, uid)
+	s.Sessions.Put(ctx, sessPwTag, pwTag(u.PasswordHash()))
 	return c.Redirect(http.StatusSeeOther, to)
+}
+
+// pwTag identifies a password hash without revealing it. A session holds the tag of its
+// user's password: a password change ends the other sessions, and a session never passes to
+// a later user that reuses the id of a deleted one.
+func pwTag(hash string) string {
+	h := sha256.Sum256([]byte(hash))
+	return hex.EncodeToString(h[:8])
+}
+
+// sessionUser loads the user of the session. The user is reloaded on every request: role
+// changes and disabling apply at once.
+func (s *Server) sessionUser(ctx context.Context) (store.User, bool) {
+	uid := s.Sessions.GetInt64(ctx, sessUserID)
+	if uid == 0 {
+		return store.User{}, false
+	}
+	u, err := s.App.UserByID(ctx, uid)
+	if err != nil || u.Disabled || s.Sessions.GetString(ctx, sessPwTag) != pwTag(u.PasswordHash()) {
+		_ = s.Sessions.Destroy(ctx)
+		return store.User{}, false
+	}
+	return u, true
+}
+
+// checkPassword runs argon2id with bounded concurrency: each check takes 64 MiB.
+func (s *Server) checkPassword(ctx context.Context, pw, hash string) (bool, error) {
+	select {
+	case s.hashing <- struct{}{}:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	defer func() { <-s.hashing }()
+	ok, _ := auth.CheckPassword(pw, hash)
+	return ok, nil
 }
 
 func (s *Server) logout(c *echo.Context) error {

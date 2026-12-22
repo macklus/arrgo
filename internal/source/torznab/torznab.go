@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/fetch"
+
 	"github.com/macklus/arrgo/internal/core"
 )
 
@@ -149,8 +151,7 @@ func (s *Source) get(ctx context.Context, v url.Values) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %w", s.Name(), err)
 	}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return nil, &core.RetryAfterError{After: time.Duration(max(after, 60)) * time.Second, Err: fmt.Errorf("%s: HTTP %d", s.Name(), resp.StatusCode)}
+		return nil, &core.RetryAfterError{After: core.RetryAfter(resp.Header.Get("Retry-After"), time.Minute), Err: fmt.Errorf("%s: HTTP %d", s.Name(), resp.StatusCode)}
 	}
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("%s: HTTP %d", s.Name(), resp.StatusCode)
@@ -169,7 +170,8 @@ func (s *Source) get(ctx context.Context, v url.Values) ([]byte, error) {
 type plain struct{}
 
 func (plain) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
-	return (&http.Client{Timeout: 60 * time.Second}).Do(req.WithContext(ctx))
+	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req.WithContext(ctx))
+	return resp, fetch.RedactErr(err)
 }
 
 type rssXML struct {
