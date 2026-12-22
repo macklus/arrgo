@@ -116,6 +116,7 @@ Decision: notifiers are components (`notifiers` table, migration app/0004) with 
 ## 2026-12-06 — One Telegram account per instance
 Decision: a single user account ("main", session `/config/telegram/main.session`) serves every Telegram source and the native downloader. api_id/api_hash come from config.yaml or, if absent, from the web settings.
 Rejected: several accounts per instance (more UI and per-source account selection for little gain now).
+Superseded on 2026-12-22 by "Download sources and several Telegram accounts".
 
 ## 2026-12-06 — Telegram behind an own interface
 Decision: `telegram.API` covers login, resolve, history, messages, download and push updates; `GotdAPI` implements it with gotd/td, `telegram.Fake` backs every test. Resolved channels (with their per-account access hash) are cached in app.db settings because resolving usernames is heavily rate limited.
@@ -190,6 +191,7 @@ Rejected: Docker Hub (needs an account and secrets); building on every push to m
 ## 2026-12-07 — Telegram settings as a three-step wizard
 Context: the user asked that Settings → Telegram first ask for api_id and api_hash, then only the phone/code/verification login, then only "Logged in as" until logout.
 Decision: the step is derived from the state, not stored: no credentials → step 1; credentials but no authorized session (or a login in progress) → step 2; authorized → step 3. Saving requires both values and restarts the Telegram client so new credentials apply. Logout deletes the session and clears the stored api_hash (the api_id stays as a suggestion), which returns to step 1. Before logging in, "Change api_id and api_hash" clears the hash too; it is hidden when the credentials come from config.yaml, which the web cannot change.
+Superseded on 2026-12-22: each account has its own page with the login steps, and logging out keeps the account and its application ("Download sources and several Telegram accounts").
 
 ## 2026-12-07 — Live item count while a source polls
 Context: the user asked that after **Poll now** the item count refresh every 5 seconds so progress is visible.
@@ -198,7 +200,7 @@ Rejected: server-sent events for the count (more moving parts for one number); p
 
 ## 2026-12-07 — Available page
 Context: the user asked for a main menu entry next to Calendar to see what is available, with filters by source.
-Decision: `/available` (viewer role) lists index.db items through `Index.Browse` (source, kind, FTS title, limit/offset), ordered by id descending (arrival order, uses the rowid; `published_at` is often empty and would need a sort over the whole table). Source pills carry the per-source counts already used by Settings → Sources. Read-only for now: grabbing from this list is left for later.
+Decision: `/available` (viewer role) lists index.db items through `Index.Browse` (source, kind, FTS title, limit/offset), ordered by id descending (arrival order, uses the rowid; `published_at` is often empty and would need a sort over the whole table). Source pills carry the per-source counts already used by Settings → Download sources. Read-only for now: grabbing from this list is left for later.
 
 ## 2026-12-07 — Load all (backfill) for sources
 Context: the user asked for an option next to Poll now to load all the content a source already had, warning that it can take long and be rate-limited.
@@ -268,7 +270,7 @@ Decision: `catalog.autostart` (comma separated, so `ARRGO_CATALOG_AUTOSTART` wor
 A real run (fresh /config, both prebuilt catalogs: MusicBrainz 4.7 M release groups in 7.5 min, Open Library 9.6 M books in 9.5 min, about 105 MB RSS) showed that the start-up scan of music and books, postponed while their catalogs were installed, only ran at the next periodic scan (6 hours): the scanner now remembers postponed root folders and scans them as soon as the catalog's first indexing ends (`Scanner.ScanPostponed`). The `-wal`/`-shm` files SQLite leaves next to the downloaded database are removed with it.
 Rejected: downloading the prebuilt catalog of every enabled catalog at each start (would replace data the hourly updates already keep current); a list key (not settable from the environment).
 
-## 2026-12-10 — Settings → Providers with metadata provider tiles
+## 2026-12-10 — Settings → Metadata providers with metadata provider tiles
 Context: the user asked to rename Connectors to Providers, with Metadata providers as the first tab explaining what they are for, one big square button per provider (logo, name below) filling the row, a green border when connected and an amber one with "Click to connect" when not, and a panel below that asks what is needed and, on save, starts working. The user wrote the labels in Spanish; the UI stays in English as the project rules require ("Providers", "Metadata providers", "Click to connect").
 Decision: the section pill points to `/settings/providers`; the subnav lists Metadata providers then Sources (URLs unchanged). Tiles are links to `?p=<provider>` that htmx swaps in place (`hx-select="#providers"`, URL pushed), so they also work without JavaScript; the panel is server-rendered. Connected means the catalog is enabled or, for TMDB, a key is in use (own, config or the shared key with IMDb connected). **Connect** does everything in one POST: options saved, catalog enabled, first indexing started (prebuilt when "Download it already indexed" is ticked, the default where published); a catalog already indexed is just enabled again. TMDB's panel asks for the own key; the TMDB catalog is an extra tick (about 10 hours). **Disconnect** turns the catalog off and keeps its database. Tile colours use the design tokens `--ok` and `--upg` (the design's warning colour) in `app.css`; four columns, two on phones.
 Logos: `static/providers/<provider>.svg` are simple marks drawn for arrgo in each provider's colours, not the official logos (their brand terms vary; IMDb's is restrictive). Dropping an official SVG with the same name replaces one.
@@ -288,7 +290,7 @@ Rejected: a file watcher (air or similar: another tool in the image and restarts
 ## 2026-12-14 — Live metadata providers
 Context: the user asked to add every free metadata provider from a list proposed for all kinds (TheTVDB excluded: it needs a paid subscription or licence; ISBNdb is paid; Spotify left out because its developer terms restrict using its metadata outside Spotify playback; comics and audiobooks would be new media kinds, a scope change).
 Decision: live providers have one of three roles. **Search** (TVmaze, AniList, MyAnimeList, AniDB, Discogs, Deezer, Google Books, Hardcover, BookBrainz) implement `core.MetadataProvider` plus `core.IDKeyer`: their ids live under their own key in `Entity.IDs`, and `metadata.Chain` only sends them ids written `<key>:<id>`, so a TVmaze number is never taken for a TMDB one; bare ids and the old prefixes (tmdb, imdb, mbid, olid, isbn, passed bare through `metadata.GetID`) never reach them. They come after the catalogs and TMDB (first with results wins); `<key>: text` in a search goes only to that provider, and keyed lookup results carry `Extra["lookup_key"]` so the add forms use `metadata.Key`. Series without a TMDB id refresh by their keyed id. **Enrich** (Fanart.tv, OMDb, Last.fm, TheAudioDB, ListenBrainz, Wikidata, Anime-Lists) implement `core.Enricher`; the chain runs them after every successful `Get` and they only fill empty values (`metadata.Fill`); failures are ignored. New extra keys: rating_imdb, imdb_votes, rating_rt, rating_metacritic, rated, awards, genres, bio, listeners, popularity, lastfm_listeners, lastfm_playcount, label, catno, series, series_position, pages, publisher, language; new image keys: logo, clearart, banner, thumb. `Extra["tags"]` stays the user's. **Lists**: Trakt import lists (list, watchlist, popular, trending; public data, client id only); entries need a tmdb id (details from TMDB).
-Each provider is a package under `internal/catalog/<name>` exposing `Info` (label, kinds, role, about, signup URL, terms, fields) and `New(base, cache, creds)`. Settings → Providers shows them as tiles under Movies and series, Anime, Music, Books and Several kinds; state and keys are settings `provider.<name>.enabled|<field>`; providers are always in the chain behind a gate (`metadata.Gate`/`EnrichGate`) that answers `ErrNotConfigured` while off, so connecting needs no restart. Secrets are never rendered; an empty field keeps the saved one. `JSONGetter` gained `Auth` (credentials outside the cache key), `Post` (GraphQL), `GetRaw` (XML, gzip) and `Check` (errors sent with HTTP 200 — GraphQL, OMDb — are returned and not cached).
+Each provider is a package under `internal/catalog/<name>` exposing `Info` (label, kinds, role, about, signup URL, terms, fields) and `New(base, cache, creds)`. Settings → Metadata providers shows them as tiles under Movies and series, Anime, Music, Books and Several kinds; state and keys are settings `provider.<name>.enabled|<field>`; providers are always in the chain behind a gate (`metadata.Gate`/`EnrichGate`) that answers `ErrNotConfigured` while off, so connecting needs no restart. Secrets are never rendered; an empty field keeps the saved one. `JSONGetter` gained `Auth` (credentials outside the cache key), `Post` (GraphQL), `GetRaw` (XML, gzip) and `Check` (errors sent with HTTP 200 — GraphQL, OMDb — are returned and not cached).
 No local catalogs for them for now (only TVmaze, Discogs, AniDB titles, ListenBrainz and BookBrainz publish dumps or full listings): they are asked live with answers cached a day (searches) or a week (details). Logos are simple marks drawn for arrgo, like the existing ones.
 Unverified: several official docs refused automated fetches (Discogs, Last.fm, Deezer, AniList, MAL, AniDB, Fanart.tv, Trakt); those clients follow the known APIs and are tested against fakes only. AniDB's imdb/tmdb resource codes (43/44) are unconfirmed (the ids stay empty if wrong).
 Rejected: merging the results of every search provider (duplicates of the same title with different ids); enrichers overwriting the main provider; storing keys in config.yaml only (the panel is where users connect providers).
@@ -510,3 +512,32 @@ Findings and what is still open: `docs/dev/REVIEW.md`, section "Review 2026-12-2
   name through `env`. `x/crypto/openpgp` (pulled in by xtractr for RPM) has no fix; it is only
   initialised, never used.
 
+
+## 2026-12-22 — Download sources and several Telegram accounts
+
+- **Sections.** Settings → Providers is now **Metadata providers**; Sources and Telegram are one
+  section, **Download sources**. Its page has a tile per kind of source (logos in
+  `static/sources/`, drawn for arrgo like the provider marks) and every source in a compact table;
+  each kind has a page (`/settings/sources/<type>`) with what it is, what it still needs, its
+  sources and its add button. Kinds are presented by `views.SourceKinds` (label, words, add button,
+  nouns); the source types keep only their settings. `/settings/telegram` redirects (301) to
+  `/settings/sources/telegram`. Saving, deleting and reading a source come back to the page they were
+  made from (`back`, only under `/settings/sources`), else to the page of its kind.
+- **Several Telegram accounts.** Table `telegram_accounts` (app/0012; AUTOINCREMENT so an id is never
+  given again: channels and cached access hashes are keyed by it). Each account has a session file
+  (`account-<id>.session`) and an optional application (empty: config.yaml's). `telegram.Accounts`
+  builds one client per account on first use and merges their push updates; `telegram.Picker`
+  (implemented by `Accounts` and by a single `Peers`, which keeps the tests of the source, the
+  downloader and the packs as they were) chooses the account: a channel source by its `account`
+  setting, a `tg://` download and an index pack by the first account that has seen the channel (the
+  references do not change, so indexed items stay valid), else the default (first) account.
+- **Upgrade.** The migration turns the web-entered application of the single account into account 1
+  with `main.session`; with config.yaml credentials, start-up adopts `main.session` as account 1.
+  Account 1 keeps the unprefixed `tg_peer:` keys; other accounts prefix them with `tg<id>:`.
+  Channels without an account are given the default one at start-up.
+- **Rules.** A channel cannot be added until an account exists, and must name an existing account.
+  An account that reads channels cannot be deleted. Logging out keeps the account (log in again);
+  deleting logs it out and removes its session file. A source whose account is gone fails with
+  `ErrNoAccount` instead of reading with another account.
+- Rejected: putting the account in `tg://` references (every indexed item and pack would change, and
+  two accounts in the same channel can both download it).

@@ -19,7 +19,7 @@ import (
 // DefaultURL is the Wikidata Query Service SPARQL endpoint.
 const DefaultURL = "https://query.wikidata.org/sparql"
 
-// Info describes the provider for Settings → Providers.
+// Info describes the provider for Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:  "wikidata",
 	Label: "Wikidata",

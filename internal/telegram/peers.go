@@ -22,6 +22,9 @@ type KV interface {
 type Peers struct {
 	API   API
 	Store KV
+	// Prefix keeps the entries of each account apart in app.db ("" for the first account,
+	// which also holds the entries stored before arrgo had several accounts).
+	Prefix string
 
 	mu   sync.Mutex
 	byID map[int64]Channel
@@ -36,8 +39,8 @@ func (p *Peers) remember(ctx context.Context, ref string, ch Channel) {
 	p.mu.Unlock()
 	if p.Store != nil {
 		b, _ := json.Marshal(ch)
-		_ = p.Store.SetSetting(ctx, "tg_peer:"+ref, string(b))
-		_ = p.Store.SetSetting(ctx, "tg_peer_id:"+strconv.FormatInt(ch.ID, 10), string(b))
+		_ = p.Store.SetSetting(ctx, p.Prefix+"tg_peer:"+ref, string(b))
+		_ = p.Store.SetSetting(ctx, p.Prefix+"tg_peer_id:"+strconv.FormatInt(ch.ID, 10), string(b))
 	}
 }
 
@@ -46,7 +49,7 @@ func (p *Peers) stored(ctx context.Context, key string) (Channel, bool) {
 	if p.Store == nil {
 		return ch, false
 	}
-	v := p.Store.Setting(ctx, key, "")
+	v := p.Store.Setting(ctx, p.Prefix+key, "")
 	return ch, v != "" && json.Unmarshal([]byte(v), &ch) == nil && ch.ID != 0
 }
 
@@ -83,6 +86,24 @@ func (p *Peers) ByID(ctx context.Context, id int64) (Channel, error) {
 	return p.Resolve(ctx, strconv.FormatInt(id, 10))
 }
 
+// Known reports whether this account has already seen the channel, without asking Telegram.
+func (p *Peers) Known(ctx context.Context, id int64) bool {
+	p.mu.Lock()
+	_, ok := p.byID[id]
+	p.mu.Unlock()
+	if ok {
+		return true
+	}
+	_, ok = p.stored(ctx, "tg_peer_id:"+strconv.FormatInt(id, 10))
+	return ok
+}
+
+// ForAccount makes a single account a Picker: it is every account.
+func (p *Peers) ForAccount(int64) *Peers { return p }
+
+// ForChannel makes a single account a Picker: it reads every channel.
+func (p *Peers) ForChannel(context.Context, int64) *Peers { return p }
+
 // WrapFlood turns FLOOD_WAIT into core.RetryAfterError so pollers back off as asked.
 func WrapFlood(err error) error {
 	var fw *FloodWaitError
@@ -98,7 +119,7 @@ func IsPackMessage(m Message) bool {
 }
 
 // RunUpdates wakes the poller of a channel when Telegram pushes a new message.
-func RunUpdates(ctx context.Context, api API, wake func(channelID int64)) {
+func RunUpdates(ctx context.Context, api interface{ Updates() <-chan int64 }, wake func(channelID int64)) {
 	for {
 		select {
 		case <-ctx.Done():

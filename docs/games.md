@@ -28,7 +28,7 @@ search box to narrow it. On the **Add** page you can also search one directly: `
 `libretro: Chrono Trigger`, `wikidata: Breath of the Wild`.
 
 The Retro games catalog downloads its lists (about 100 MB, a few minutes) when you turn it on (in
-the setup or in Settings → Providers) and reads them again every week; its tile is in **Settings → Providers**. Steam and
+the setup or in Settings → Metadata providers) and reads them again every week; its tile is in **Settings → Metadata providers**. Steam and
 Wikidata are asked live. Steam no longer publishes its full app list without a key, so it has no
 local copy.
 

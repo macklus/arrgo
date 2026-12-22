@@ -22,7 +22,7 @@ import (
 // DefaultURL is the Fribb/anime-lists mapping file.
 const DefaultURL = "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json"
 
-// Info describes the enricher for Settings → Providers.
+// Info describes the enricher for Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:  "animelists",
 	Label: "Anime-Lists",

@@ -17,7 +17,7 @@ import (
 // DefaultURL is the TVmaze API.
 const DefaultURL = "https://api.tvmaze.com"
 
-// Info describes the provider for Settings → Providers.
+// Info describes the provider for Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:  "tvmaze",
 	Label: "TVmaze",

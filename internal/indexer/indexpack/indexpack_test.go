@@ -52,7 +52,7 @@ func newInstance(t *testing.T, name string, api telegram.API) *instance {
 func (in *instance) poll(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
-	src := &tgsource.Source{ID: in.srcID, Ref: "https://t.me/+Friends1", Peers: in.svc.Peers}
+	src := &tgsource.Source{ID: in.srcID, Ref: "https://t.me/+Friends1", Peers: in.svc.Peers.ForAccount(0)}
 	cur, _ := in.index.Cursor(ctx, in.srcID)
 	items, next, err := src.Poll(ctx, cur)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestChannelPacksWaitForTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bob's poller finds the #arrgo-index message and hands it over.
-	src := &tgsource.Source{ID: bob.srcID, Ref: "https://t.me/+Friends1", Peers: bob.svc.Peers, OnPack: bob.svc.HandleChannelPack}
+	src := &tgsource.Source{ID: bob.srcID, Ref: "https://t.me/+Friends1", Peers: bob.svc.Peers.ForAccount(0), OnPack: bob.svc.HandleChannelPack}
 	items, _, err := src.Poll(ctx, "12")
 	if err != nil || len(items) != 0 {
 		t.Fatalf("the pack message is not an item: %v %v", items, err)

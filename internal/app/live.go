@@ -23,7 +23,7 @@ const settingLivePrefix = "provider."
 // titles (search) or enriches what others find (enrich).
 type liveDef struct {
 	Info   catalog.Info
-	Group  string // heading in Settings → Providers (views.LiveGroupOrder)
+	Group  string // heading in Settings → Metadata providers (views.LiveGroupOrder)
 	search func(cache catalog.Cache, cred catalog.Creds) core.MetadataProvider
 	enrich func(cache catalog.Cache, cred catalog.Creds) core.Enricher
 }
@@ -116,7 +116,7 @@ func (a *App) liveProviders() (search []core.MetadataProvider, enrich []core.Enr
 	return search, enrich
 }
 
-// liveInfo is the state of the live providers for Settings → Providers; catalogs are the
+// liveInfo is the state of the live providers for Settings → Metadata providers; catalogs are the
 // local catalogs already described (the local copies are among them).
 func (a *App) liveInfo(ctx context.Context, catalogs []views.Catalog) []views.LiveProvider {
 	var out []views.LiveProvider

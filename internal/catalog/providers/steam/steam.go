@@ -31,7 +31,7 @@ const DefaultURL = "https://store.steampowered.com"
 // apps whose art predates hashed asset folders; newer apps only have header_image.
 const DefaultCDN = "https://shared.akamai.steamstatic.com"
 
-// Info describes the provider for Settings → Providers.
+// Info describes the provider for Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:  "steam",
 	Label: "Steam",

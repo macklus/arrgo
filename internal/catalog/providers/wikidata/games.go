@@ -18,7 +18,7 @@ import (
 // DefaultAPIURL is the Wikidata MediaWiki API (wbsearchentities).
 const DefaultAPIURL = "https://www.wikidata.org/w/api.php"
 
-// GamesInfo describes the games search provider for Settings → Providers.
+// GamesInfo describes the games search provider for Settings → Metadata providers.
 var GamesInfo = catalog.Info{
 	Name:  "wikidata-games",
 	Label: "Wikidata (games)",

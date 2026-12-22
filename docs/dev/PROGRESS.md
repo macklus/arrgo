@@ -11,7 +11,7 @@ None of these block development (everything is tested with fakes); they are need
 | --- | --- | --- |
 | TMDB API key (v3 key or v4 read token) | `tmdb.api_key` / `ARRGO_TMDB_API_KEY`, or Settings → General | iteration 2 |
 | Jellyfin API key | Jellyfin Dashboard → API Keys, then Settings → Media servers | iteration 2 |
-| Telegram `api_id` / `api_hash` + a Telegram account | `telegram.api_id`, `telegram.api_hash`, then Settings → Telegram | iteration 5 |
+| Telegram `api_id` / `api_hash` + a Telegram account | `telegram.api_id`, `telegram.api_hash`, then Settings → Download sources → Telegram | iteration 5 |
 | Plex token | Settings → Media servers | optional |
 
 ## Iteration 0 — Skeleton
@@ -140,7 +140,7 @@ Done when: a release in RAR is imported; an indexer behind Cloudflare responds.
 
 1. RAR import: inside `make up`, create a RAR-only "download" and import it by hand through the pipeline test, or watch a real RAR release from an indexer go through **Queue** (states `unpacking` → `importing`); the extracted files under `/data/.tmp/unpack/<job>` disappear after the import.
    Quick check without an indexer: `go test ./internal/engine -run RAR -v`.
-2. Cloudflare: add a Torznab source of an indexer protected by Cloudflare (or a Jackett indexer that needs FlareSolverr). With `solver.url: http://trawl:8191/v1` (already in `config.dev.yaml`), **Test** passes and **Settings → Sources** shows items; trawl's log (`docker compose logs trawl`) shows the solved challenge once, later polls reuse the cookies.
+2. Cloudflare: add a Torznab source of an indexer protected by Cloudflare (or a Jackett indexer that needs FlareSolverr). With `solver.url: http://trawl:8191/v1` (already in `config.dev.yaml`), **Test** passes and **Settings → Download sources** shows items; trawl's log (`docker compose logs trawl`) shows the solved challenge once, later polls reuse the cookies.
 3. **Settings → Notifications → Webhook**: point it at `https://webhook.site/...` or a local `nc -l`, tick *grab/import/failure*, **Test** → a JSON arrives.
 4. **Settings → Health**: stop qBittorrent (`docker compose stop qbittorrent`), **Run the checks now** → *Download client ... error*; the home page lists the problem.
 5. **Settings → Backups → Back up now** → a new `app-*.db` you can download.
@@ -161,8 +161,8 @@ Done when: a private channel is indexed and a movie is downloaded from it.
 
 Needs: `api_id`/`api_hash` from https://my.telegram.org and a Telegram account; a private channel you can invite yourself to (create one, post a small video file named like `Big.Buck.Bunny.2008.1080p.WEB-DL.x264-TEST.mkv`).
 
-1. `make up`; **Settings → Telegram**: enter api_id/api_hash (step 1), then the phone, the code from your Telegram app and the 2FA password if any → "Logged in as ...".
-2. **Settings → Sources → Telegram channel**: paste the private channel's invite link (`https://t.me/+...`) → **Test** → **Save**. The source shows 1 item after the first poll.
+1. `make up`; **Settings → Download sources → Telegram**: enter api_id/api_hash (step 1), then the phone, the code from your Telegram app and the 2FA password if any → "Logged in as ...".
+2. **Settings → Download sources → Telegram channel**: paste the private channel's invite link (`https://t.me/+...`) → **Test** → **Save**. The source shows 1 item after the first poll.
 3. **Movies → Add** by hand: *Big Buck Bunny*, 2008 (or search it with TMDB), *Search now*.
 4. **Queue** shows the `telegram` client downloading; the file lands in `/data/media/movies/Big Buck Bunny (2008)/`.
 5. Post another file to the channel: within seconds (push update) it appears in the index (the source's item count grows).
@@ -184,7 +184,7 @@ Done when: a full season is downloaded and imported per episode.
 
 Needs a TMDB key and an indexer with TV (Jackett, category 5000).
 
-1. **Settings → Sources**: make sure the Torznab source polls `2000,5000`.
+1. **Settings → Download sources**: make sure the Torznab source polls `2000,5000`.
 2. **TV → Add**: search a short, finished series (e.g. a miniseries), monitor *all*, type *standard*, *Search now*.
 3. With every episode missing, arrgo prefers a season pack: **Queue** shows a single download for the season.
 4. When it finishes, the series page lists each episode with its file, under `/data/media/tv/<Show> (<Year>) {tvdb-<id>}/Season 01/<Show> - S01E01 - <Title> [<Quality>].mkv`.
@@ -379,11 +379,11 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ## After iteration 11 — Telegram settings wizard
 
-- [x] Settings → Telegram in three steps: api_id/api_hash → phone, code, 2FA → "Logged in as"; each step hides the others; log out returns to step 1 (`TestPrivateTelegramChannel`)
+- [x] Settings → Download sources → Telegram in three steps: api_id/api_hash → phone, code, 2FA → "Logged in as"; each step hides the others; log out returns to step 1 (`TestPrivateTelegramChannel`)
 
 ### How to test (Telegram wizard)
 
-1. **Settings → Telegram** with no `telegram.*` in config.yaml: only api_id and api_hash are asked for ("Step 1 of 3").
+1. **Settings → Download sources → Telegram** with no `telegram.*` in config.yaml: only api_id and api_hash are asked for ("Step 1 of 3").
 2. Save them: the credentials disappear and the phone login shows ("Step 2 of 3"); **Change api_id and api_hash** goes back to step 1.
 3. Phone → code → 2FA password: only "Logged in as …" and **Log out** remain.
 4. **Log out**: step 1 again, with the api_id filled in and the api_hash empty.
@@ -395,7 +395,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (live count)
 
-1. **Settings → Sources** with a Telegram channel that has thousands of messages; press **Poll now**.
+1. **Settings → Download sources** with a Telegram channel that has thousands of messages; press **Poll now**.
 2. The Items cell shows "polling…" and the number grows every few seconds while the history is read; when it ends, "polling…" disappears and the cell stops reloading.
 
 ## After iteration 11 — Available page
@@ -416,7 +416,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (Load all and Available)
 
-1. **Settings → Sources**: a Telegram channel shows **Load all** next to **Poll now**; press it and accept the warning. The Items cell shows "loading all… N read" and grows every 5 s; it ends by itself.
+1. **Settings → Download sources**: a Telegram channel shows **Load all** next to **Poll now**; press it and accept the warning. The Items cell shows "loading all… N read" and grows every 5 s; it ends by itself.
 2. Restart arrgo (`make restart`) in the middle of a Load all: it continues from where it was (log `load all started`).
 3. **Available**: pick a value in the Quality, Audio, Subtitles... headers: the list filters at once and the address keeps the filters. **Clear filters** resets them.
 4. Add a series to the library and have an episode release of it indexed: its row reads `S01E02 · <episode title>`.
@@ -456,7 +456,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 - [x] Setup step 3 *Local catalogs* (IMDb ticked by default, TMDB asks for the own key) starts their first indexing; the library scan of a kind waits for its catalog's first indexing, also the periodic scans (`TestSetupCatalogs`, `TestScanWaitsForCatalogs`)
 
-- [x] Settings → Providers: Metadata providers first (tiles with logo, green connected / amber "Click to connect", panel below with Connect in one step, Disconnect), Sources second (`TestLocalCatalogFirstIndexing`)
+- [x] Settings → Metadata providers: Metadata providers first (tiles with logo, green connected / amber "Click to connect", panel below with Connect in one step, Disconnect), Sources second (`TestLocalCatalogFirstIndexing`)
 - [x] Postponed library scans run when the catalog's first indexing ends (`TestScanWaitsForCatalogs`)
 
 - [x] Catalogs at start-up: `catalog.autostart` enables catalogs and installs their prebuilt database; a first indexing cut by a restart starts again (`TestCatalogAutostart`)
@@ -471,7 +471,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (games)
 
-1. Fresh `/config`: **Settings → Providers** shows **Retro games** indexing, then "N titles"; **Steam** and **Wikidata (games)** green under Games.
+1. Fresh `/config`: **Settings → Metadata providers** shows **Retro games** indexing, then "N titles"; **Steam** and **Wikidata (games)** green under Games.
 2. **Games → Add**, search `Chrono Trigger` with Platform *Super Nintendo*: result from Retro games; add it: folder `Super Nintendo/Chrono Trigger (1995)`.
 3. Search `Elden Ring` (any platform): results from Steam and Wikidata; add the Wikidata one choosing *PlayStation 5*.
 4. With an indexer that has console/PC categories, **Search** on a game: releases for other platforms are rejected; a `…NSW-GROUP` release imports as Image, a GOG one as DRM-free.
@@ -480,7 +480,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (live providers)
 
-1. Fresh `/config`: **Settings → Providers → Metadata providers** shows the catalogs grey and the live providers green. TVmaze and AniList say "copying…" and then "N titles local" (a few minutes; AniList up to 15).
+1. Fresh `/config`: **Settings → Metadata providers** shows the catalogs grey and the live providers green. TVmaze and AniList say "copying…" and then "N titles local" (a few minutes; AniList up to 15).
 2. **TV → Add**, search `tvmaze: Severance`: answered from the local copy; add it: its episodes come live.
 3. Open **TVmaze** → **Turn off the local copy**: the same search now asks TVmaze live. **Keep a local copy** turns it back on.
 4. Stop the network (or block api.tvmaze.com) and search `tvmaze: …` with the copy off: the tile turns red and its panel shows "Last call failed". A successful call turns it green again.
@@ -488,7 +488,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (media providers)
 
-1. **Settings → Providers → Metadata providers**: free space shown; with no key, "No TMDB key in use".
+1. **Settings → Metadata providers**: free space shown; with no key, "No TMDB key in use".
 2. Click the **IMDb** tile (amber, "Click to connect"), set 0 votes = everything (1000 for a quick test), **Connect**: the tile turns green; "Indexing since…", the number of titles grows; at the end "Indexed" and **Update now**. The TMDB box now says it uses the shared key (release builds).
 3. **Movies → Add**: titles are found without a TMDB key of your own.
 4. Enable **TMDB** without your own key and start it: refused, it asks for your own key.
@@ -506,7 +506,7 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 
 ### How to test (identification)
 
-1. `make up` with a local catalog that has data (IMDb or TMDB in **Settings → Providers**) and a source with movies or series.
+1. `make up` with a local catalog that has data (IMDb or TMDB in **Settings → Metadata providers**) and a source with movies or series.
 2. **Available**: the new *Identified as* column fills in within a minute or two (*Waiting* first); the line above the table shows "N identified (P%) as T titles · W titles waiting to be identified".
 3. Click an identified title: it opens its page at the provider (TMDB, IMDb, TVmaze…). Filter *Identified as → Not identified* to see what nobody knows.
 4. Add to the library a movie that your indexer has under a translated title (e.g. *Fight Club*, with releases named `El.Club.De.La.Lucha.1999…`): its **Interactive search** lists those releases.
@@ -539,6 +539,23 @@ decisions in DECISIONS 2026-12-22.
 - [x] Panics recovered in background loops and source polls; `Tx` always rolls back; Retry-After clamped
 - [x] DB files 0600, imports skip symlinks, LIKE escaped, htmx checksum, workflow injection, circl/x/net
 - [ ] Open items listed in REVIEW (SSRF guard, index/prebuilt pack trust, shared HTTP helper, dead code)
+
+## Download sources 2026-12-22
+
+Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegram accounts").
+
+- [x] Providers renamed Metadata providers; Sources and Telegram joined as Download sources
+- [x] Tiles with logos per kind, a page per kind with its notes, sources and add button
+- [x] Several Telegram accounts (table, sessions, per-account peers, merged updates); old account adopted
+- [x] Telegram page: accounts and channels tables, a channel needs an account, account login per account
+- [x] Tests: migration, accounts picker, adoption, pages, end-to-end login and channel
+
+### How to test (download sources)
+
+1. Settings → Download sources: seven tiles; open Telegram → **+ Add channel** is greyed out.
+2. **+ Add account** with the application and phone, enter the code (and the two-step password).
+3. **+ Add channel**: choose the account, paste the channel; the channels table shows the account.
+4. Add a second account and try to delete the first one: refused while it reads channels.
 
 ## Status
 

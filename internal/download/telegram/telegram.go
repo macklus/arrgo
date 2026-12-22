@@ -22,7 +22,7 @@ import (
 // Downloader downloads tg:// references (one or more messages) natively over MTProto into
 // /data/downloads/telegram/<channel>_<first message>/. Partial files resume after a restart.
 type Downloader struct {
-	Peers *tg.Peers
+	Peers tg.Picker // the account that reads each channel
 	Dir   string
 	Log   *slog.Logger
 
@@ -52,7 +52,7 @@ func (d *Downloader) Add(ctx context.Context, r core.Release) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := d.Peers.API.Self(ctx); err != nil {
+	if _, err := d.Peers.ForChannel(ctx, ch).API.Self(ctx); err != nil {
 		return "", err
 	}
 	id := fmt.Sprintf("%d_%d", ch, ids[0])
@@ -98,12 +98,13 @@ func (d *Downloader) run(ctx context.Context, id, ref string, j *tgJob) {
 		d.setErr(j, err)
 		return
 	}
-	ch, err := d.Peers.ByID(ctx, chID)
+	peers := d.Peers.ForChannel(ctx, chID)
+	ch, err := peers.ByID(ctx, chID)
 	if err != nil {
 		d.setErr(j, err)
 		return
 	}
-	msgs, err := d.Peers.API.Messages(ctx, ch, ids)
+	msgs, err := peers.API.Messages(ctx, ch, ids)
 	if err != nil {
 		d.setErr(j, tg.WrapFlood(err))
 		return
@@ -141,7 +142,7 @@ func (d *Downloader) run(ctx context.Context, id, ref string, j *tgJob) {
 			have = fi.Size()
 		}
 		for attempt := 0; ; attempt++ {
-			err = d.Peers.API.Download(ctx, ch, m.ID, part, have, func(done int64) {
+			err = peers.API.Download(ctx, ch, m.ID, part, have, func(done int64) {
 				d.mu.Lock()
 				j.done = base + done
 				d.mu.Unlock()

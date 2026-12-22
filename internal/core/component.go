@@ -8,6 +8,7 @@ type Field struct {
 	Type     string // text | password | number | bool | textarea | select
 	Default  string
 	Help     string
-	Options  []string // for select
+	Options  []string          // for select
+	Labels   map[string]string // shown for the options of a select (default: the value)
 	Required bool
 }

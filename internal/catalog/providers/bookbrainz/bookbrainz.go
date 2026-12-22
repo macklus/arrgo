@@ -16,7 +16,7 @@ import (
 // DefaultURL is the BookBrainz API.
 const DefaultURL = "https://api.bookbrainz.org/1"
 
-// Info describes the provider for Settings → Providers.
+// Info describes the provider for Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:      "bookbrainz",
 	Label:     "BookBrainz",

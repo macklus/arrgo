@@ -168,6 +168,18 @@ func (w *webClient) post(path string, form url.Values) (int, string, string) {
 	return resp.StatusCode, resp.Header.Get("Location"), string(b)
 }
 
+// get fetches a page without following redirects: status, Location and body.
+func (w *webClient) get(path string) (int, string, string) {
+	w.t.Helper()
+	resp, err := w.c.Get(w.base + path)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode, resp.Header.Get("Location"), string(b)
+}
+
 // Done-when of iteration 2 with fakes: add a movie on the web and it shows up in
 // Jellyfin without touching anything else.
 func TestMovieEndToEnd(t *testing.T) {

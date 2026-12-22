@@ -17,7 +17,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 )
 
-// Settings → Providers → Metadata providers: four tiles, amber until connected; IMDb is
+// Settings → Metadata providers: four tiles, amber until connected; IMDb is
 // connected from its panel in one step and indexed; the shared TMDB key is only used with a
 // catalog connected; Disconnect turns the catalog off.
 func TestLocalCatalogFirstIndexing(t *testing.T) {

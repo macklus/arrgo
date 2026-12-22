@@ -17,9 +17,9 @@ import (
 type Deps struct {
 	Fetch core.Fetcher // HTTP with browser fingerprint and Cloudflare solver
 	Log   *slog.Logger
-	// Telegram resolves channels of the logged-in account; OnTelegramPack receives index
-	// packs posted to a channel.
-	Telegram       *telegram.Peers
+	// Telegram picks the account that reads a channel; OnTelegramPack receives index packs
+	// posted to a channel.
+	Telegram       telegram.Picker
 	OnTelegramPack func(ctx context.Context, ch telegram.Channel, m telegram.Message)
 	// Tools is the folder of helper programs (yt-dlp); "" = found in PATH.
 	Tools string

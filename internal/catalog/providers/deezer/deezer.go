@@ -17,7 +17,7 @@ import (
 // DefaultURL is the Deezer API.
 const DefaultURL = "https://api.deezer.com"
 
-// Info describes the provider in Settings → Providers.
+// Info describes the provider in Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:  "deezer",
 	Label: "Deezer",

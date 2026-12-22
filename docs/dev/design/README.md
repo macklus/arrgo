@@ -23,6 +23,10 @@ integrated into the templ views.
   tables into cards on phones (secondary cells carry `data-label`).
 - Pages keep semantic HTML: the stylesheet styles elements first.
 
+Download sources reuse the tiles (`.ptile.off` greys a kind without sources) with the logos of
+`static/sources/<type>.svg`; `.shead`, `.skind` and `.note` in `app.css` are the kind's header, the kind
+cell of the tables and the notes of what a kind still needs.
+
 Metadata providers: `.ptiles` / `.ptile` (square tiles, `.on` green, amber otherwise) and `.ppanel` in
 `app.css`; logos in `static/providers/<provider>.svg` (marks drawn for arrgo, replaceable by official SVGs).
 

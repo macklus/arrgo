@@ -102,13 +102,13 @@ var settingsHelp = map[string]string{
 	"/settings/general":      "Metadata keys, unpack passwords, Kodi .nfo",
 	"/settings/profiles":     "Allowed qualities, cutoff, upgrades, sizes",
 	"/settings/roots":        "Library folders per kind",
-	"/settings/providers":    "Metadata providers (IMDb, TMDB, MusicBrainz, Open Library) and sources (indexers, RSS, Telegram)",
+	"/settings/providers":    "IMDb, TMDB, MusicBrainz, Open Library...: what exists and how it is called",
+	"/settings/sources":      "Indexers, RSS feeds, Telegram channels, YouTube: where releases come from",
 	"/settings/clients":      "qBittorrent, SABnzbd, NZBGet, Telegram, HTTP",
 	"/settings/mediaservers": "Plex, Jellyfin, Emby, Kodi",
 	"/settings/lists":        "TMDB lists and other import lists",
 	"/settings/exclusions":   "Items import lists never add",
 	"/settings/parsing":      "Regular expressions for release and file names",
-	"/settings/telegram":     "Account login for channels",
 	"/settings/packs":        "Index and metadata packs",
 	"/settings/notifiers":    "Telegram bot, Discord, ntfy, email...",
 	"/settings/health":       "Checks and their results",
@@ -552,10 +552,10 @@ templ IndexingSection(x Indexing) {
 				<h2>{ x.title() }</h2>
 				<span style="display: flex; gap: 14px">
 					if len(x.Catalogs) > 0 {
-						<a href="/settings/providers" style="font-size: 13px; font-weight: 550">Providers</a>
+						<a href="/settings/providers" style="font-size: 13px; font-weight: 550">Metadata providers</a>
 					}
 					if len(x.Sources) > 0 {
-						<a href="/settings/sources" style="font-size: 13px; font-weight: 550">Sources</a>
+						<a href="/settings/sources" style="font-size: 13px; font-weight: 550">Download sources</a>
 					}
 				</span>
 			</div>

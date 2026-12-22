@@ -14,9 +14,9 @@ import (
 type Deps struct {
 	Fetch    core.Fetcher
 	Log      *slog.Logger
-	DataDir  string // /data: built-in modules download into /data/downloads/<name>
-	Telegram *telegram.Peers
-	Tools    string // folder of helper programs (yt-dlp); "" = found in PATH
+	DataDir  string          // /data: built-in modules download into /data/downloads/<name>
+	Telegram telegram.Picker // the account that reads each channel
+	Tools    string          // folder of helper programs (yt-dlp); "" = found in PATH
 }
 
 // Type is one kind of download module. Each module lives in its own folder (qbit, usenet,

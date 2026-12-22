@@ -16,7 +16,7 @@ import (
 // DefaultURL is the ListenBrainz API.
 const DefaultURL = "https://api.listenbrainz.org"
 
-// Info describes the provider in Settings → Providers.
+// Info describes the provider in Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:  "listenbrainz",
 	Label: "ListenBrainz",

@@ -54,7 +54,7 @@ const (
 type Service struct {
 	App       store.App
 	Index     store.Index
-	Peers     *telegram.Peers
+	Peers     telegram.Picker // the account that reads each channel
 	Key       ed25519.PrivateKey
 	Publisher func() string // name of this instance as a publisher
 	Dir       string        // /config/packs
@@ -81,8 +81,13 @@ func (s *Service) telegramSource(ctx context.Context, sourceID int64) (store.Com
 	if c.Type != "telegram" {
 		return c, telegram.Channel{}, errors.New("only Telegram channels can be shared as index packs")
 	}
-	ch, err := s.Peers.Resolve(ctx, c.Get("channel"))
+	ch, err := s.peersOf(c).Resolve(ctx, c.Get("channel"))
 	return c, ch, err
+}
+
+// peersOf returns the account that reads a Telegram source.
+func (s *Service) peersOf(c store.Component) *telegram.Peers {
+	return s.Peers.ForAccount(int64(c.Int("account", 0)))
 }
 
 func firstMsg(ref core.SourceRef) int {
@@ -169,12 +174,13 @@ func (s *Service) Publish(ctx context.Context, packID int64) error {
 	if err != nil {
 		return fmt.Errorf("pack source %q is not a channel", p.Source)
 	}
-	ch, err := s.Peers.ByID(ctx, id)
+	peers := s.Peers.ForChannel(ctx, id)
+	ch, err := peers.ByID(ctx, id)
 	if err != nil {
 		return err
 	}
 	caption := fmt.Sprintf("#arrgo-index messages %s-%s (%d items) by %s", p.From, p.To, p.Count, p.Publisher)
-	return s.Peers.API.SendFile(ctx, ch, p.File, caption)
+	return peers.API.SendFile(ctx, ch, p.File, caption)
 }
 
 // Result of an import.
@@ -284,7 +290,7 @@ func (s *Service) localSource(ctx context.Context, channelID int64) (store.Compo
 		if c.Type != "telegram" {
 			continue
 		}
-		ch, err := s.Peers.Resolve(ctx, c.Get("channel"))
+		ch, err := s.peersOf(c).Resolve(ctx, c.Get("channel"))
 		if err == nil && ch.ID == channelID {
 			return c, ch, nil
 		}
@@ -365,7 +371,7 @@ func (s *Service) verifySample(ctx context.Context, ch telegram.Channel, items [
 	for _, i := range idx {
 		it := items[i]
 		_, ids, _ := telegram.ParseMessageRef(it.Ref)
-		msgs, err := s.Peers.API.Messages(ctx, ch, ids)
+		msgs, err := s.Peers.ForChannel(ctx, ch.ID).API.Messages(ctx, ch, ids)
 		if err != nil {
 			return fmt.Errorf("cannot verify the pack against the channel: %w", err)
 		}
@@ -448,7 +454,7 @@ func (s *Service) HandleChannelPack(ctx context.Context, ch telegram.Channel, m 
 	if _, err := os.Stat(path); err == nil {
 		return // already seen
 	}
-	if err := s.Peers.API.Download(ctx, ch, m.ID, path, 0, nil); err != nil {
+	if err := s.Peers.ForChannel(ctx, ch.ID).API.Download(ctx, ch, m.ID, path, 0, nil); err != nil {
 		if s.Log != nil {
 			s.Log.Warn("download index pack", "channel", ch.Title, "err", err)
 		}

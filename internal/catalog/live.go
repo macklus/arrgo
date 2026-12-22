@@ -7,7 +7,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 )
 
-// Roles of a live provider in Settings → Providers.
+// Roles of a live provider in Settings → Metadata providers.
 const (
 	RoleSearch = "search" // finds titles and gives their details (core.MetadataProvider)
 	RoleEnrich = "enrich" // adds artwork, ratings, genres or ids (core.Enricher)
@@ -23,7 +23,7 @@ type Field struct {
 	Required bool // the provider is not usable without it
 }
 
-// Info describes a live provider for Settings → Providers.
+// Info describes a live provider for Settings → Metadata providers.
 type Info struct {
 	Name      string // also the id key of search providers (Entity.IDs[Name])
 	Label     string

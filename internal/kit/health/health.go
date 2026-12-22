@@ -177,7 +177,7 @@ func (c *Checker) Run(ctx context.Context) []Check {
 	if c.MetadataOK != nil {
 		for k := range kinds {
 			if !c.MetadataOK(k) {
-				add("Metadata for "+string(k), Warn, "No metadata provider: items can only be added by hand. Connect a metadata provider in Settings → Providers.")
+				add("Metadata for "+string(k), Warn, "No metadata provider: items can only be added by hand. Connect a metadata provider in Settings → Metadata providers.")
 			}
 		}
 	}

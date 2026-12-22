@@ -33,18 +33,18 @@ Booleans accept `true/false/1/0`.
 | `config_dir` | `/config` | State folder: databases, Telegram sessions, keys, packs, backups, logs. |
 | `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |
 | `solver.url` | empty | trawl, the solver of Cloudflare challenges and captchas: `http://trawl:8191/v1` (the service in the compose files). The only solver arrgo supports. |
-| `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → Providers** takes precedence; without either, release builds use arrgo's shared key when a local movies/TV catalog is enabled. |
+| `tmdb.api_key` | empty | TMDB v3 API key or v4 read access token. A key saved in **Settings → Metadata providers** takes precedence; without either, release builds use arrgo's shared key when a local movies/TV catalog is enabled. |
 | `catalog.imdb_min_votes` | `0` | Default minimum of IMDb votes of the local IMDb catalog (0 = everything, also unrated). Editable in Metadata providers. See [metadata providers](catalogs.md). |
 | `catalog.tmdb_min_popularity` | `0` | Default minimum TMDB popularity of the local TMDB catalog (0 = everything; one API call per title). |
 | `catalog.musicbrainz_types` | empty | Release group types of the MusicBrainz catalog, comma separated (empty = all). |
 | `catalog.openlibrary_require_cover` | `false` | Only Open Library works with a cover (about 10 times smaller). |
 | `catalog.prebuilt_url` | `https://github.com/macklus/arrgo/releases/download` | Where the prebuilt catalogs are published: `<url>/catalog-<provider>/manifest.json`. Empty turns the prebuilt downloads off. See [media providers](catalogs.md#prebuilt-catalogs). |
 | `catalog.autostart` | empty | Catalogs enabled at start-up, comma separated (`imdb`, `tmdb`, `musicbrainz`, `openlibrary`), e.g. `ARRGO_CATALOG_AUTOSTART=musicbrainz,openlibrary`. Their first indexing starts with arrgo, from the prebuilt catalog when one is published. A catalog an admin already turned on or off in the web is left as it is. See [media providers](catalogs.md#at-start-up). |
-| `catalog.live_providers` | `true` | The live providers that need no key (TVmaze, AniList, Anime-Lists, Deezer, ListenBrainz, BookBrainz, Steam, Wikidata) are connected from the first start (searched live; nothing is downloaded or indexed until you turn on a catalog or a local copy). `false` (`ARRGO_CATALOG_LIVE_PROVIDERS=false`): they start disconnected; connect them in **Settings → Providers**. An admin's choice in the web always wins. See [live providers](catalogs.md#live-providers). |
+| `catalog.live_providers` | `true` | The live providers that need no key (TVmaze, AniList, Anime-Lists, Deezer, ListenBrainz, BookBrainz, Steam, Wikidata) are connected from the first start (searched live; nothing is downloaded or indexed until you turn on a catalog or a local copy). `false` (`ARRGO_CATALOG_LIVE_PROVIDERS=false`): they start disconnected; connect them in **Settings → Metadata providers**. An admin's choice in the web always wins. See [live providers](catalogs.md#live-providers). |
 | `tmdb.url` | `https://api.themoviedb.org/3` | TMDB API base URL. |
 | `musicbrainz.url` | `https://musicbrainz.org/ws/2` | MusicBrainz web service (mirrors, tests). |
 | `openlibrary.url` | `https://openlibrary.org` | Open Library base URL. |
-| `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials from my.telegram.org. Can also be entered in **Settings → Telegram** (step 1); the file wins. See [Telegram](telegram.md). |
+| `telegram.api_id`, `telegram.api_hash` | empty | Telegram application credentials from my.telegram.org. Can also be entered in **Settings → Download sources → Telegram** (step 1); the file wins. See [Telegram](telegram.md). |
 | `telegram.live_updates` | `false` | Read a channel as soon as Telegram pushes a new message. Off: channels are read with the other sources every cycle, and the connection is not kept busy. |
 | `profiles` | none | Quality profiles seeded on first start. See [quality profiles](quality-profiles.md). |
 | `root_folders` | none | Root folders seeded on first start: `kind`, `path`, `profile`. |

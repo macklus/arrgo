@@ -50,7 +50,7 @@ be claimed by whoever finds it first:
    the start; IMDb also lets arrgo use its shared TMDB key). Each shows what it
    downloads, its database size and its filter; the free space where `/config` lives is shown below.
    TMDB asks for your own key. **Continue** starts the first indexing of the ticked catalogs in the
-   background; **Skip for now** leaves them off (Settings → Providers later). See
+   background; **Skip for now** leaves them off (Settings → Metadata providers later). See
    [local catalogs](catalogs.md).
 4. **Your current library.** The folders of your existing movies, series, music, books and games, as
    arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
@@ -84,11 +84,11 @@ Your own key avoids depending on the shared one (which TMDB could rate-limit or 
 3. The form asks for an application: **Type of use** "Personal", **Application name** "arrgo",
    **Application URL** `http://localhost:7890` (or the address of your arrgo), **Application summary**
    "Personal media library manager", and your contact details. Personal keys are approved at once.
-4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → Providers → Metadata
+4. Copy the **API Key** (v3) or the **API Read Access Token** (v4) into **Settings → Metadata providers → Metadata
    providers → TMDB** (or `tmdb.api_key` / `ARRGO_TMDB_API_KEY`). To go back to the shared key, tick
    **Remove my key**.
 
-Order of precedence: the key in **Settings → Providers**, then `tmdb.api_key` in config.yaml or
+Order of precedence: the key in **Settings → Metadata providers**, then `tmdb.api_key` in config.yaml or
 `ARRGO_TMDB_API_KEY`, then the key built into the release.
 
 ## First movie end to end

@@ -9,7 +9,7 @@ arrgo uses two volumes.
 ├── config.yaml
 ├── db/{app,index,cache}.db      SQLite databases (WAL)
 ├── meta/meta-<provider>.db      metadata imported from packs (or maintained by a metanode)
-├── telegram/main.session        Telegram session of the account
+├── telegram/*.session           Telegram sessions, one per account
 ├── keys/ed25519                 signing key for packs (your publisher identity)
 ├── packs/{incoming,outgoing}    index and metadata packs (outgoing/meta on a metanode)
 ├── backups/                     daily app.db copies

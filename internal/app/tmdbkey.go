@@ -9,7 +9,7 @@ var DefaultTMDBKey = ""
 
 // TMDB key sources, most preferred first.
 const (
-	TMDBKeySettings = "settings" // entered in Settings → Providers
+	TMDBKeySettings = "settings" // entered in Settings → Metadata providers
 	TMDBKeyConfig   = "config"   // tmdb.api_key in config.yaml or ARRGO_TMDB_API_KEY
 	TMDBKeyBuiltin  = "builtin"  // DefaultTMDBKey of the release
 )

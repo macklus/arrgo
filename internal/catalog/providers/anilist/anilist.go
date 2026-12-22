@@ -23,7 +23,7 @@ const Interval = 2100 * time.Millisecond
 // DefaultURL is the AniList GraphQL endpoint.
 const DefaultURL = "https://graphql.anilist.co"
 
-// Info describes the provider for Settings → Providers.
+// Info describes the provider for Settings → Metadata providers.
 var Info = catalog.Info{
 	Name:  "anilist",
 	Label: "AniList",

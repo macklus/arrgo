@@ -43,7 +43,7 @@ type Backend struct {
 	Scanner       Scanner
 	Health        HealthChecker
 	BackupDir     string
-	Telegram      func() telegram.API
+	Telegram      *telegram.Accounts
 	Announce      func(ctx context.Context, e core.Event)
 	Packs         *indexpack.Service
 	MetaPacks     func(ctx context.Context) *views.MetaPackInfo

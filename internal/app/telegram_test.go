@@ -10,12 +10,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/telegram"
 )
 
@@ -34,13 +34,17 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	defer a.Close()
 	fake := telegram.NewFake()
 	fake.Password2FA = "two-step"
-	fake.Creds = func() (int, string) {
-		id, _ := strconv.Atoi(a.Repo.Setting(context.Background(), "telegram_api_id", ""))
-		return id, a.Repo.Setting(context.Background(), "telegram_api_hash", "")
-	}
 	fake.AddChannel(telegram.Channel{ID: 777, AccessHash: 1, Title: "Friends' movies"}, "PrivAteHash1")
 	fake.Post(777, "", "Paprika.2006.1080p.BluRay.x264-GRP.mkv", []byte("paprika movie bytes"))
-	a.TG, a.Peers.API = fake, fake
+	// Account 1 is the fake with the channel; other accounts are empty fakes.
+	a.Telegram.New = func(acc telegram.Account) telegram.API {
+		f := fake
+		if acc.ID != 1 {
+			f = telegram.NewFake()
+		}
+		f.Creds = func() (int, string) { return acc.APIID, acc.APIHash }
+		return f
+	}
 	a.Start(ctx)
 
 	srv := httptest.NewServer(a.Web)
@@ -48,54 +52,6 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	w.setup()
-	page := func() string {
-		resp, err := w.c.Get(srv.URL + "/settings/telegram")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
-	}
-	// Step 1: only the application credentials are asked for.
-	if p := page(); !strings.Contains(p, `name="api_hash"`) || strings.Contains(p, `name="phone"`) {
-		t.Fatalf("step 1: %s", p)
-	}
-	w.post("/settings/telegram/app", url.Values{"api_id": {"12345"}, "api_hash": {"abcdef"}})
-	// Step 2: the account login, without the credentials.
-	if p := page(); strings.Contains(p, `name="api_hash"`) || !strings.Contains(p, `name="phone"`) {
-		t.Fatalf("step 2: %s", p)
-	}
-	// Other credentials can be entered before logging in.
-	w.post("/settings/telegram/app/reset", url.Values{})
-	if !strings.Contains(page(), `name="api_hash"`) {
-		t.Fatal("reset did not ask for the credentials again")
-	}
-	w.post("/settings/telegram/app", url.Values{"api_id": {"12345"}, "api_hash": {"abcdef"}})
-	// Account login from the web: phone → code → 2FA password.
-	w.post("/settings/telegram/code", url.Values{"phone": {"+34 600 000 000"}})
-	if !strings.Contains(page(), "A code was sent") {
-		t.Fatal("code step")
-	}
-	w.post("/settings/telegram/signin", url.Values{"code": {"12345"}})
-	if !strings.Contains(page(), "Two-step verification password") {
-		t.Fatal("password step")
-	}
-	w.post("/settings/telegram/password", url.Values{"password": {"two-step"}})
-	if p := page(); !strings.Contains(p, "Logged in as") || strings.Contains(p, `name="api_hash"`) || strings.Contains(p, `name="phone"`) {
-		t.Fatalf("not logged in: %s", p)
-	}
-	// Private channel by invite link.
-	w.post("/settings/sources", url.Values{"type": {"telegram"}, "name": {"friends"}, "enabled": {"on"}, "interval": {"3600"},
-		"cfg_channel": {"https://t.me/+PrivAteHash1"}})
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && a.Index.CountBySource(ctx)[1] == 0 {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if a.Index.CountBySource(ctx)[1] != 1 {
-		t.Fatal("the channel was not indexed")
-	}
-	// The Available page lists it, filtered by source and kind.
 	get := func(path string) string {
 		resp, err := w.c.Get(srv.URL + path)
 		if err != nil {
@@ -105,6 +61,62 @@ func TestPrivateTelegramChannel(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
+	const tgPage, account1 = "/settings/sources/telegram", "/settings/sources/telegram/accounts/1"
+	// Without an account, a channel cannot be added.
+	if p := get(tgPage); !strings.Contains(p, "No account yet") || !strings.Contains(p, `disabled title="Add an account first"`) {
+		t.Fatalf("no accounts: %s", p)
+	}
+	if _, loc, _ := w.get("/settings/sources/new?type=telegram"); loc != tgPage {
+		t.Fatalf("new channel without an account goes to %q", loc)
+	}
+	// The old settings page moved.
+	if _, loc, _ := w.get("/settings/telegram"); loc != tgPage {
+		t.Fatalf("old page redirects to %q", loc)
+	}
+	// An account needs its application when config.yaml has none.
+	if code, _, body := w.post("/settings/sources/telegram/accounts", url.Values{"name": {"Personal"}, "phone": {"+34 600 000 000"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "api_id") {
+		t.Fatalf("account without application: %d %s", code, body)
+	}
+	// Account login from the web: application and phone → code → 2FA password.
+	if _, loc, _ := w.post("/settings/sources/telegram/accounts", url.Values{"name": {"Personal"}, "phone": {"+34 600 000 000"},
+		"api_id": {"12345"}, "api_hash": {"abcdef"}}); loc != account1 {
+		t.Fatalf("new account goes to %q", loc)
+	}
+	if p := get(account1); !strings.Contains(p, "Telegram sent a code") || !strings.Contains(p, `name="code"`) {
+		t.Fatalf("code step: %s", p)
+	}
+	w.post(account1+"/signin", url.Values{"code": {"12345"}})
+	if !strings.Contains(get(account1), "Two-step verification password") {
+		t.Fatal("password step")
+	}
+	w.post(account1+"/password", url.Values{"password": {"two-step"}})
+	if p := get(account1); !strings.Contains(p, "Logged in") || !strings.Contains(p, "Test User") || strings.Contains(p, `name="api_hash"`) {
+		t.Fatalf("not logged in: %s", p)
+	}
+	if p := get(tgPage); !strings.Contains(p, "Personal") || !strings.Contains(p, "Logged in") || !strings.Contains(p, `href="/settings/sources/new?type=telegram"`) {
+		t.Fatalf("accounts table: %s", p)
+	}
+	// A second account, logged out: it is offered for channels too.
+	w.post("/settings/sources/telegram/accounts", url.Values{"name": {"Work"}, "phone": {"+34 611 111 111"}, "api_id": {"12345"}, "api_hash": {"abcdef"}})
+	if p := get("/settings/sources/new?type=telegram&account=2"); !strings.Contains(p, `<option value="2" selected>Work</option>`) || !strings.Contains(p, `<option value="1">Personal</option>`) {
+		t.Fatalf("account choice: %s", p)
+	}
+	// A channel must name an existing account.
+	if code, _, _ := w.post("/settings/sources", url.Values{"type": {"telegram"}, "name": {"bad"}, "enabled": {"on"}, "interval": {"120"},
+		"cfg_channel": {"https://t.me/+PrivAteHash1"}, "cfg_account": {"9"}}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown account: %d", code)
+	}
+	// Private channel by invite link.
+	w.post("/settings/sources", url.Values{"type": {"telegram"}, "name": {"friends"}, "enabled": {"on"}, "interval": {"3600"},
+		"cfg_channel": {"https://t.me/+PrivAteHash1"}, "cfg_account": {"1"}})
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && a.Index.CountBySource(ctx)[1] == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if a.Index.CountBySource(ctx)[1] != 1 {
+		t.Fatal("the channel was not indexed")
+	}
+	// The Available page lists it, filtered by source and kind.
 	if p := get("/available?source=1"); !strings.Contains(p, "Paprika.2006.1080p.BluRay.x264-GRP") || !strings.Contains(p, "friends (1)") {
 		t.Fatalf("available: %s", p)
 	}
@@ -156,7 +168,7 @@ func TestPrivateTelegramChannel(t *testing.T) {
 		t.Fatal("push update did not trigger a poll")
 	}
 	// Load all re-reads the whole history from the first message.
-	if p := get("/settings/sources"); !strings.Contains(p, "/settings/sources/1/loadall") || !strings.Contains(p, "can take a long time") {
+	if p := get(tgPage); !strings.Contains(p, "/settings/sources/1/loadall") || !strings.Contains(p, "can take a long time") {
 		t.Fatalf("no Load all: %s", p)
 	}
 	w.post("/settings/sources/1/loadall", url.Values{})
@@ -170,9 +182,63 @@ func TestPrivateTelegramChannel(t *testing.T) {
 	if st := a.Indexer.Statuses(); st[0].Loading || st[0].Loaded != 2 {
 		t.Fatalf("load all: %+v", st[0])
 	}
-	// Logging out goes back to step 1, with the api_id suggested again.
-	w.post("/settings/telegram/logout", url.Values{})
-	if p := page(); !strings.Contains(p, `name="api_hash"`) || !strings.Contains(p, `value="12345"`) || strings.Contains(p, "Logged in as") {
+	// The channel shows its account; an account with channels cannot be deleted.
+	if p := get(tgPage); !strings.Contains(p, "friends") || !strings.Contains(p, `data-label="Account">Personal`) {
+		t.Fatalf("channels table: %s", p)
+	}
+	if _, _, _ = w.post(account1+"/delete", url.Values{}); !strings.Contains(get(account1), "still reads 1 channels") {
+		t.Fatal("an account with channels was deleted")
+	}
+	// An account without channels is deleted.
+	if _, loc, _ := w.post("/settings/sources/telegram/accounts/2/delete", url.Values{}); loc != tgPage {
+		t.Fatalf("delete goes to %q", loc)
+	}
+	if accs, _ := a.Repo.TelegramAccounts(ctx); len(accs) != 1 {
+		t.Fatalf("accounts after delete: %+v", accs)
+	}
+	// Logging out keeps the account, which asks for the phone again.
+	w.post(account1+"/logout", url.Values{})
+	if p := get(account1); !strings.Contains(p, `name="phone"`) || !strings.Contains(p, `value="+34600000000"`) || strings.Contains(p, "Test User") {
 		t.Fatalf("after logout: %s", p)
+	}
+}
+
+// An instance that logged in before arrgo had several accounts (credentials in config.yaml,
+// main.session) keeps its account and its channels after the upgrade.
+func TestTelegramSessionOfEarlierVersions(t *testing.T) {
+	ctx := context.Background()
+	cfg := testConfig(t)
+	cfg.Telegram.APIID, cfg.Telegram.APIHash = 99, "fromconfig"
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a, err := New(ctx, cfg, log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accs, _ := a.Repo.TelegramAccounts(ctx); len(accs) != 0 {
+		t.Fatalf("an account without a session: %+v", accs)
+	}
+	id, _ := a.Repo.SaveComponent(ctx, "sources", store.Component{Name: "old", Type: "telegram", Enabled: true, Interval: 7200,
+		Config: map[string]string{"channel": "@films"}})
+	a.Close()
+	if err := os.MkdirAll(filepath.Join(cfg.ConfigDir, "telegram"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.ConfigDir, "telegram", "main.session"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err = New(ctx, cfg, log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	accs, _ := a.Repo.TelegramAccounts(ctx)
+	if len(accs) != 1 || accs[0].Session != "main.session" || accs[0].APIHash != "" {
+		t.Fatalf("adopted account %+v", accs)
+	}
+	if c, _ := a.Repo.Component(ctx, "sources", id); c.Get("account") != "1" {
+		t.Fatalf("the old channel has no account: %v", c.Config)
+	}
+	if api, err := a.Telegram.API(ctx, 1); err != nil || !api.Configured() {
+		t.Fatal("the account does not use the application of config.yaml")
 	}
 }

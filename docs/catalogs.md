@@ -1,6 +1,6 @@
 # Metadata providers and local catalogs
 
-**Settings → Providers** has two tabs: **Metadata providers** (who knows every movie, series, episode,
+**Settings → Metadata providers** has two tabs: **Metadata providers** (who knows every movie, series, episode,
 album and book: arrgo learns from them what exists, recognises your library and the releases of your
 sources, and finds what you add) and **Sources** (indexers, RSS, Telegram channels: where releases come
 from, see [sources](sources.md)).

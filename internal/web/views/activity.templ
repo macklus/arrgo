@@ -31,7 +31,7 @@ type SourceStatus struct {
 // reloads itself every 5 seconds.
 templ SourceItems(id int64, st SourceStatus) {
 	if st.Polling || st.Loading {
-		<td id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML">
+		<td data-label="Items" id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML">
 			{ fmt.Sprint(st.Items) }
 			if st.Loading {
 				<span class="hint" role="status">loading all… { fmt.Sprint(st.Loaded) } read</span>
@@ -40,7 +40,7 @@ templ SourceItems(id int64, st SourceStatus) {
 			}
 		</td>
 	} else {
-		<td id={ fmt.Sprintf("items-%d", id) }>{ fmt.Sprint(st.Items) }</td>
+		<td data-label="Items" id={ fmt.Sprintf("items-%d", id) }>{ fmt.Sprint(st.Items) }</td>
 	}
 }
 
@@ -278,7 +278,14 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 
 templ ComponentForm(p Page, seg, table string, c store.Component, spec registry.Spec, msg string) {
 	@layout(p) {
-		<p><a href={ templ.SafeURL("/settings/" + seg) }>Back</a></p>
+		if table == "sources" {
+			<nav class="crumb" aria-label="Breadcrumb">
+				<a href="/settings/sources">Download sources</a> / <a href={ templ.SafeURL("/settings/sources/" + c.Type) }>{ sourceKindLabel(c.Type) }</a> /
+				{ ifElse(c.ID == 0, "New", c.Name) }
+			</nav>
+		} else {
+			<p><a href={ templ.SafeURL("/settings/" + seg) }>Back</a></p>
+		}
 		if msg != "" {
 			<p role="status">{ msg }</p>
 		}
@@ -343,7 +350,7 @@ templ componentField(c store.Component, f registry.Field) {
 					{ f.Label }
 					<select name={ "cfg_" + f.Key }>
 						for _, o := range f.Options {
-							<option value={ o } selected?={ c.Config[f.Key] == o }>{ optionLabel(o) }</option>
+							<option value={ o } selected?={ c.Config[f.Key] == o }>{ optionLabel(f, o) }</option>
 						}
 					</select>
 				</label>
@@ -365,7 +372,10 @@ func secretPlaceholder(v string) string {
 	return ""
 }
 
-func optionLabel(o string) string {
+func optionLabel(f registry.Field, o string) string {
+	if l, ok := f.Labels[o]; ok {
+		return l
+	}
 	if o == "" {
 		return "automatic"
 	}
@@ -388,7 +398,7 @@ templ GeneralSettings(p Page, g General) {
 						default:
 							No TMDB key in use.
 					}
-					The key and the local catalogs are in <a href="/settings/providers">Settings → Providers</a>.
+					The key and the local catalogs are in <a href="/settings/providers">Settings → Metadata providers</a>.
 				</p>
 			</fieldset>
 			<fieldset id="language">

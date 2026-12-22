@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 var componentSections = []struct {
 	Seg, Table, Title string
 }{
-	{"sources", store.TableSources, "Sources (indexers)"},
+	{"sources", store.TableSources, "Download sources"},
 	{"clients", store.TableClients, "Download clients"},
 	{"mediaservers", store.TableMediaServers, "Media servers"},
 	{"notifiers", store.TableNotifiers, "Notifications"},
@@ -31,27 +32,31 @@ var componentSections = []struct {
 func (s *Server) componentRoutes(g *echo.Group) {
 	for _, sec := range componentSections {
 		sec := sec
-		g.GET("/"+sec.Seg, func(c *echo.Context) error { return s.componentsPage(c, sec.Seg, sec.Table, sec.Title) })
+		if sec.Seg != "sources" { // the Download sources pages are in sources.go
+			g.GET("/"+sec.Seg, func(c *echo.Context) error { return s.componentsPage(c, sec.Seg, sec.Table, sec.Title) })
+		}
 		g.GET("/"+sec.Seg+"/new", func(c *echo.Context) error { return s.componentForm(c, sec.Seg, sec.Table, sec.Title) })
 		g.GET("/"+sec.Seg+"/:id", func(c *echo.Context) error { return s.componentForm(c, sec.Seg, sec.Table, sec.Title) })
 		g.POST("/"+sec.Seg, func(c *echo.Context) error { return s.componentSave(c, sec.Seg, sec.Table, sec.Title) })
 		g.POST("/"+sec.Seg+"/:id/delete", func(c *echo.Context) error { return s.componentDelete(c, sec.Seg, sec.Table) })
-		g.POST("/"+sec.Seg+"/:id/poll", func(c *echo.Context) error {
-			if s.B != nil && s.B.Indexer != nil {
-				s.B.Indexer.PollNow(paramInt(c, "id"))
-			}
-			return s.redirect(c, "/settings/sources", "Polling now.")
-		})
 	}
+	s.sourceRoutes(g)
+	g.POST("/sources/:id/poll", func(c *echo.Context) error {
+		if s.B != nil && s.B.Indexer != nil {
+			s.B.Indexer.PollNow(paramInt(c, "id"))
+		}
+		return s.redirect(c, sourcesBack(c, ""), "Reading now.")
+	})
 	g.GET("/sources/:id/items", s.sourceItems)
 	g.POST("/sources/:id/loadall", func(c *echo.Context) error {
+		back := sourcesBack(c, "")
 		if s.B == nil || s.B.Indexer == nil {
-			return s.redirect(c, "/settings/sources", "The indexer is not running.")
+			return s.redirect(c, back, "The indexer is not running.")
 		}
 		if err := s.B.Indexer.LoadAll(c.Request().Context(), paramInt(c, "id")); err != nil {
-			return s.redirect(c, "/settings/sources", "Load all: "+err.Error())
+			return s.redirect(c, back, "Load all: "+err.Error())
 		}
-		return s.redirect(c, "/settings/sources", "Loading everything the source already has, in the background. The item count updates while it runs.")
+		return s.redirect(c, back, "Loading everything the source already has, in the background. The item count updates while it runs.")
 	})
 	g.GET("/general", s.generalPage)
 	g.POST("/general", s.generalSave)
@@ -86,6 +91,11 @@ func (s *Server) componentForm(c *echo.Context, seg, table, title string) error 
 	spec, ok := registry.SpecFor(table, comp.Type)
 	if !ok {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown type")
+	}
+	if table == store.TableSources && comp.Type == "telegram" {
+		if spec, ok = s.withTelegramAccounts(c.Request().Context(), spec, c.QueryParam("account")); !ok {
+			return s.redirect(c, "/settings/sources/telegram", "Add a Telegram account first: channels are read with one of your accounts.")
+		}
 	}
 	if comp.ID == 0 {
 		for _, f := range spec.Fields {
@@ -132,6 +142,14 @@ func (s *Server) componentSave(c *echo.Context, seg, table, title string) error 
 	if !ok {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown type")
 	}
+	if table == store.TableSources && comp.Type == "telegram" {
+		if spec, ok = s.withTelegramAccounts(ctx, spec, comp.Config["account"]); !ok {
+			return s.redirect(c, "/settings/sources/telegram", "Add a Telegram account first: channels are read with one of your accounts.")
+		}
+		if !slices.Contains(spec.Fields[accountField(spec)].Options, comp.Config["account"]) {
+			return render(c, http.StatusUnprocessableEntity, views.ComponentForm(s.page(c, title), seg, table, comp, spec, "Choose the account that reads the channel."))
+		}
+	}
 	// Keep stored secrets when the password field is left empty.
 	if comp.ID > 0 {
 		if old, err := s.App.Component(ctx, table, comp.ID); err == nil {
@@ -161,7 +179,20 @@ func (s *Server) componentSave(c *echo.Context, seg, table, title string) error 
 		return render(c, http.StatusUnprocessableEntity, views.ComponentForm(s.page(c, title), seg, table, comp, spec, err.Error()))
 	}
 	s.componentsChanged(ctx, table)
+	if table == store.TableSources {
+		return s.redirect(c, sourcesBack(c, comp.Type), comp.Name+" saved.")
+	}
 	return s.redirect(c, "/settings/"+seg, comp.Name+" saved.")
+}
+
+// accountField is the index of the account field of a Telegram channel spec.
+func accountField(spec registry.Spec) int {
+	for i, f := range spec.Fields {
+		if f.Key == "account" {
+			return i
+		}
+	}
+	return 0
 }
 
 func (s *Server) testComponent(ctx context.Context, table string, comp store.Component) error {
@@ -194,6 +225,11 @@ func (s *Server) componentsChanged(ctx context.Context, table string) {
 func (s *Server) componentDelete(c *echo.Context, seg, table string) error {
 	ctx := c.Request().Context()
 	id := paramInt(c, "id")
+	back := "/settings/" + seg
+	if table == store.TableSources {
+		old, _ := s.App.Component(ctx, table, id)
+		back = sourcesBack(c, old.Type)
+	}
 	if err := s.App.DeleteComponent(ctx, table, id); err != nil {
 		return err
 	}
@@ -201,7 +237,7 @@ func (s *Server) componentDelete(c *echo.Context, seg, table string) error {
 		_ = s.B.Index.DeleteSource(ctx, id)
 	}
 	s.componentsChanged(ctx, table)
-	return s.redirect(c, "/settings/"+seg, "Deleted.")
+	return s.redirect(c, back, "Deleted.")
 }
 
 func (s *Server) exclusionsPage(c *echo.Context) error {

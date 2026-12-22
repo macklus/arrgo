@@ -132,7 +132,7 @@ func (g *JSONGetter) do(ctx context.Context, method, url string, body []byte, ac
 	case resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests:
 		return nil, &core.RetryAfterError{After: core.RetryAfter(resp.Header.Get("Retry-After"), time.Second), Err: fmt.Errorf("%s: rate limited", g.Name)}
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return nil, fmt.Errorf("%s: HTTP %d (check the key in Settings → Providers)", g.Name, resp.StatusCode)
+		return nil, fmt.Errorf("%s: HTTP %d (check the key in Settings → Metadata providers)", g.Name, resp.StatusCode)
 	case resp.StatusCode >= 400:
 		return nil, fmt.Errorf("%s: HTTP %d", g.Name, resp.StatusCode)
 	}

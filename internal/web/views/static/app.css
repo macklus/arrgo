@@ -89,7 +89,18 @@ table.filtered th { vertical-align: top; }
   .ptiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 }
 
-/* Second-level tabs (Activity; Settings → Providers): a bar of their own under the section
+/* Settings → Download sources: the kind's logo in its page header and in the tables, and the
+   notes about what a kind still needs. Tiles of a kind with no source are greyed (.ptile.off). */
+.ptile .hint { margin-top: -6px; }
+.shead { display: flex; gap: 16px; align-items: flex-start; margin: 8px 0 16px; }
+.shead h2 { margin-bottom: 4px; }
+.shead .slogo { flex: none; border-radius: var(--radius-md); }
+.skind { display: inline-flex; align-items: center; gap: 6px; color: var(--text); white-space: nowrap; }
+.skind .slogo { border-radius: 4px; }
+.note { padding: 10px 14px; border: 1px solid var(--upg); border-left-width: 4px; border-radius: var(--radius); background: var(--surface); }
+#accounts, #channels { margin-bottom: 24px; }
+
+/* Second-level tabs (Activity; Settings → Metadata providers): a bar of their own under the section
    pills, bigger than the pills, with the current tab tinted in the accent colour. */
 .subnav { width: fit-content; max-width: 100%; gap: 4px; margin: 18px 0 8px; padding: 4px; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius-md); overflow-y: hidden; box-shadow: var(--shadow); }

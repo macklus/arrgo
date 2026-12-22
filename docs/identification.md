@@ -41,7 +41,7 @@ This runs in the background, by itself; there is nothing to set up.
    year when both are known, and the artist or author is the same when both are known. This makes
    no API calls and handles thousands of titles a minute.
 3. Titles the catalogs do not know are asked to the **live providers** (TMDB with a key,
-   MusicBrainz, Open Library and the live providers connected in Settings → Providers), at most
+   MusicBrainz, Open Library and the live providers connected in Settings → Metadata providers), at most
    `index.identify.live_per_minute` a minute (20 by default). Their answers are cached.
 4. Titles nobody knows are tried again after `index.identify.retry_days` (7 days): the catalogs
    grow.

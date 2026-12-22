@@ -178,7 +178,7 @@ templ SearchPage(p Page, d SearchData) {
 				<p role="alert">{ e }</p>
 			}
 			if len(d.Results) == 0 {
-				<p class="hint">Nothing found. Check the spelling, or connect more metadata providers in Settings → Providers.</p>
+				<p class="hint">Nothing found. Check the spelling, or connect more metadata providers in Settings → Metadata providers.</p>
 			}
 			<div class="cards">
 				for _, h := range d.Results {

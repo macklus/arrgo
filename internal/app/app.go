@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -87,10 +86,9 @@ type App struct {
 	Scanner  *library.Scanner
 	Notify   *notify.Dispatcher
 	Health   *health.Checker
-	// TG is the Telegram API (gotd); tests replace it with telegram.Fake before Start.
-	TG    telegram.API
-	Peers *telegram.Peers
-	Packs *indexpack.Service
+	// Telegram are the Telegram accounts (gotd); tests set Telegram.New to return fakes.
+	Telegram *telegram.Accounts
+	Packs    *indexpack.Service
 	// MetaDBs are the meta-<provider>.db: metadata from packs (or maintained here in
 	// metanode mode). MetaTMDB is MetaDBs["tmdb"].
 	MetaDBs  map[string]*metadb.DB
@@ -146,21 +144,18 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Fetch.Solver = &fetch.Solver{URL: cfg.Solver.URL}
 	}
 	a.Registry = &registry.Registry{App: a.Repo, Fetch: a.Fetch, Log: log, ScriptDir: filepath.Join(cfg.ConfigDir, "scripts")}
-	a.TG = &telegram.GotdAPI{SessionPath: filepath.Join(cfg.ConfigDir, "telegram", "main.session"), Log: log,
-		Creds: func() (int, string) {
-			if cfg.Telegram.APIID != 0 && cfg.Telegram.APIHash != "" {
-				return cfg.Telegram.APIID, cfg.Telegram.APIHash
-			}
-			id, _ := strconv.Atoi(a.Repo.Setting(context.Background(), "telegram_api_id", ""))
-			return id, a.Repo.Setting(context.Background(), "telegram_api_hash", "")
-		}}
-	a.Peers = &telegram.Peers{API: a.TG, Store: a.Repo}
+	a.Telegram = &telegram.Accounts{Dir: filepath.Join(cfg.ConfigDir, "telegram"), Store: a.Repo, Log: log,
+		List:  a.telegramAccounts,
+		Creds: func() (int, string) { return cfg.Telegram.APIID, cfg.Telegram.APIHash }}
+	if err := a.adoptTelegramSession(ctx); err != nil {
+		log.Warn("telegram account", "err", err)
+	}
 	tools := filepath.Join(cfg.ConfigDir, "tools") // helper programs (yt-dlp) that override the image's
-	a.Registry.SourceDeps = source.Deps{Fetch: a.Fetch, Log: log, Telegram: a.Peers, Tools: tools,
+	a.Registry.SourceDeps = source.Deps{Fetch: a.Fetch, Log: log, Telegram: a.Telegram, Tools: tools,
 		OnTelegramPack: func(ctx context.Context, ch telegram.Channel, m telegram.Message) {
 			a.Packs.HandleChannelPack(ctx, ch, m)
 		}}
-	a.Registry.DownloadDeps = download.Deps{Fetch: a.Fetch, Log: log, DataDir: cfg.DataDir, Telegram: a.Peers, Tools: tools}
+	a.Registry.DownloadDeps = download.Deps{Fetch: a.Fetch, Log: log, DataDir: cfg.DataDir, Telegram: a.Telegram, Tools: tools}
 	a.TMDB = &tmdb.Client{BaseURL: cfg.TMDB.URL, Cache: a.Cache, Key: func() string {
 		k, _ := a.tmdbKey()
 		return k
@@ -179,7 +174,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.OpenLibrary = ol
 	// Per kind, local packs first, then the live API; IMDb packs serve movies and series
 	// when TMDB has no key and no packs.
-	// Live providers (Settings → Providers) come after, each only while it is connected.
+	// Live providers (Settings → Metadata providers) come after, each only while it is connected.
 	liveSearch, liveEnrich := a.liveProviders()
 	a.Meta = &catalog.Chain{Providers: append([]core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
 		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol,
@@ -202,7 +197,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		a.Close()
 		return nil, fmt.Errorf("signing key: %w", err)
 	}
-	a.Packs = &indexpack.Service{App: a.Repo, Index: a.Index, Peers: a.Peers, Key: key, Dir: filepath.Join(cfg.ConfigDir, "packs"),
+	a.Packs = &indexpack.Service{App: a.Repo, Index: a.Index, Peers: a.Telegram, Key: key, Dir: filepath.Join(cfg.ConfigDir, "packs"),
 		Fetch: a.Fetch, Log: log, Publisher: func() string {
 			if n := a.Repo.Setting(context.Background(), "pack_publisher_name", ""); n != "" {
 				return n
@@ -278,16 +273,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			}
 			return out
 		},
-		Telegram: func(ctx context.Context) (bool, string, error) {
-			comps, _ := a.Repo.Components(ctx, store.TableSources)
-			for _, c := range comps {
-				if c.Type == "telegram" && c.Enabled {
-					name, err := a.TG.Self(ctx)
-					return true, name, err
-				}
-			}
-			return false, "", nil
-		},
+		Telegram: a.telegramHealth,
 		Announce: a.Notify.Announce, Events: a.Events, Log: log}
 	a.Web = web.New(web.Options{
 		App: a.Repo, SecureCookie: cfg.SecureCookie, Version: version, Log: log, Events: a.Events,
@@ -296,7 +282,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
 			Index: a.Index, MetadataFor: a.MetadataFor, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Catalogs: a, Backup: a.BackupNow, Scanner: a.Scanner,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
-			Telegram: func() telegram.API { return a.TG },
+			Telegram: a.Telegram,
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },
 			Packs:    a.Packs, MetaPacks: a.metaPackInfo, SyncFeeds: func(ctx context.Context) (int, error) { return a.Feeds.Sync(ctx) },
 			SyncLists:         func(ctx context.Context) (int, error) { return a.Lists.SyncAll(ctx, true) },
@@ -447,7 +433,7 @@ func (a *App) Start(ctx context.Context) {
 	})
 	schedule.Go(ctx, a.Log, "health checks", func(ctx context.Context) { a.Health.Loop(ctx, schedule.Cycle) })
 	if a.Cfg.Telegram.LiveUpdates {
-		schedule.Go(ctx, a.Log, "telegram updates", func(ctx context.Context) { telegram.RunUpdates(ctx, a.TG, a.wakeTelegramSource) })
+		schedule.Go(ctx, a.Log, "telegram updates", func(ctx context.Context) { telegram.RunUpdates(ctx, a.Telegram, a.wakeTelegramSource) })
 	}
 }
 
@@ -488,7 +474,7 @@ func (a *App) wakeTelegramSource(channelID int64) {
 		if c.Type != "telegram" || !c.Enabled {
 			continue
 		}
-		if ch, err := a.Peers.Resolve(ctx, c.Get("channel")); err == nil && ch.ID == channelID {
+		if ch, err := a.Telegram.ForAccount(int64(c.Int("account", 0))).Resolve(ctx, c.Get("channel")); err == nil && ch.ID == channelID {
 			a.Indexer.PollNow(c.ID)
 		}
 	}

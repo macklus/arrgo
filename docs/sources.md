@@ -6,9 +6,19 @@ deduplicated by source and GUID. Searches for wanted items run against this loca
 also directly against the sources that support searching (when you add something, press **Search
 now**, or during the backlog search).
 
-Manage sources in **Settings → Sources** (admin). Each row shows the number of indexed items, the
-last successful poll, the last error and the next poll; **Poll now** polls at once. While a source
-polls, its item count shows "polling…" and refreshes every 5 seconds.
+Manage sources in **Settings → Download sources** (admin). The page has a tile with the logo of each
+kind of source: **Torznab** (Jackett, Prowlarr), **Newznab** (usenet indexers), **RSS feed**,
+**Telegram**, **YouTube**, **Web site** (custom connector) and **Digital library**. A tile is green
+when the kind has enabled sources that read well, red when one of them fails and grey when it has
+none; it says how many sources it has. Under the tiles, **All sources** lists every source with its
+kind, state, item count and last read, with **Read now** and **Edit**.
+
+A tile opens the page of its kind: what it is, what it still needs (for example a usenet download
+client for Newznab indexers, or qBittorrent for Torznab ones), its sources and the button that adds
+one (**+ Add indexer**, **+ Add feed**…). Each row shows what the source reads, its state and last
+error, the number of indexed items, the last and the next read, and **Read now**, **Load all**,
+**Edit** and **Delete**. While a source is read, its item count shows "polling…" and refreshes every 5
+seconds. Telegram's page also has the accounts that read the channels: see [Telegram](telegram.md).
 
 **Load all** (Telegram channels, Torznab and Newznab indexers) reads everything the source already had
 before you added it: the whole history of a channel from its first message, or every page of an
@@ -66,7 +76,7 @@ Newznab sources produce NZB releases, which need a usenet download client (plann
 
 ## Telegram channels
 
-Public and private channels read with a Telegram user account. See [Telegram](telegram.md).
+Public and private channels, each read with one of your Telegram user accounts. See [Telegram](telegram.md).
 
 ## Web sites (custom connector)
 
@@ -124,7 +134,7 @@ they only feed the index on every poll. Tick **Items are NZB files** for usenet 
 - The cursor of each source (newest publication time seen) is stored, so a poll only processes what
   is new; GUIDs deduplicate anyway.
 - After an error the source waits 1 minute, then doubles the wait on each failure up to 6 hours.
-  `Retry-After` from the indexer is honoured. The error is shown in **Settings → Sources**.
+  `Retry-After` from the indexer is honoured. The error is shown in **Settings → Download sources**.
 - On start-up every source is polled at once (catch-up).
 - Items that match nothing in the library are removed after `index.retention_days` (180).
 
@@ -144,5 +154,5 @@ Every request to a source (and every `.torrent` or direct download) goes through
    expires. After solving, arrgo retries the original request with the cookies to get the raw
    RSS/XML instead of the browser's rendering.
 
-Without `solver.url`, challenged sources fail with the challenge error in **Settings → Sources**.
+Without `solver.url`, challenged sources fail with the challenge error in **Settings → Download sources**.
 **Settings → Health** warns when the solver is not reachable.

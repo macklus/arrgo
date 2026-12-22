@@ -25,7 +25,10 @@ func startWithFakeTG(t *testing.T, ctx context.Context, fake *telegram.Fake) (*A
 		t.Fatal(err)
 	}
 	t.Cleanup(a.Close)
-	a.TG, a.Peers.API = fake, fake
+	a.Telegram.New = func(telegram.Account) telegram.API { return fake }
+	if _, err := a.Repo.SaveTelegramAccount(ctx, store.TelegramAccount{Name: "Telegram"}); err != nil {
+		t.Fatal(err)
+	}
 	a.Repo.SaveComponent(ctx, store.TableSources, store.Component{Name: "friends", Type: "telegram", Enabled: true, Interval: 3600,
 		Config: map[string]string{"channel": "https://t.me/+Friends1"}})
 	h, _ := auth.HashPassword("admin password")

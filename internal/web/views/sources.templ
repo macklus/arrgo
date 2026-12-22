@@ -1,0 +1,538 @@
+package views
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+
+	"github.com/macklus/arrgo/internal/store"
+)
+
+// SourceKind is a kind of download source as the settings show it: a tile with its logo, and
+// a page with what it is and its sources.
+type SourceKind struct {
+	Type     string // source type (torznab, rss, telegram...)
+	Label    string
+	Sub      string // a few words under the label
+	About    string
+	AddLabel string // the button that adds one
+	Noun     string // one source of this kind ("indexer")
+	Nouns    string // several ("indexers")
+}
+
+// SourceKinds are the kinds of download source, in the order of the tiles.
+var SourceKinds = []SourceKind{
+	{Type: "torznab", Label: "Torznab", Sub: "Jackett, Prowlarr", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
+		About: "Torrent indexers reached through Jackett or Prowlarr. Add each indexer with its Torznab address and the API key of Jackett or Prowlarr, or Jackett's “all” address once to read every indexer it has."},
+	{Type: "newznab", Label: "Newznab", Sub: "Usenet indexers", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
+		About: "Usenet indexers, with their API address and key. Their releases are NZB files: they are downloaded with SABnzbd or NZBGet."},
+	{Type: "rss", Label: "RSS feed", Sub: "Any feed of releases", AddLabel: "Add feed", Noun: "feed", Nouns: "feeds",
+		About: "A feed of releases: the RSS of a tracker, of a showRSS list, of a site. arrgo reads it every cycle and keeps what is new; a feed cannot be searched, so older releases are not found. Tick “Items are NZB files” for usenet feeds."},
+	{Type: "telegram", Label: "Telegram", Sub: "Channels and groups", AddLabel: "Add channel", Noun: "channel", Nouns: "channels",
+		About: "Public and private Telegram channels, read and downloaded with Telegram user accounts. Log in with an account first, then add the channels it can see."},
+	{Type: "youtube", Label: "YouTube", Sub: "Channels and playlists", AddLabel: "Add channel or playlist", Noun: "channel", Nouns: "channels",
+		About: "Videos of YouTube channels and playlists, downloaded with yt-dlp. A YouTube source without an address only searches YouTube when you look for something."},
+	{Type: "site", Label: "Web site", Sub: "Custom connector", AddLabel: "Add site", Noun: "site", Nouns: "sites",
+		About: "A site without an API, read with CSS selectors you write: the page of the latest releases, the search page, and where each release has its title and its download link."},
+	{Type: "library", Label: "Digital library", Sub: "Free books", AddLabel: "Add library", Noun: "library", Nouns: "libraries",
+		About: "Free book libraries (Project Gutenberg, Internet Archive), searched when you look for a book."},
+}
+
+// SourceKindOf returns the kind of a source type.
+func SourceKindOf(typ string) (SourceKind, bool) {
+	for _, k := range SourceKinds {
+		if k.Type == typ {
+			return k, true
+		}
+	}
+	return SourceKind{}, false
+}
+
+func (k SourceKind) href() string { return "/settings/sources/" + k.Type }
+
+func (k SourceKind) count(n int) string {
+	if n == 1 {
+		return "1 " + k.Noun
+	}
+	return fmt.Sprintf("%d %s", n, k.Nouns)
+}
+
+// Sources is the data of the Download sources pages.
+type Sources struct {
+	Sources  []store.Component // all of them, or those of one kind
+	Status   map[int64]SourceStatus
+	Accounts []TGAccount // Telegram accounts
+	Notes    []string    // what this kind still needs (a download client...)
+}
+
+func (d Sources) ofType(typ string) []store.Component {
+	var out []store.Component
+	for _, c := range d.Sources {
+		if c.Type == typ {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// tileState: on when a source of the kind is enabled and reads well, err when one fails,
+// off when there is none.
+func (d Sources) tileState(k SourceKind) string {
+	state := "off"
+	for _, c := range d.ofType(k.Type) {
+		if !c.Enabled {
+			continue
+		}
+		if d.Status[c.ID].LastError != "" {
+			return "err"
+		}
+		state = "on"
+	}
+	if k.Type == "telegram" && len(d.Accounts) > 0 && state == "off" {
+		return ""
+	}
+	return state
+}
+
+func (d Sources) tileStatus(k SourceKind) string {
+	n := len(d.ofType(k.Type))
+	if k.Type == "telegram" && len(d.Accounts) > 0 {
+		return k.count(n) + " · " + ifElse(len(d.Accounts) == 1, "1 account", fmt.Sprintf("%d accounts", len(d.Accounts)))
+	}
+	if n == 0 {
+		return "Not set up"
+	}
+	return k.count(n)
+}
+
+// sourceAddress is what a source reads, for the tables.
+func sourceAddress(c store.Component) string {
+	switch c.Type {
+	case "telegram":
+		return c.Get("channel")
+	case "library":
+		return c.Get("library")
+	case "youtube":
+		if c.Get("url") == "" {
+			return "YouTube search"
+		}
+	}
+	u := c.Get("url")
+	if p, err := url.Parse(u); err == nil && p.Host != "" {
+		return p.Host + p.Path
+	}
+	return u
+}
+
+templ sourceLogo(typ string, size int) {
+	<img src={ "/static/sources/" + typ + ".svg" } alt="" width={ strconv.Itoa(size) } height={ strconv.Itoa(size) } class="slogo"/>
+}
+
+// SourcesPage is Settings → Download sources: a tile per kind, then every source.
+templ SourcesPage(p Page, d Sources) {
+	@layout(p) {
+		<p>
+			Download sources are where arrgo finds releases: indexers, feeds, channels and sites. arrgo reads
+			them every cycle, keeps what they publish in its index and searches them when you look for something.
+			Pick a kind to see its sources and add one.
+		</p>
+		<nav class="ptiles" aria-label="Kinds of download source">
+			for _, k := range SourceKinds {
+				<a href={ templ.SafeURL(k.href()) } class={ "ptile", d.tileState(k) }>
+					@sourceLogo(k.Type, 96)
+					<strong>{ k.Label }</strong>
+					<span class="hint">{ k.Sub }</span>
+					<small>{ d.tileStatus(k) }</small>
+				</a>
+			}
+		</nav>
+		if len(d.Sources) > 0 {
+			<h2>All sources</h2>
+			@sourcesTable(p, d, d.Sources, true)
+		}
+	}
+}
+
+// SourceTypePage is the page of one kind of source: what it is, its sources and the button
+// that adds one.
+templ SourceTypePage(p Page, k SourceKind, d Sources) {
+	@layout(p) {
+		<nav class="crumb" aria-label="Breadcrumb"><a href="/settings/sources">Download sources</a> / { k.Label }</nav>
+		<div class="shead">
+			@sourceLogo(k.Type, 56)
+			<div>
+				<h2>{ k.Label } <small class="hint">{ k.Sub }</small></h2>
+				<p>{ k.About }</p>
+			</div>
+		</div>
+		for _, n := range d.Notes {
+			<p class="note" role="note">{ n }</p>
+		}
+		<section>
+			<div class="toolbar">
+				<h2>{ capitalize(k.Nouns) }</h2>
+				<a class="btn primary" href={ templ.SafeURL("/settings/sources/new?type=" + k.Type) }>+ { k.AddLabel }</a>
+			</div>
+			if len(d.Sources) == 0 {
+				<p class="hint">{ "No " + k.Nouns + " yet." }</p>
+			} else {
+				@sourcesTable(p, d, d.Sources, false)
+				@loadAllHint(d.Sources)
+			}
+		</section>
+	}
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return string(s[0]-'a'+'A') + s[1:]
+}
+
+templ loadAllHint(comps []store.Component) {
+	<p class="hint"><strong>Load all</strong> reads everything a source already had before you added it (the whole history of a Telegram channel, every page of an indexer). It can take a long time and the provider may rate-limit arrgo; arrgo waits and continues by itself, also after a restart.</p>
+}
+
+// sourcesTable lists sources with how they read. withType is the compact list of every source,
+// with their kind; the page of a kind shows what each one reads (and, for Telegram, its
+// account) and every action.
+templ sourcesTable(p Page, d Sources, comps []store.Component, withType bool) {
+	<div class="box">
+		<table class="stack">
+			<thead>
+				<tr>
+					<th scope="col">Name</th>
+					if withType {
+						<th scope="col">Kind</th>
+					}
+					if !withType {
+						<th scope="col">Reads</th>
+					}
+					if !withType && len(comps) > 0 && comps[0].Type == "telegram" {
+						<th scope="col">Account</th>
+					}
+					<th scope="col">Status</th>
+					<th scope="col">Items</th>
+					<th scope="col">Last read</th>
+					if !withType {
+						<th scope="col">Next read</th>
+					}
+					<th scope="col"><span class="sr-only">Actions</span></th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, c := range comps {
+					<tr>
+						<td><a href={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d", c.ID)) }><strong>{ c.Name }</strong></a></td>
+						if withType {
+							<td data-label="Kind">
+								<a href={ templ.SafeURL("/settings/sources/" + c.Type) } class="skind">
+									@sourceLogo(c.Type, 20)
+									{ sourceKindLabel(c.Type) }
+								</a>
+							</td>
+						}
+						if !withType {
+							<td data-label="Reads"><small>{ sourceAddress(c) }</small></td>
+						}
+						if !withType && c.Type == "telegram" {
+							<td data-label="Account">{ accountName(d.Accounts, c) }</td>
+						}
+						<td data-label="Status">
+							switch {
+								case !c.Enabled:
+									<span class="st st-off">Disabled</span>
+								case d.Status[c.ID].LastError != "":
+									<span class="st st-miss" title={ d.Status[c.ID].LastError }>Failing</span>
+									<br/><small>{ shortError(d.Status[c.ID].LastError) }</small>
+								default:
+									<span class="st st-ok">Enabled</span>
+							}
+						</td>
+						@SourceItems(c.ID, d.Status[c.ID])
+						<td data-label="Last read"><small>{ when(d.Status[c.ID].LastOK) }</small></td>
+						if !withType {
+							<td data-label="Next read"><small>{ when(d.Status[c.ID].NextPoll) }</small></td>
+						}
+						<td class="full">
+							<span class="acts" style="display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end">
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d/poll", c.ID)) }>
+									@csrfField(p)
+									<input type="hidden" name="back" value={ p.Path }/>
+									<button type="submit">Read now</button>
+								</form>
+								if d.Status[c.ID].CanLoad && !withType {
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d/loadall", c.ID)) }
+										data-confirm="Load everything this source already has? It reads its whole history page by page and can take a long time (hours for big channels or indexers). The provider may rate-limit arrgo: arrgo then waits and goes on by itself.">
+										@csrfField(p)
+										<input type="hidden" name="back" value={ p.Path }/>
+										<button type="submit" disabled?={ d.Status[c.ID].Loading } title="Read everything the source already has, not only what is new">Load all</button>
+									</form>
+								}
+								<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d", c.ID)) }>Edit</a>
+								if !withType {
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d/delete", c.ID)) } data-confirm={ "Delete " + c.Name + "? What it indexed is removed too." }>
+										@csrfField(p)
+										<input type="hidden" name="back" value={ p.Path }/>
+										<button type="submit" class="danger">Delete</button>
+									</form>
+								}
+							</span>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+// shortError keeps the tables readable: the whole error is in the title of the status.
+func shortError(e string) string {
+	if r := []rune(e); len(r) > 140 {
+		return string(r[:140]) + "…"
+	}
+	return e
+}
+
+func sourceKindLabel(typ string) string {
+	if k, ok := SourceKindOf(typ); ok {
+		return k.Label
+	}
+	return typ
+}
+
+// TGAccount is a Telegram account row.
+type TGAccount struct {
+	ID       int64
+	Name     string
+	Phone    string
+	Self     string // display name when logged in
+	State    string // ok | login | creds | error
+	Error    string
+	Channels int
+}
+
+func accountName(accs []TGAccount, c store.Component) string {
+	id, _ := strconv.ParseInt(c.Get("account"), 10, 64)
+	for _, a := range accs {
+		if a.ID == id {
+			return a.Name
+		}
+	}
+	return "none: edit the channel"
+}
+
+// TelegramSourcesPage is the Telegram kind: its accounts and its channels.
+templ TelegramSourcesPage(p Page, k SourceKind, d Sources) {
+	@layout(p) {
+		<nav class="crumb" aria-label="Breadcrumb"><a href="/settings/sources">Download sources</a> / { k.Label }</nav>
+		<div class="shead">
+			@sourceLogo(k.Type, 56)
+			<div>
+				<h2>{ k.Label } <small class="hint">{ k.Sub }</small></h2>
+				<p>{ k.About } Private channels only work this way. Sessions are stored in <code>/config/telegram/</code>.</p>
+			</div>
+		</div>
+		<section id="accounts">
+			<div class="toolbar">
+				<h2>Accounts</h2>
+				<a class="btn primary" href="/settings/sources/telegram/accounts/new">+ Add account</a>
+			</div>
+			if len(d.Accounts) == 0 {
+				<p class="hint">No account yet. Add one: you need its phone number and an application from my.telegram.org.</p>
+			} else {
+				<div class="box">
+					<table class="stack">
+						<thead><tr><th scope="col">Account</th><th scope="col">Phone</th><th scope="col">Status</th><th scope="col">Channels</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+						<tbody>
+							for _, a := range d.Accounts {
+								<tr>
+									<td><a href={ templ.SafeURL(fmt.Sprintf("/settings/sources/telegram/accounts/%d", a.ID)) }><strong>{ a.Name }</strong></a></td>
+									<td data-label="Phone"><small>{ a.Phone }</small></td>
+									<td data-label="Status">
+										switch a.State {
+											case "ok":
+												<span class="st st-ok">Logged in</span> <small>as { a.Self }</small>
+											case "creds":
+												<span class="st st-upg">Needs the application</span>
+											case "error":
+												<span class="st st-miss">Error</span> <small>{ a.Error }</small>
+											default:
+												<span class="st st-upg">Not logged in</span>
+										}
+									</td>
+									<td data-label="Channels">{ strconv.Itoa(a.Channels) }</td>
+									<td class="full" style="text-align: right">
+										<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/settings/sources/telegram/accounts/%d", a.ID)) }>
+											{ ifElse(a.State == "ok", "Manage", "Log in") }
+										</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+		<section id="channels">
+			<div class="toolbar">
+				<h2>Channels</h2>
+				if len(d.Accounts) == 0 {
+					<button type="button" class="primary" disabled title="Add an account first">+ Add channel</button>
+				} else {
+					<a class="btn primary" href="/settings/sources/new?type=telegram">+ Add channel</a>
+				}
+			</div>
+			switch {
+				case len(d.Accounts) == 0:
+					<p class="hint">Add an account first: channels are read with one of your accounts.</p>
+				case len(d.Sources) == 0:
+					<p class="hint">No channels yet.</p>
+				default:
+					@sourcesTable(p, d, d.Sources, false)
+					@loadAllHint(d.Sources)
+			}
+		</section>
+	}
+}
+
+// TGAccountPage is the page of one Telegram account: its login steps, or its state and
+// channels once logged in.
+type TGAccountPage struct {
+	Account    store.TelegramAccount
+	New        bool   // the add form
+	Step       string // "", code, password
+	Self       string // logged in as
+	Error      string
+	ConfigApp  bool   // config.yaml has application credentials
+	SuggestID  string // api_id of another account, suggested for a new one
+	Channels   []store.Component
+}
+
+func (a TGAccountPage) base() string {
+	return fmt.Sprintf("/settings/sources/telegram/accounts/%d", a.Account.ID)
+}
+
+templ TelegramAccount(p Page, a TGAccountPage) {
+	@layout(p) {
+		<nav class="crumb" aria-label="Breadcrumb">
+			<a href="/settings/sources">Download sources</a> / <a href="/settings/sources/telegram">Telegram</a> /
+			{ ifElse(a.New, "New account", a.Account.Name) }
+		</nav>
+		if a.Error != "" {
+			<p role="alert">{ a.Error }</p>
+		}
+		switch {
+			case a.New:
+				<section class="box ppanel">
+					<h2>Add a Telegram account</h2>
+					<p>arrgo logs in as a Telegram <strong>user</strong> (not a bot), so it can read the channels this account can see, also private ones. Telegram sends a login code to the apps where the account is open.</p>
+					<form method="post" action="/settings/sources/telegram/accounts">
+						@csrfField(p)
+						<div class="row2">
+							<label>Name <input name="name" value={ a.Account.Name } placeholder="e.g. Personal" required/><span class="hint">Shown in arrgo only.</span></label>
+							<label>Phone number <input name="phone" type="tel" value={ a.Account.Phone } placeholder="+34600000000" required/><span class="hint">With the country code.</span></label>
+						</div>
+						@tgAppFields(a)
+						<p><button type="submit" class="primary">Send the login code</button></p>
+					</form>
+				</section>
+			case a.Self != "":
+				<section class="box ppanel">
+					<h2>{ a.Account.Name }</h2>
+					<p><span class="st st-ok">Logged in</span> as <strong>{ a.Self }</strong> <small class="hint">{ a.Account.Phone }</small></p>
+					if len(a.Channels) > 0 {
+						<p>Reads { strconv.Itoa(len(a.Channels)) } { ifElse(len(a.Channels) == 1, "channel", "channels") }:</p>
+						<ul>
+							for _, c := range a.Channels {
+								<li><a href={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d", c.ID)) }>{ c.Name }</a> <small class="hint">{ c.Get("channel") }</small></li>
+							}
+						</ul>
+					} else {
+						<p class="hint">No channel uses this account yet.</p>
+					}
+					<div class="toolbar" style="justify-content: flex-start">
+						<a class="btn primary" href={ templ.SafeURL(fmt.Sprintf("/settings/sources/new?type=telegram&account=%d", a.Account.ID)) }>+ Add a channel with this account</a>
+						<form method="post" action={ templ.SafeURL(a.base() + "/logout") } data-confirm={ "Log " + a.Account.Name + " out? Its channels are not read until it logs in again." }>
+							@csrfField(p)
+							<button type="submit">Log out</button>
+						</form>
+						@tgDelete(p, a)
+					</div>
+				</section>
+			default:
+				<section class="box ppanel">
+					<h2>Log in { a.Account.Name }</h2>
+					switch a.Step {
+						case "code":
+							<form method="post" action={ templ.SafeURL(a.base() + "/signin") }>
+								@csrfField(p)
+								<p>Telegram sent a code to the apps of { a.Account.Phone }.</p>
+								<p><label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" required/></label></p>
+								<p><button type="submit" class="primary">Log in</button></p>
+							</form>
+						case "password":
+							<form method="post" action={ templ.SafeURL(a.base() + "/password") }>
+								@csrfField(p)
+								<p><label>Two-step verification password <input type="password" name="password" autocomplete="current-password" required/></label></p>
+								<p><button type="submit" class="primary">Log in</button></p>
+							</form>
+						default:
+							<form method="post" action={ templ.SafeURL(a.base() + "/code") }>
+								@csrfField(p)
+								<p><label>Phone number (with country code) <input name="phone" type="tel" value={ a.Account.Phone } placeholder="+34600000000" required/></label></p>
+								<p><button type="submit" class="primary">Send the login code</button></p>
+							</form>
+					}
+				</section>
+				<section class="box ppanel">
+					<h3>Account settings</h3>
+					<form method="post" action={ templ.SafeURL(a.base()) }>
+						@csrfField(p)
+						<p><label>Name <input name="name" value={ a.Account.Name } required/></label></p>
+						@tgAppFields(a)
+						<p><button type="submit">Save</button></p>
+					</form>
+					@tgDelete(p, a)
+				</section>
+		}
+	}
+}
+
+templ tgAppFields(a TGAccountPage) {
+	<fieldset>
+		<legend>Application</legend>
+		<small>
+			Create an application at <a href="https://my.telegram.org/apps" rel="noreferrer">my.telegram.org</a> and copy its api_id and api_hash. Several accounts can use the same application.
+			if a.ConfigApp {
+				Leave both empty to use the application of config.yaml.
+			}
+		</small>
+		<div class="row2">
+			<label>api_id <input name="api_id" inputmode="numeric" value={ apiIDValue(a) } required?={ !a.ConfigApp }/></label>
+			<label>
+				api_hash
+				<input type="password" name="api_hash" autocomplete="off" required?={ !a.ConfigApp && a.Account.APIHash == "" } placeholder={ secretPlaceholder(a.Account.APIHash) }/>
+			</label>
+		</div>
+	</fieldset>
+}
+
+func apiIDValue(a TGAccountPage) string {
+	if a.Account.APIID != 0 {
+		return strconv.Itoa(a.Account.APIID)
+	}
+	return a.SuggestID
+}
+
+templ tgDelete(p Page, a TGAccountPage) {
+	if len(a.Channels) == 0 {
+		<form method="post" action={ templ.SafeURL(a.base() + "/delete") } data-confirm={ "Delete the account " + a.Account.Name + "? arrgo logs it out and deletes its session." }>
+			@csrfField(p)
+			<button type="submit" class="danger">Delete account</button>
+		</form>
+	} else {
+		<p class="hint">To delete this account, delete its channels or move them to another account first.</p>
+	}
+}
