@@ -23,6 +23,10 @@ integrated into the templ views.
   tables into cards on phones (secondary cells carry `data-label`).
 - Pages keep semantic HTML: the stylesheet styles elements first.
 
+Settings sections carry a line icon (`settingsIcons` in `views/settingsicons.go`, 24×24, stroke in the
+text colour): in each `.pills` link and, on an accent tile (`.sicon-tile`), in each card of the
+settings index.
+
 Download sources reuse the tiles (`.ptile.off` greys a kind without sources) with the logos of
 `static/sources/<type>.svg`; `.shead`, `.skind` and `.note` in `app.css` are the kind's header, the kind
 cell of the tables and the notes of what a kind still needs.

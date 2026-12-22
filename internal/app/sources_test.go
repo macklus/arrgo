@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/macklus/arrgo/internal/store"
 )
 
 // Settings → Download sources: a tile with a logo per kind, a page per kind with its sources
@@ -31,7 +33,7 @@ func TestDownloadSourcesPages(t *testing.T) {
 
 	_, _, p := w.get("/settings/sources")
 	for _, want := range []string{`href="/settings/sources/torznab"`, `src="/static/sources/telegram.svg"`, ">YouTube<", ">RSS feed<",
-		">Download sources<", ">Metadata providers<", "Not set up"} {
+		"> Download sources</a>", "> Metadata providers</a>", "Not set up"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("overview lacks %s: %s", want, p)
 		}
@@ -63,5 +65,87 @@ func TestDownloadSourcesPages(t *testing.T) {
 	}
 	if _, loc, _ := w.post("/settings/sources/1/delete", url.Values{}); loc != "/settings/sources/rss" {
 		t.Fatalf("delete goes to %q", loc)
+	}
+}
+
+// Every indexer of a Jackett is added at once, as Torznab indexers or as RSS feeds; running it
+// again adds only what is new.
+func TestJackettImport(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	indexers := `<indexers><indexer id="1337x" configured="true"><title>1337x</title></indexer>` +
+		`<indexer id="dontorrent" configured="true"><title>DonTorrent</title></indexer></indexers>`
+	jackett := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("apikey") != "jk" {
+			io.WriteString(w, `<error code="100" description="Invalid API Key"/>`)
+			return
+		}
+		if r.URL.Query().Get("t") == "indexers" {
+			io.WriteString(w, indexers)
+			return
+		}
+		io.WriteString(w, `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`)
+	}))
+	defer jackett.Close()
+	a, err := New(ctx, testConfig(t), slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.Start(ctx)
+	srv := httptest.NewServer(a.Web)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	w.setup()
+
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "Add every indexer of Jackett") || !strings.Contains(p, `name="mode" value="torznab" checked`) {
+		t.Fatalf("import form: %s", p)
+	}
+	// A wrong key says so and adds nothing.
+	w.post("/settings/sources/jackett", url.Values{"url": {jackett.URL}, "api_key": {"bad"}, "mode": {"torznab"}})
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "Invalid API Key") {
+		t.Fatalf("bad key: %s", p)
+	}
+	// A source named like an indexer already exists: the new one gets another name.
+	a.Repo.SaveComponent(ctx, store.TableSources, store.Component{Name: "1337x", Type: "rss", Enabled: false, Interval: 7200,
+		Config: map[string]string{"url": "http://elsewhere/feed"}})
+	if _, loc, _ := w.post("/settings/sources/jackett", url.Values{"url": {jackett.URL + "/UI/Dashboard"}, "api_key": {"jk"}, "mode": {"torznab"},
+		"categories": {"2000, 5000"}}); loc != "/settings/sources/torznab" {
+		t.Fatalf("import goes to %q", loc)
+	}
+	_, _, p := w.get("/settings/sources/torznab")
+	if !strings.Contains(p, "Added 2 of the 2 indexers of Jackett as Torznab indexers.") || !strings.Contains(p, "DonTorrent") || !strings.Contains(p, "1337x (Jackett)") {
+		t.Fatalf("after import: %s", p)
+	}
+	comps, _ := a.Repo.Components(ctx, store.TableSources)
+	var torznabs, feeds []store.Component
+	for _, c := range comps {
+		switch {
+		case c.Type == "torznab":
+			torznabs = append(torznabs, c)
+		case c.Type == "rss" && strings.HasPrefix(c.Get("url"), jackett.URL):
+			feeds = append(feeds, c)
+		}
+	}
+	if len(torznabs) != 2 || torznabs[0].Get("url") != jackett.URL+"/api/v2.0/indexers/1337x/results/torznab/" ||
+		torznabs[0].Get("api_key") != "jk" || torznabs[0].Get("categories") != "2000,5000" {
+		t.Fatalf("torznab sources %+v", torznabs)
+	}
+	// Again, with the stored key: nothing new.
+	w.post("/settings/sources/jackett", url.Values{"url": {jackett.URL}, "mode": {"torznab"}})
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "Added 0 of the 2") || !strings.Contains(p, "2 were already added") {
+		t.Fatalf("second import: %s", p)
+	}
+	// As RSS feeds: one feed per indexer, with the key in its address like Jackett's own links.
+	w.post("/settings/sources/jackett", url.Values{"url": {jackett.URL}, "mode": {"rss"}})
+	comps, _ = a.Repo.Components(ctx, store.TableSources)
+	for _, c := range comps {
+		if c.Type == "rss" && strings.HasPrefix(c.Get("url"), jackett.URL) {
+			feeds = append(feeds, c)
+		}
+	}
+	if len(feeds) != 2 || !strings.Contains(feeds[0].Get("url"), "apikey=jk") || !strings.Contains(feeds[0].Get("url"), "t=search") {
+		t.Fatalf("rss feeds %+v", feeds)
 	}
 }

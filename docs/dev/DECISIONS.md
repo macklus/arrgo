@@ -541,3 +541,16 @@ Findings and what is still open: `docs/dev/REVIEW.md`, section "Review 2026-12-2
   `ErrNoAccount` instead of reading with another account.
 - Rejected: putting the account in `tg://` references (every indexed item and pack would change, and
   two accounts in the same channel can both download it).
+
+## 2026-12-22 — Every indexer of Jackett at once
+
+Decision: the Torznab and RSS pages add every indexer configured in Jackett as a source of its own
+(`torznab.JackettIndexers`). The list comes from the Torznab `t=indexers&configured=true` query of the
+`all` aggregate, which takes the API key; Jackett's `/api/v2.0/indexers` JSON needs the dashboard
+password, which arrgo does not have. Torznab sources get `<base>/api/v2.0/indexers/<id>/results/torznab/`
+and the API key; RSS sources get Jackett's own RSS link (`t=search`, the categories, the key in the
+query, as Jackett hands it out). An indexer is skipped when a source of the chosen kind already
+points at it, so the import can be repeated; a name taken by another source becomes "<name> (Jackett)"
+or "(RSS)". The address and key of an existing Jackett source are offered again.
+Rejected: one source per indexer chosen from a list (the user asked for all at once; unwanted ones
+are deleted or disabled afterwards), and Prowlarr in the same form (another API; not asked for yet).

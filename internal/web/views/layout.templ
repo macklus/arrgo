@@ -274,7 +274,10 @@ templ pageNav(p Page) {
 			if p.Can("admin") && p.Path != "/settings" {
 				<nav class="pills" aria-label="Settings sections">
 					for _, s := range SettingsSections {
-						<a href={ templ.SafeURL(s.Href) } { current(under(p.Path, s.Href))... }>{ s.Title }</a>
+						<a href={ templ.SafeURL(s.Href) } { current(under(p.Path, s.Href))... }>
+							@settingsIcon(s.Href)
+							{ s.Title }
+						</a>
 					}
 				</nav>
 			}

@@ -549,6 +549,8 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Several Telegram accounts (table, sessions, per-account peers, merged updates); old account adopted
 - [x] Telegram page: accounts and channels tables, a channel needs an account, account login per account
 - [x] Tests: migration, accounts picker, adoption, pages, end-to-end login and channel
+- [x] Settings icons in the section pills and the settings index; compact provider and source tiles
+- [x] Add every indexer of Jackett as Torznab indexers or RSS feeds (`TestJackettImport`, `TestJackettIndexers`)
 
 ### How to test (download sources)
 

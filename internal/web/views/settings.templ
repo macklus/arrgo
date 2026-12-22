@@ -121,7 +121,10 @@ templ SettingsIndex(p Page, sections []Link) {
 	@layout(p) {
 		<div class="stats">
 			for _, s := range sections {
-				<a class="stat" href={ templ.SafeURL(s.Href) }>
+				<a class="stat settings-card" href={ templ.SafeURL(s.Href) }>
+					<span class="sicon-tile">
+						@settingsIcon(s.Href)
+					</span>
 					<span class="stat-l" style="color: var(--text); font-size: 15px">{ s.Title }</span>
 					<small>{ settingsHelp[s.Href] }</small>
 				</a>

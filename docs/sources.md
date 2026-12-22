@@ -74,6 +74,22 @@ Active searches use the best mode the indexer supports: `t=movie` with `imdbid`/
 
 Newznab sources produce NZB releases, which need a usenet download client (planned).
 
+### Every indexer of Jackett at once
+
+The Torznab page (and the RSS page) has **Add every indexer of Jackett**: enter the address of
+Jackett (`http://jackett:9117`, or any address copied from Jackett) and its API key (top right of its
+dashboard), and choose how each indexer is added:
+
+- **Torznab indexer** (recommended): its new releases are read every cycle and it is **searched** when
+  you look for something.
+- **RSS feed**: only its new releases are read; it is never searched, so older releases are not found.
+
+arrgo asks Jackett for its configured indexers (the Torznab `t=indexers` query, with the API key)
+and adds one source per indexer, named like it in Jackett, with the categories given. Indexers
+already added the same way are skipped, so run it again after adding indexers to Jackett; once one
+Jackett source exists, its address and key are remembered (leave the key empty). If Jackett's `all`
+address is also a source, delete it: otherwise every indexer is read twice.
+
 ## Telegram channels
 
 Public and private channels, each read with one of your Telegram user accounts. See [Telegram](telegram.md).
@@ -128,6 +144,9 @@ image; a newer `yt-dlp` put in `/config/tools/` takes precedence.
 
 Any RSS feed whose items link to `.torrent` files, magnets or NZBs. RSS feeds cannot be searched;
 they only feed the index on every poll. Tick **Items are NZB files** for usenet feeds.
+
+The RSS page also has **Add every indexer of Jackett** (see above), with **RSS feed** chosen: one
+feed per Jackett indexer, the same address as Jackett's **Copy RSS Feed**.
 
 ## Polling, errors and back-off
 

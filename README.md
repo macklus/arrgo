@@ -39,6 +39,7 @@ Only features that work today are listed here.
 - Manual import from any folder and **Organize** (rename to the naming scheme with a preview).
 
 ### Sources
+- Every indexer of Jackett at once: its address and API key, then one Torznab indexer (read and searched) or one RSS feed (new releases only) per configured indexer; already added indexers are skipped, so it can be run again.
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
 - Web sites read with CSS selectors (custom connectors without code): latest releases, search, release pages, Load all; the site's address is one field, so a site that moves is fixed by changing it.
 - Digital libraries searched on demand for wanted books, best format first: Project Gutenberg and Internet Archive, each a connector written for its API; the address can point at a mirror.

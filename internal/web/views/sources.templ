@@ -63,6 +63,9 @@ type Sources struct {
 	Status   map[int64]SourceStatus
 	Accounts []TGAccount // Telegram accounts
 	Notes    []string    // what this kind still needs (a download client...)
+	// The Jackett that existing sources read, and whether its API key is stored.
+	JackettURL string
+	JackettKey bool
 }
 
 func (d Sources) ofType(typ string) []store.Component {
@@ -168,6 +171,9 @@ templ SourceTypePage(p Page, k SourceKind, d Sources) {
 		for _, n := range d.Notes {
 			<p class="note" role="note">{ n }</p>
 		}
+		if k.Type == "torznab" || k.Type == "rss" {
+			@jackettImport(p, k, d)
+		}
 		<section>
 			<div class="toolbar">
 				<h2>{ capitalize(k.Nouns) }</h2>
@@ -177,7 +183,7 @@ templ SourceTypePage(p Page, k SourceKind, d Sources) {
 				<p class="hint">{ "No " + k.Nouns + " yet." }</p>
 			} else {
 				@sourcesTable(p, d, d.Sources, false)
-				@loadAllHint(d.Sources)
+				@loadAllHint(d, d.Sources)
 			}
 		</section>
 	}
@@ -190,8 +196,19 @@ func capitalize(s string) string {
 	return string(s[0]-'a'+'A') + s[1:]
 }
 
-templ loadAllHint(comps []store.Component) {
-	<p class="hint"><strong>Load all</strong> reads everything a source already had before you added it (the whole history of a Telegram channel, every page of an indexer). It can take a long time and the provider may rate-limit arrgo; arrgo waits and continues by itself, also after a restart.</p>
+templ loadAllHint(d Sources, comps []store.Component) {
+	if canLoad(d, comps) {
+		<p class="hint"><strong>Load all</strong> reads everything a source already had before you added it (the whole history of a Telegram channel, every page of an indexer). It can take a long time and the provider may rate-limit arrgo; arrgo waits and continues by itself, also after a restart.</p>
+	}
+}
+
+func canLoad(d Sources, comps []store.Component) bool {
+	for _, c := range comps {
+		if d.Status[c.ID].CanLoad {
+			return true
+		}
+	}
+	return false
 }
 
 // sourcesTable lists sources with how they read. withType is the compact list of every source,
@@ -391,7 +408,7 @@ templ TelegramSourcesPage(p Page, k SourceKind, d Sources) {
 					<p class="hint">No channels yet.</p>
 				default:
 					@sourcesTable(p, d, d.Sources, false)
-					@loadAllHint(d.Sources)
+					@loadAllHint(d, d.Sources)
 			}
 		</section>
 	}
@@ -535,4 +552,43 @@ templ tgDelete(p Page, a TGAccountPage) {
 	} else {
 		<p class="hint">To delete this account, delete its channels or move them to another account first.</p>
 	}
+}
+
+// jackettImport adds every indexer of a Jackett at once, as Torznab indexers or RSS feeds.
+templ jackettImport(p Page, k SourceKind, d Sources) {
+	<details class="box ppanel jackett" open?={ len(d.Sources) == 0 }>
+		<summary><strong>Add every indexer of Jackett</strong> <span class="hint">— one source per indexer configured in Jackett</span></summary>
+		<form method="post" action="/settings/sources/jackett">
+			@csrfField(p)
+			<div class="row2">
+				<label>
+					Jackett address
+					<input name="url" value={ d.JackettURL } placeholder="http://jackett:9117" required/>
+					<span class="hint">Its address, or any Torznab address copied from Jackett.</span>
+				</label>
+				<label>
+					API key
+					<input type="password" name="api_key" autocomplete="off" required?={ !d.JackettKey } placeholder={ ifElse(d.JackettKey, "stored (leave empty to keep)", "") }/>
+					<span class="hint">Top right of the Jackett dashboard.</span>
+				</label>
+			</div>
+			<fieldset>
+				<legend>Add each indexer as</legend>
+				<label>
+					<input type="radio" name="mode" value="torznab" checked?={ k.Type != "rss" }/>
+					<strong>Torznab indexer</strong> <span class="hint">— its new releases are read, and it is searched when you look for something (recommended)</span>
+				</label>
+				<label>
+					<input type="radio" name="mode" value="rss" checked?={ k.Type == "rss" }/>
+					<strong>RSS feed</strong> <span class="hint">— only its new releases are read; it is never searched, so older releases are not found</span>
+				</label>
+			</fieldset>
+			<label>
+				Categories
+				<input name="categories" value="2000,5000"/>
+				<span class="hint">Newznab categories read: 2000 movies, 5000 TV, 3000 audio, 7000 books, 1000 consoles, 4000 PC.</span>
+			</label>
+			<p><button type="submit" class="primary">Add every indexer</button> <span class="hint">Indexers already added are skipped: run it again after adding indexers to Jackett.</span></p>
+		</form>
+	</details>
 }

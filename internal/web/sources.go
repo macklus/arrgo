@@ -2,13 +2,18 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/registry"
+	"github.com/macklus/arrgo/internal/source/torznab"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
@@ -24,6 +29,144 @@ func (s *Server) sourceRoutes(g *echo.Group) {
 		}
 		g.GET("/sources/"+k.Type, func(c *echo.Context) error { return s.sourceKindPage(c, k) })
 	}
+	g.POST("/sources/jackett", s.jackettImport)
+}
+
+// jackettImport adds every indexer configured in Jackett as a source of its own: a Torznab
+// indexer (read and searched) or an RSS feed (new releases only), as chosen. Indexers already
+// added that way are skipped, so it can be run again after adding indexers to Jackett.
+func (s *Server) jackettImport(c *echo.Context) error {
+	ctx := c.Request().Context()
+	mode := c.FormValue("mode")
+	if mode != "rss" {
+		mode = "torznab"
+	}
+	back := "/settings/sources/" + mode
+	base, err := torznab.JackettBase(c.FormValue("url"))
+	if err != nil {
+		return s.redirect(c, back, capitalizeFirst(err.Error())+".")
+	}
+	comps, err := s.App.Components(ctx, store.TableSources)
+	if err != nil {
+		return err
+	}
+	key := strings.TrimSpace(c.FormValue("api_key"))
+	if key == "" {
+		key = jackettKey(comps, base)
+	}
+	if key == "" {
+		return s.redirect(c, back, "Enter the API key of Jackett (top right of its dashboard).")
+	}
+	cats := strings.Join(strings.Fields(strings.ReplaceAll(c.FormValue("categories"), ",", " ")), ",")
+	if cats == "" {
+		cats = "2000,5000"
+	}
+	var f core.Fetcher
+	if s.B != nil && s.B.Registry != nil {
+		f = s.B.Registry.Fetch
+	}
+	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	indexers, err := torznab.JackettIndexers(lctx, f, base, key)
+	cancel()
+	if err != nil {
+		return s.redirect(c, back, err.Error())
+	}
+	if len(indexers) == 0 {
+		return s.redirect(c, back, "Jackett has no indexer configured yet: add them in Jackett first.")
+	}
+	names, have, all := map[string]bool{}, map[string]bool{}, false
+	for _, comp := range comps {
+		names[comp.Name] = true
+		if !strings.HasPrefix(comp.Get("url"), base+"/") {
+			continue
+		}
+		switch id := torznab.JackettIndexerOf(comp.Get("url")); {
+		case id == "all":
+			all = true
+		case comp.Type == mode && id != "":
+			have[id] = true
+		}
+	}
+	added, skipped := 0, 0
+	for _, ix := range indexers {
+		if have[ix.ID] {
+			skipped++
+			continue
+		}
+		tag := ifText(mode == "rss", "RSS", "Jackett")
+		name := ix.Title
+		for i := 1; names[name]; i++ {
+			name = fmt.Sprintf("%s (%s)", ix.Title, tag)
+			if i > 1 {
+				name = fmt.Sprintf("%s (%s %d)", ix.Title, tag, i)
+			}
+		}
+		comp := store.Component{Name: name, Type: mode, Enabled: true, Interval: int(schedule.Cycle.Seconds()), Config: map[string]string{}}
+		if mode == "rss" {
+			comp.Config["url"] = torznab.JackettRSSURL(base, ix.ID, key, intList(cats))
+			comp.Config["usenet"] = "false"
+		} else {
+			comp.Config["url"] = torznab.JackettTorznabURL(base, ix.ID)
+			comp.Config["api_key"] = key
+			comp.Config["categories"] = cats
+		}
+		if _, err := s.App.SaveComponent(ctx, store.TableSources, comp); err != nil {
+			return s.redirect(c, back, fmt.Sprintf("Added %d indexers; %s failed: %v", added, ix.Title, err))
+		}
+		names[name] = true
+		added++
+	}
+	if added > 0 {
+		s.componentsChanged(ctx, store.TableSources)
+		s.Log.Info("jackett indexers added", "count", added, "as", mode, "by", currentUser(c).Username)
+	}
+	msg := fmt.Sprintf("Added %d of the %d indexers of Jackett as %s.", added, len(indexers), ifText(mode == "rss", "RSS feeds", "Torznab indexers"))
+	if skipped > 0 {
+		msg += fmt.Sprintf(" %d were already added.", skipped)
+	}
+	if all && mode == "torznab" && added > 0 {
+		msg += " Jackett's “all” address is also a source: delete it, or every indexer is read twice."
+	}
+	return s.redirect(c, back, msg)
+}
+
+// jackettKey is the API key of a Torznab source already reading this Jackett.
+func jackettKey(comps []store.Component, base string) string {
+	for _, c := range comps {
+		if c.Type == "torznab" && strings.HasPrefix(c.Get("url"), base+"/") && c.Get("api_key") != "" {
+			return c.Get("api_key")
+		}
+	}
+	return ""
+}
+
+// jackettAddress is the Jackett that existing sources read, offered to the import form.
+func jackettAddress(comps []store.Component) (base string, hasKey bool) {
+	for _, c := range comps {
+		if torznab.JackettIndexerOf(c.Get("url")) != "" {
+			if b, err := torznab.JackettBase(c.Get("url")); err == nil {
+				return b, jackettKey(comps, b) != ""
+			}
+		}
+	}
+	return "", false
+}
+
+func ifText(cond bool, yes, no string) string {
+	if cond {
+		return yes
+	}
+	return no
+}
+
+func intList(s string) []int {
+	var out []int
+	for _, p := range strings.Split(s, ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // sourceStatuses are the read states of every source, by id.
@@ -77,6 +220,10 @@ func (s *Server) sourceKindPage(c *echo.Context, k views.SourceKind) error {
 		return err
 	}
 	d.Notes = s.sourceNotes(ctx, k.Type)
+	if k.Type == "torznab" || k.Type == "rss" {
+		all, _ := s.App.Components(ctx, store.TableSources)
+		d.JackettURL, d.JackettKey = jackettAddress(all)
+	}
 	return render(c, http.StatusOK, views.SourceTypePage(s.settingsPage(c, "Download sources"), k, d))
 }
 

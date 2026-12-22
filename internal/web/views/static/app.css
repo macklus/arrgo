@@ -69,16 +69,17 @@ table.filtered th { vertical-align: top; }
 .fs-note { display: block; padding: 8px 12px; }
 
 /* Metadata providers: one big square tile per provider, green when connected, amber when not. */
-.ptiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 4px 0 20px; }
-.ptile { aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center; color: var(--text); background: var(--surface); border: 3px solid var(--upg); border-radius: var(--radius-lg); }
+.ptiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 20px; }
+.ptile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px 8px; text-align: center; line-height: 1.25; color: var(--text); background: var(--surface); border: 2px solid var(--upg); border-radius: var(--radius-md); }
 .ptile.on { border-color: var(--ok); }
 .ptile.off { border-color: var(--border-strong); background: var(--surface-2); color: var(--off); }
 .ptile.off img { filter: grayscale(1); opacity: .55; }
 .ptile.err { border-color: var(--miss); }
 .ptile:hover { text-decoration: none; box-shadow: var(--shadow); }
 .ptile[aria-current="true"] { outline: 3px solid var(--focus); outline-offset: 3px; }
-.ptile img { width: 45%; max-width: 128px; height: auto; }
-.ptile strong { font-size: 17px; }
+.ptile img { width: 44px; height: 44px; margin-bottom: 4px; }
+.ptile strong { font-size: 14px; }
+.ptile small { font-size: 12px; }
 .ptile small { color: var(--upg); font-weight: 600; }
 .ptile.on small { color: var(--ok); }
 .ptile.off small { color: var(--off); }
@@ -86,12 +87,12 @@ table.filtered th { vertical-align: top; }
 .ppanel { padding: 16px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--header-h) + 12px); }
 .ppanel form > p > .hint { font-weight: 400; }
 @media (max-width: 640px) {
-  .ptiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .ptiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 }
 
 /* Settings → Download sources: the kind's logo in its page header and in the tables, and the
    notes about what a kind still needs. Tiles of a kind with no source are greyed (.ptile.off). */
-.ptile .hint { margin-top: -6px; }
+.ptile .hint { font-size: 11px; }
 .shead { display: flex; gap: 16px; align-items: flex-start; margin: 8px 0 16px; }
 .shead h2 { margin-bottom: 4px; }
 .shead .slogo { flex: none; border-radius: var(--radius-md); }
@@ -126,3 +127,21 @@ progress:not([value]) { background: linear-gradient(90deg, var(--surface-3) 0%, 
 progress:not([value])::-webkit-progress-bar { background: transparent; }
 progress:not([value])::-moz-progress-bar { background: transparent; }
 @media (prefers-reduced-motion: reduce) { progress:not([value]) { animation: none; background: var(--dl); opacity: .5; } }
+
+/* Settings sections: an icon in each pill and in each card of the settings index. */
+.pills a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 10px; transition: background .15s, border-color .15s, color .15s; }
+.pills a .sicon { flex: none; opacity: .7; }
+.pills a:hover .sicon, .pills a[aria-current="page"] .sicon { opacity: 1; }
+.pills a:not([aria-current="page"]):hover { background: var(--surface-2); }
+.pills a[aria-current="page"] { box-shadow: var(--shadow); }
+.settings-card { gap: 6px; }
+.settings-card .sicon-tile { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-bottom: 4px;
+  border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent); }
+.settings-card .sicon-tile .sicon { width: 20px; height: 20px; }
+.settings-card:hover .sicon-tile { background: var(--accent-strong); }
+
+/* Settings → Download sources: the Jackett import, folded once the kind has sources. */
+.jackett { padding: 12px 16px; gap: 0; margin-bottom: 16px; }
+.jackett summary { cursor: pointer; }
+.jackett form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.jackett fieldset label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; }
