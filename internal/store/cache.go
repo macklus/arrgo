@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/macklus/arrgo/internal/core"
 )
 
 // Cache is the repository over cache.db (disposable).
@@ -10,6 +12,9 @@ type Cache struct{ *DB }
 
 // Get returns a cached body that has not expired.
 func (c Cache) Get(ctx context.Context, key string) ([]byte, bool) {
+	if core.IsFresh(ctx) {
+		return nil, false
+	}
 	var b []byte
 	err := c.R.QueryRowContext(ctx, `SELECT body FROM http_cache WHERE key = ? AND expires_at > unixepoch()`, key).Scan(&b)
 	return b, err == nil

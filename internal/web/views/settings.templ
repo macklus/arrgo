@@ -529,6 +529,25 @@ type Indexing struct {
 	// Paused is why the background work waits for the machine ("" = it does not).
 	Paused string
 	Now    time.Time
+	// Calendar is the calendar refresh running now (nil = none).
+	Calendar *CalendarIndexing
+}
+
+// CalendarIndexing is the calendar being updated from the providers.
+type CalendarIndexing struct {
+	Label       string
+	Done, Total int
+}
+
+func (c CalendarIndexing) percent() int {
+	if c.Total == 0 {
+		return 0
+	}
+	return c.Done * 100 / c.Total
+}
+
+func (x Indexing) empty() bool {
+	return len(x.Catalogs)+len(x.Sources)+len(x.Scans) == 0 && x.Calendar == nil
 }
 
 // ScanIndexing is a library root folder being scanned, or its files being probed.
@@ -576,6 +595,12 @@ func (x Indexing) title() string {
 	if n := len(x.Scans); n > 0 {
 		parts = append(parts, count(n, "library folder", "library folders"))
 	}
+	if len(parts) == 0 && x.Calendar != nil {
+		return "Updating the calendar"
+	}
+	if x.Calendar != nil {
+		parts = append(parts, "the calendar")
+	}
 	return "Indexing " + strings.Join(parts, ", ")
 }
 
@@ -583,7 +608,7 @@ func (x Indexing) title() string {
 // done and left. It refreshes itself every 5 seconds while something runs (only in a visible
 // tab) and is empty otherwise, which ends the refreshing.
 templ IndexingSection(x Indexing) {
-	if len(x.Catalogs)+len(x.Sources)+len(x.Scans) == 0 {
+	if x.empty() {
 		<section id="indexing" hidden></section>
 	} else {
 		<section id="indexing" class="box" hx-get="/ui/indexing" hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML" aria-live="polite">
@@ -605,6 +630,24 @@ templ IndexingSection(x Indexing) {
 				<p class="note" role="status">Paused while the machine is busy ({ x.Paused }): it goes on by itself once the machine is quieter.</p>
 			}
 			<ul class="plain">
+				if c := x.Calendar; c != nil {
+					<li style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border)">
+						<div style="display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap">
+							<strong>{ c.Label } <small>calendar</small></strong>
+							if c.Total > 0 {
+								<span>{ fmt.Sprintf("%d of %d titles asked", c.Done, c.Total) }</span>
+							} else {
+								<span>Choosing what to ask</span>
+							}
+						</div>
+						if c.Total > 0 {
+							<progress max="100" value={ fmt.Sprint(c.percent()) } aria-label={ "Calendar " + c.Label + fmt.Sprintf(" %d percent", c.percent()) }></progress>
+						} else {
+							<progress aria-label={ "Calendar " + c.Label + " starting" }></progress>
+						}
+						<small>Release dates of the movies and episodes of the series in these days, asked again to TMDB and the series providers.</small>
+					</li>
+				}
 				for _, c := range x.Catalogs {
 					<li style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border)">
 						<div style="display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap">

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 )
@@ -39,3 +40,11 @@ func ParseReleaseDates(s string) ReleaseDates {
 	}
 	return r
 }
+
+type freshKey struct{}
+
+// Fresh marks a context whose provider calls skip the HTTP cache (the answers are still stored).
+func Fresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey{}, true) }
+
+// IsFresh reports whether the cache must be skipped for this context.
+func IsFresh(ctx context.Context) bool { v, _ := ctx.Value(freshKey{}).(bool); return v }

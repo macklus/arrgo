@@ -78,8 +78,9 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 	return out
 }
 
-// calendarRefresh fetches the dates the calendar may still miss, in the background, and goes
-// back to the page it was asked from (the calendar or the home page).
+// calendarRefresh asks the providers again, in the background, for the dates of the period
+// the calendar shows (from, to and its label come from the button), and goes back to the page
+// it was asked from (the calendar or the home page), where the home page shows its progress.
 func (s *Server) calendarRefresh(c *echo.Context) error {
 	back := c.FormValue("back")
 	if back != "/" && !strings.HasPrefix(back, "/calendar") || strings.Contains(back, "//") {
@@ -88,19 +89,30 @@ func (s *Server) calendarRefresh(c *echo.Context) error {
 	if s.B == nil || s.B.RefreshCalendar == nil {
 		return s.redirect(c, back, "Updating the calendar is not available.")
 	}
-	if s.B.CalendarRefreshing != nil && s.B.CalendarRefreshing() {
+	from, err1 := time.Parse("2006-01-02", c.FormValue("from"))
+	to, err2 := time.Parse("2006-01-02", c.FormValue("to"))
+	if err1 != nil || err2 != nil || to.Before(from) || to.Sub(from) > 62*24*time.Hour {
+		return s.redirect(c, back, "Choose the month to update on the calendar.")
+	}
+	label := strings.TrimSpace(c.FormValue("label"))
+	if label == "" || len(label) > 60 {
+		label = from.Format("2 Jan") + " – " + to.Format("2 Jan 2006")
+	}
+	if !s.B.RefreshCalendar(context.WithoutCancel(c.Request().Context()), from, to, label) {
 		return s.redirect(c, back, "The calendar is already being updated.")
 	}
-	go s.B.RefreshCalendar(context.WithoutCancel(c.Request().Context()))
-	s.Log.Info("calendar refresh asked", "by", currentUser(c).Username)
-	return s.redirect(c, back, "Updating the calendar in the background: new episodes and release dates show up in a few minutes.")
+	s.Log.Info("calendar refresh asked", "period", label, "by", currentUser(c).Username)
+	return s.redirect(c, back, "Updating "+label+": arrgo asks the providers again for its release and air dates. The home page shows how it goes.")
 }
 
-// calendarControls fills what the refresh button needs.
-func (s *Server) calendarControls(c *echo.Context, v *views.CalendarView, back string) {
+// calendarControls fills what the Update button needs: the period shown and its label.
+func (s *Server) calendarControls(c *echo.Context, v *views.CalendarView, back string, from, to time.Time, label string) {
 	p := s.page(c, "")
 	v.CSRF, v.CanRefresh, v.Back = p.CSRF, p.Can("user") && s.B != nil && s.B.RefreshCalendar != nil, back
-	v.Refreshing = s.B != nil && s.B.CalendarRefreshing != nil && s.B.CalendarRefreshing()
+	v.From, v.To, v.Label = from.Format("2006-01-02"), to.Format("2006-01-02"), label
+	if s.B != nil && s.B.CalendarProgress != nil {
+		_, _, _, v.Refreshing = s.B.CalendarProgress()
+	}
 }
 
 // releaseWhat names the kinds of movie release in the calendar.
@@ -134,22 +146,25 @@ func calendarRange(c *echo.Context) (time.Time, time.Time) {
 func (s *Server) calendarPage(c *echo.Context) error {
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
 	v := views.CalendarView{Today: today, Agenda: c.QueryParam("view") == "agenda"}
+	var from, to time.Time
+	label := ""
 	if v.Agenda {
-		from, to := calendarRange(c)
-		v.Entries = s.calendar(c.Request().Context(), from, to)
+		from, to = calendarRange(c)
+		label = from.Format("2 Jan") + " – " + to.Format("2 Jan 2006")
 	} else {
 		v.Month = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
 		if m, err := time.Parse("2006-01", c.QueryParam("month")); err == nil {
 			v.Month = m
 		}
 		// The grid shows whole weeks around the month.
-		v.Entries = s.calendar(c.Request().Context(), v.Month.AddDate(0, 0, -7), v.Month.AddDate(0, 1, 7))
+		from, to, label = v.Month.AddDate(0, 0, -7), v.Month.AddDate(0, 1, 7), v.Month.Format("January 2006")
 	}
+	v.Entries = s.calendar(c.Request().Context(), from, to)
 	back := "/calendar"
 	if q := c.Request().URL.RawQuery; q != "" {
 		back += "?" + q
 	}
-	s.calendarControls(c, &v, back)
+	s.calendarControls(c, &v, back, from, to, label)
 	return render(c, http.StatusOK, views.Calendar(s.settingsPage(c, "Calendar"), v))
 }
 

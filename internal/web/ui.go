@@ -43,7 +43,7 @@ func (s *Server) dashboard(c *echo.Context) error {
 	d.Indexing = s.indexingNow(ctx)
 	d.Calendar = views.CalendarView{Today: today, Month: month,
 		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7))}
-	s.calendarControls(c, &d.Calendar, "/")
+	s.calendarControls(c, &d.Calendar, "/", month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), month.Format("January 2006"))
 	return render(c, http.StatusOK, views.DashboardFragment(d))
 }
 
@@ -73,6 +73,11 @@ func (s *Server) indexingNow(ctx context.Context) views.Indexing {
 	if s.B != nil && s.B.Scanner != nil {
 		for _, a := range s.B.Scanner.Active() {
 			x.Scans = append(x.Scans, views.ScanIndexing{Root: a.Root, Probing: a.Probing, Done: a.Done, Total: a.Total})
+		}
+	}
+	if s.B != nil && s.B.CalendarProgress != nil {
+		if label, done, total, running := s.B.CalendarProgress(); running {
+			x.Calendar = &views.CalendarIndexing{Label: label, Done: done, Total: total}
 		}
 	}
 	if s.B != nil && len(x.Catalogs)+len(x.Sources)+len(x.Scans) > 0 {

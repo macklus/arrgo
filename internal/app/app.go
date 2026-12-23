@@ -64,7 +64,7 @@ const (
 
 // App is a running arrgo instance.
 type App struct {
-	calendarRefreshing calendarRefreshingFlag // RefreshCalendar is running
+	calendarRun calendarRun // RefreshCalendar, shown on the home page while it runs
 
 	Cfg     config.Config
 	Log     *slog.Logger
@@ -301,9 +301,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 					log.Warn("library language", "err", err)
 				}
 			},
-			DebugOff:           a.ReindexLimitedCatalogs,
-			RefreshCalendar:    a.RefreshCalendar,
-			CalendarRefreshing: a.calendarRefreshing.Load},
+			DebugOff:         a.ReindexLimitedCatalogs,
+			RefreshCalendar:  a.RefreshCalendar,
+			CalendarProgress: a.CalendarProgress},
 	})
 	if len(a.Nodes) > 0 {
 		// Friends download the published metadata packs from here, without logging in.

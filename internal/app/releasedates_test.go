@@ -23,10 +23,14 @@ import (
 func TestReleaseDatesByCountry(t *testing.T) {
 	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
 	calls := 0
+	var hold chan struct{} // set: the next answer waits until it is closed
 	tmdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/movie/700/release_dates" {
 			w.WriteHeader(404)
 			return
+		}
+		if h := hold; h != nil {
+			<-h
 		}
 		calls++
 		fmt.Fprintf(w, `{"id":700,"results":[
@@ -103,32 +107,51 @@ func TestReleaseDatesByCountry(t *testing.T) {
 	if !strings.Contains(string(ics), "SUMMARY:Upcoming (2027) \U0001F1FA\U0001F1F8") {
 		t.Fatalf("ics: %s", ics)
 	}
-	// The Update dates button, on the calendar and the home page, fetches what is missing.
-	if p := w.page("/calendar"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, "Update dates") {
+	// The Update button, on the calendar and the home page, asks again for the period shown,
+	// skipping the cache, and the home page shows it while it runs.
+	month := time.Date(time.Now().Year(), time.Now().Month(), 1, 0, 0, 0, 0, time.UTC)
+	if p := w.page("/calendar"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, "Update "+month.Format("January 2006")) ||
+		!strings.Contains(p, `name="from" value="`+month.AddDate(0, 0, -7).Format("2006-01-02")+`"`) {
 		t.Fatalf("no button on the calendar: %s", p)
 	}
-	if p := w.page("/ui/dashboard"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, `name="back" value="/"`) {
-		t.Fatalf("no button on the home page: %s", p)
+	if p := w.page("/ui/dashboard"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, `name="back" value="/"`) ||
+		strings.Contains(p, "Updating the calendar") {
+		t.Fatalf("home page before: %s", p)
 	}
-	a.Repo.SaveEntity(ctx, core.Entity{ID: id, Kind: core.KindMovie, Title: "Upcoming", Year: 2027, IDs: map[string]string{"tmdb": "700"},
-		Extra: map[string]string{"release_date": day(2)}})
-	if _, loc, _ := w.post("/calendar/refresh", url.Values{"back": {"/calendar?view=agenda"}}); loc != "/calendar?view=agenda" {
+	before := calls
+	hold = make(chan struct{})
+	if _, loc, _ := w.post("/calendar/refresh", url.Values{"back": {"/"}, "from": {day(-7)}, "to": {day(30)}, "label": {"Next days"}}); loc != "/" {
 		t.Fatalf("refresh goes to %q", loc)
 	}
+	if p := w.page("/ui/indexing"); !strings.Contains(p, "Updating the calendar") || !strings.Contains(p, "Next days") {
+		t.Fatalf("home page while it runs: %s", p)
+	}
+	w.post("/calendar/refresh", url.Values{"from": {day(-7)}, "to": {day(30)}, "label": {"Other"}})
+	if label, _, total, _ := a.CalendarProgress(); label != "Next days" || total != 1 {
+		t.Fatalf("a second refresh started: %q %d", label, total)
+	}
+	close(hold)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		m, _ := a.Repo.Entity(ctx, id)
-		if m.Extra[core.ExtraReleaseDates] != "" && !a.calendarRefreshing.Load() {
+		if _, _, _, running := a.CalendarProgress(); !running {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the refresh did not fetch the release dates")
+			t.Fatal("the refresh did not end")
 		}
 	}
-	if _, loc, _ := w.post("/calendar/refresh", url.Values{"back": {"https://elsewhere"}}); loc != "/calendar" {
+	hold = nil
+	if calls != before+1 {
+		t.Fatalf("the cached answer was used: %d calls", calls-before)
+	}
+	if p := w.page("/ui/indexing"); strings.Contains(p, "Updating the calendar") {
+		t.Fatalf("home page after: %s", p)
+	}
+	// A period that is not one is refused; a foreign back address is not followed.
+	if _, loc, _ := w.post("/calendar/refresh", url.Values{"back": {"https://elsewhere"}, "from": {day(0)}, "to": {day(200)}}); loc != "/calendar" {
 		t.Fatalf("refresh goes to %q", loc)
 	}
-	for deadline := time.Now().Add(5 * time.Second); a.calendarRefreshing.Load() && time.Now().Before(deadline); {
-		time.Sleep(20 * time.Millisecond)
+	if _, _, _, running := a.CalendarProgress(); running {
+		t.Fatal("a refresh of 200 days started")
 	}
 	// Only Spain ticked again: back to the default, which follows the library language.
 	w.post("/settings/general", url.Values{"release_countries": {"ES"}})

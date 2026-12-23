@@ -660,3 +660,16 @@ Decision: wherever the calendar is shown (Calendar page, home page) users and th
 maintenance does for the calendar: `refreshReleaseDates` and `Engine.RefreshAll` (episodes).
 One run at a time (`App.calendarRefreshing`); a second click while it runs only says so. Viewers do
 not see it: it calls the providers. It goes back only to `/` or `/calendar…`.
+
+## 2026-12-23 — The calendar update asks for the period shown (replaces the previous entry)
+
+Context: the owner wants the button to ask the APIs for the data of the month the calendar shows,
+so those dates are right, and the home page to show the update while it runs.
+
+Decision: the button sends the period shown (`from`, `to`, `label`; at most 62 days) and
+`App.RefreshCalendar` asks again, skipping the HTTP cache (`core.Fresh(ctx)`, honoured by
+`store.Cache.Get`; answers are still stored): movies with a TMDB id and a date in the period, or
+without dates yet; series with an episode airing in the period, or not Ended/Canceled. Progress
+(`App.CalendarProgress`: label, done, total) feeds a "calendar" line in the home page's indexing
+section, which polls every 5 s while something runs and hides itself when nothing does. The daily
+maintenance keeps its own cached, library-wide pass.

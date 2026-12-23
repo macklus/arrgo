@@ -154,10 +154,12 @@ in **Settings → Exclusion list** (add one by ticking **Exclude from import lis
 (`?days=` and `?past=` change the range). Calendar apps subscribe to
 `/api/v1/calendar.ics?apikey=<API token>` (iCalendar, all-day events).
 
-**Update dates** (on the Calendar page and above the calendar of the home page; users and the
-administrator) fetches at once what arrgo does every day: the new episodes of every series and the
-release dates of the movies that can still have one ahead, in the background. The button reads
-*Updating…* while it runs; the new dates show up after a few minutes.
+**Update <month>** (on the Calendar page and above the calendar of the home page; users and the
+administrator) asks the providers again, without their cache, for the period the calendar shows
+(the month with the days around it, or the agenda's days): the release dates of the movies with a
+date in those days or without dates yet (TMDB), and the episodes of the series airing then or still
+running. It runs in the background; the home page shows **Updating the calendar** with how many
+titles have been asked, and the line goes away when it ends. One update runs at a time.
 
 ### Release dates by country
 
