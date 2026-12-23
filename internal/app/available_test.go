@@ -131,3 +131,80 @@ func TestAvailableDownloadAndWholeSeries(t *testing.T) {
 		t.Fatal("an unidentified release was downloaded")
 	}
 }
+
+// A series with several releases is one line that opens its releases; what the library has
+// is green, and the library filter keeps it or leaves it out.
+func TestAvailableGroupsAndLibrary(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := testConfig(t)
+	a, err := New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	srv := httptest.NewServer(a.Web)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	w.setup()
+
+	// The library: Dark with S01E01 on disk (S01E02 missing), and The Matrix on disk.
+	root, err := a.Repo.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindTV, Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dark, _ := a.Repo.SaveEntity(ctx, core.Entity{Kind: core.KindTV, Title: "Dark", Year: 2017, IDs: map[string]string{"tmdb": "70523"}})
+	e1, _ := a.Repo.SaveEntity(ctx, core.Entity{Kind: core.KindTV, ParentID: dark, Title: "Secrets", Season: 1, Episode: 1})
+	a.Repo.SaveEntity(ctx, core.Entity{Kind: core.KindTV, ParentID: dark, Title: "Lies", Season: 1, Episode: 2})
+	matrix, _ := a.Repo.SaveEntity(ctx, core.Entity{Kind: core.KindMovie, Title: "The Matrix", Year: 1999, IDs: map[string]string{"tmdb": "603"}})
+	for i, e := range []int64{e1, matrix} {
+		if _, err := a.Repo.UpsertFile(ctx, store.LibraryFile{RootID: root, RelPath: fmt.Sprint("f", i), Size: 1, MTime: 1, EntityID: e}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The index: three releases of Dark, The Matrix, and a movie not in the library.
+	var items []core.Item
+	for i, title := range []string{"Dark.S01E01.1080p.WEB-DL.x264-GRP", "Dark.S01E02.1080p.WEB-DL.x264-GRP", "Dark.S01E02.720p.HDTV.x264-GRP",
+		"The.Matrix.1999.1080p.BluRay.x264-GRP", "Heat.1995.1080p.BluRay.x264-GRP"} {
+		p, ok := parse.TV(title)
+		if !ok || p.Episode == 0 {
+			p, _ = parse.Movie(title)
+		}
+		items = append(items, core.Item{SourceID: 1, GUID: fmt.Sprint("g", i), Title: title, PublishedAt: time.Now(),
+			Ref: core.SourceRef("magnet:?xt=urn:btih:" + strings.Repeat(fmt.Sprint(i), 40)), Parsed: p})
+	}
+	if _, err := a.Index.UpsertParsed(ctx, items, parse.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Index.SaveIdents(ctx, []store.Ident{
+		{Subject: store.Subject(items[0].Parsed), Kind: core.KindTV, Status: store.IdentMatched, Key: "tmdb:70523", Title: "Dark", Year: 2017, At: time.Now()},
+		{Subject: store.Subject(items[3].Parsed), Kind: core.KindMovie, Status: store.IdentMatched, Key: "tmdb:603", Title: "The Matrix", Year: 1999, At: time.Now()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	page := w.page("/available")
+	if strings.Count(page, `class="gtoggle"`) != 1 || !strings.Contains(page, "3 releases · 2 episodes") || strings.Contains(page, "S01E01") {
+		t.Fatalf("Dark is not one line: %s", page)
+	}
+	if !strings.Contains(page, `<tr class="ghead inlib">`) || strings.Count(page, `class="inlib"`) != 1 || !strings.Contains(page, ">In library</span>") {
+		t.Fatalf("library marks: %s", page)
+	}
+	// The releases of Dark open under it: S01E01 is on disk (green), S01E02 is not.
+	_, _, rows := w.get("/available/group?key=" + url.QueryEscape("k:tmdb:70523"))
+	if strings.Count(rows, "<tr") != 3 || strings.Count(rows, `class="inlib gchild"`) != 1 || !strings.Contains(rows, "S01E01 · Secrets") {
+		t.Fatalf("group rows: %s", rows)
+	}
+	// The filters apply inside the group too.
+	if _, _, rows := w.get("/available/group?quality=HDTV-720p&key=" + url.QueryEscape("k:tmdb:70523")); strings.Count(rows, "<tr") != 1 {
+		t.Fatalf("filtered group rows: %s", rows)
+	}
+	// In library: Dark and The Matrix; not in library: Heat.
+	if p := w.page("/available?library=yes"); !strings.Contains(p, "Dark (2017)") || !strings.Contains(p, "The.Matrix.1999") || strings.Contains(p, "Heat.1995") {
+		t.Fatalf("in library: %s", p)
+	}
+	if p := w.page("/available?library=no"); strings.Contains(p, "Dark (2017)") || strings.Contains(p, "The.Matrix.1999") || !strings.Contains(p, "Heat.1995") {
+		t.Fatalf("not in library: %s", p)
+	}
+}

@@ -100,5 +100,18 @@
     if (f) (f.requestSubmit ? f.requestSubmit() : f.submit());
   });
 
+  // --- lines that open what is under them (a series in Available):
+  //     <button class="gtoggle" aria-controls="id" aria-expanded="false"> shows and hides #id;
+  //     htmx loads its content on the first click ---
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest(".gtoggle");
+    if (!b) return;
+    var t = document.getElementById(b.getAttribute("aria-controls"));
+    if (!t) return;
+    var open = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+    t.hidden = !open;
+  });
+
   document.addEventListener("DOMContentLoaded", function () { applyTheme(storedTheme()); });
 })();

@@ -554,3 +554,21 @@ points at it, so the import can be repeated; a name taken by another source beco
 or "(RSS)". The address and key of an existing Jackett source are offered again.
 Rejected: one source per indexer chosen from a list (the user asked for all at once; unwanted ones
 are deleted or disabled afterwards), and Prowlarr in the same form (another API; not asked for yet).
+
+## 2026-12-23 — Available grouped by series, library in green
+
+- **Groups in SQL.** `Index.BrowseGroups` pages over groups, not releases, so a page holds 100
+  lines whatever the size of a series. The group key: an identified series by its provider key
+  (`k:tmdb:…`, so translated titles and titles with and without the year are one series); a series
+  not identified by its subject (`s:…`); anything else by its id (`i:…`, a line of its own). A
+  group with a single release is shown as that release. The releases of a group are loaded the first
+  time it is opened (`GET /available/group?key=…` with the page's filters, htmx `click once`); the
+  button shows and hides them afterwards (`arrgo.js`, `.gtoggle` with `aria-controls`). At most 100
+  releases of a group are listed, newest season and episode first; the filters narrow them.
+- **Library.** The library titles are turned into keys `<kind>|<provider>:<id>` (every provider id
+  of every top-level entity) and matched against the ids of each identification in `ident_ids`, as
+  one JSON argument (`json_each`), so the Library filter is part of the same query. The marks come
+  from the same keys plus one query for the files (`App.WithFiles`): an episode is "in library" only
+  when every episode it covers (`tv.Covers`) has a file.
+- Rejected: grouping only the releases of one page (a series spread over pages would show up
+  several times, and pages would hold a variable number of lines).

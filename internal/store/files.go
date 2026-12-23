@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -149,6 +150,30 @@ func (a App) BestQuality(ctx context.Context, entityID int64) string {
 }
 
 // HasFile reports whether an entity has a matched file.
+// WithFiles returns which of the entities have a matched file (as HasFile, in one query).
+func (a App) WithFiles(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	b, _ := json.Marshal(ids)
+	rows, err := a.R.QueryContext(ctx, `SELECT entity_id FROM library_files WHERE status = 'matched' AND entity_id IN (SELECT value FROM json_each(?))
+		UNION SELECT l.entity_id FROM file_links l JOIN library_files f ON f.id = l.file_id
+		WHERE f.status = 'matched' AND l.entity_id IN (SELECT value FROM json_each(?))`, string(b), string(b))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 func (a App) HasFile(ctx context.Context, entityID int64) bool {
 	var n int
 	a.R.QueryRowContext(ctx, `SELECT count(*) FROM library_files WHERE status = 'matched'

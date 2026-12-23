@@ -21,25 +21,19 @@ type AvailableFilter struct {
 	Subs     string
 	// Identified: "yes" or "no" (identified in the metadata providers), "" = any.
 	Identified string
-	Page       int
+	// Library: "yes" titles of the library, "no" the others, "" = any.
+	Library string
+	Page    int
 }
 
 // Any reports whether a filter is set.
 func (f AvailableFilter) Any() bool {
-	return f.SourceID > 0 || f.Kind != "" || f.Query != "" || f.Quality != "" || f.Codec != "" || f.Audio != "" || f.Lang != "" || f.Subs != "" || f.Identified != ""
+	return f.SourceID > 0 || f.Kind != "" || f.Query != "" || f.Quality != "" || f.Codec != "" || f.Audio != "" || f.Lang != "" || f.Subs != "" || f.Identified != "" || f.Library != ""
 }
 
 // pageURL is the address of another page with the same filters.
 func (f AvailableFilter) pageURL(page int) string {
-	v := url.Values{}
-	if f.SourceID > 0 {
-		v.Set("source", strconv.FormatInt(f.SourceID, 10))
-	}
-	for k, val := range map[string]string{"kind": f.Kind, "q": f.Query, "quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs, "identified": f.Identified} {
-		if val != "" {
-			v.Set(k, val)
-		}
-	}
+	v := f.values()
 	if page > 1 {
 		v.Set("page", strconv.Itoa(page))
 	}
@@ -47,6 +41,27 @@ func (f AvailableFilter) pageURL(page int) string {
 		return "/available"
 	}
 	return "/available?" + v.Encode()
+}
+
+// groupURL is the address of the releases of a group, with the same filters.
+func (f AvailableFilter) groupURL(key string) string {
+	v := f.values()
+	v.Set("key", key)
+	return "/available/group?" + v.Encode()
+}
+
+// values are the filters as query parameters.
+func (f AvailableFilter) values() url.Values {
+	v := url.Values{}
+	if f.SourceID > 0 {
+		v.Set("source", strconv.FormatInt(f.SourceID, 10))
+	}
+	for k, val := range map[string]string{"kind": f.Kind, "q": f.Query, "quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs, "identified": f.Identified, "library": f.Library} {
+		if val != "" {
+			v.Set(k, val)
+		}
+	}
+	return v
 }
 
 // AvailableSource is a source filter pill.
@@ -64,6 +79,52 @@ type AvailableRow struct {
 	Episode string // title of the episode, when the series is in the library
 	// Ident is what the release was identified as (nil = not checked yet).
 	Ident *store.Ident
+	// Lib is the release in the library: "have" (its file is there), "lib" (a series line whose
+	// series is in the library), "wanted" (a movie or album of the library without its file),
+	// "missing" (an episode of a series in the library, not on disk), "" = not there.
+	Lib string
+	// Group is set on the line of a series: the release shown is its newest one.
+	Group *AvailableGroup
+}
+
+// AvailableGroup is a series in the Available page: its releases open under it.
+type AvailableGroup struct {
+	Key      string
+	Count    int // releases
+	Episodes int // distinct episodes (and seasons) among them
+}
+
+// groupTitle names a series line: what it was identified as, else its parsed title.
+func (r AvailableRow) groupTitle() string {
+	if r.identified() {
+		return identLabel(r.Ident)
+	}
+	return r.Parsed.Title
+}
+
+func (g AvailableGroup) summary() string {
+	s := fmt.Sprintf("%d releases", g.Count)
+	if g.Count == 1 {
+		s = "1 release"
+	}
+	if g.Episodes > 1 {
+		s += fmt.Sprintf(" · %d episodes", g.Episodes)
+	}
+	return s
+}
+
+// libBadge is the library state of a line.
+templ libBadge(lib string) {
+	switch lib {
+		case "have":
+			<span class="st st-ok">In library</span>
+		case "lib":
+			<span class="st st-ok">In library</span>
+		case "wanted":
+			<span class="st st-upg" title="In the library, without its file yet">Wanted</span>
+		case "missing":
+			<span class="st st-upg" title="The series is in the library, this episode is not on disk">Missing</span>
+	}
 }
 
 // identified reports whether the row was identified in the metadata providers.
@@ -288,49 +349,28 @@ templ AvailablePage(p Page, v Available) {
 								</select>
 							</label>
 						</th>
+						<th scope="col">
+							<label class="col-filter">
+								<span>Library</span>
+								<select name="library" form="available-filters" data-autosubmit aria-label="Filter by library">
+									<option value="" selected?={ v.Filter.Library == "" }>All</option>
+									<option value="yes" selected?={ v.Filter.Library == "yes" }>In library</option>
+									<option value="no" selected?={ v.Filter.Library == "no" }>Not in library</option>
+								</select>
+							</label>
+						</th>
 						<th scope="col"><span class="col-filter"><span class="sr-only">Get it</span></span></th>
 					</tr>
 				</thead>
-				<tbody>
-					for _, r := range v.Rows {
-						<tr>
-							<td class="full">
-								if r.InfoURL != "" {
-									<a href={ externalURL(r.InfoURL) } rel="noopener noreferrer" target="_blank" style="font-weight: 600">{ itemSummary(r) }</a>
-								} else {
-									<strong>{ itemSummary(r) }</strong>
-								}
-								<br/><small><code>{ r.Title }</code></small>
-							</td>
-							<td data-label="Type">
-								if r.identified() {
-									{ kindLabel(string(r.Ident.Kind)) }
-								} else {
-									{ kindLabel(string(r.Parsed.Kind)) }
-								}
-							</td>
-							<td data-label="Main series">
-								if r.identified() && r.Ident.Kind == "tv" {
-									if u := IdentURL(string(r.Ident.Kind), r.Ident.Key); u != "" {
-										<a href={ templ.SafeURL(u) } rel="noopener noreferrer" target="_blank">{ identLabel(r.Ident) }</a>
-									} else {
-										{ identLabel(r.Ident) }
-									}
-								}
-							</td>
-							<td data-label="Quality">{ r.Parsed.Quality }</td>
-							<td data-label="Video">{ r.Parsed.Codec }</td>
-							<td data-label="Audio">{ r.Parsed.Audio }</td>
-							<td data-label="Language">{ langName(r.Parsed.Lang) }</td>
-							<td data-label="Subtitles">{ langName(r.Parsed.Subs) }</td>
-							<td data-label="Size">{ humanSize(r.Size) }</td>
-							<td data-label="Source">{ r.Source }</td>
-							<td data-label="Get it">
-								@availableActions(p, v, r)
-							</td>
-						</tr>
+				for i, r := range v.Rows {
+					if r.Group != nil {
+						@availableGroupRows(p, v, r, i)
+					} else {
+						<tbody>
+							@availableRow(p, v, r, false)
+						</tbody>
 					}
-				</tbody>
+				}
 			</table>
 			if len(v.Rows) == 0 {
 				if len(v.Sources) == 0 {
@@ -354,7 +394,7 @@ templ AvailablePage(p Page, v Available) {
 // availableActions are the buttons of a release: download it (its title is added to the
 // library when needed) and, for a series, mark the whole series for download. A release not
 // identified yet can only be searched by its title.
-templ availableActions(p Page, v Available, r AvailableRow) {
+templ availableActions(p Page, v Available, r AvailableRow, series bool) {
 	if r.identified() {
 		<span class="acts" style="display: flex; gap: 2px; flex-wrap: nowrap">
 			<form method="post" action={ templ.SafeURL(fmt.Sprintf("/available/%d/download", r.ID)) }>
@@ -364,14 +404,8 @@ templ availableActions(p Page, v Available, r AvailableRow) {
 					@iconDownload()
 				</button>
 			</form>
-			if r.Ident.Kind == "tv" {
-				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/available/%d/series", r.ID)) } data-confirm={ "Download every season of " + identLabel(r.Ident) + "?" }>
-					@csrfField(p)
-					<input type="hidden" name="back" value={ v.Filter.pageURL(v.Filter.Page) }/>
-					<button type="submit" class="icon" title={ "Download the whole series: every season of " + identLabel(r.Ident) } aria-label="Download the whole series">
-						@iconSeasons()
-					</button>
-				</form>
+			if series && r.Ident.Kind == "tv" {
+				@seriesButton(p, v, r)
 			}
 		</span>
 	} else if t := r.Parsed.Title; t != "" {
@@ -379,4 +413,111 @@ templ availableActions(p Page, v Available, r AvailableRow) {
 			@iconSearch("16")
 		</a>
 	}
+}
+
+// availableRow is one release. child marks a release listed under its series.
+templ availableRow(p Page, v Available, r AvailableRow, child bool) {
+	<tr class={ templ.KV("inlib", r.Lib == "have" || r.Lib == "lib"), templ.KV("gchild", child) }>
+		<td class="full">
+			if r.InfoURL != "" {
+				<a href={ externalURL(r.InfoURL) } rel="noopener noreferrer" target="_blank" style="font-weight: 600">{ itemSummary(r) }</a>
+			} else {
+				<strong>{ itemSummary(r) }</strong>
+			}
+			<br/><small><code>{ r.Title }</code></small>
+		</td>
+		<td data-label="Type">
+			if r.identified() {
+				{ kindLabel(string(r.Ident.Kind)) }
+			} else {
+				{ kindLabel(string(r.Parsed.Kind)) }
+			}
+		</td>
+		<td data-label="Main series">
+			if !child && r.identified() && r.Ident.Kind == "tv" {
+				@identLink(r.Ident)
+			}
+		</td>
+		<td data-label="Quality">{ r.Parsed.Quality }</td>
+		<td data-label="Video">{ r.Parsed.Codec }</td>
+		<td data-label="Audio">{ r.Parsed.Audio }</td>
+		<td data-label="Language">{ langName(r.Parsed.Lang) }</td>
+		<td data-label="Subtitles">{ langName(r.Parsed.Subs) }</td>
+		<td data-label="Size">{ humanSize(r.Size) }</td>
+		<td data-label="Source">{ r.Source }</td>
+		<td data-label="Library">
+			@libBadge(r.Lib)
+		</td>
+		<td data-label="Get it">
+			@availableActions(p, v, r, !child)
+		</td>
+	</tr>
+}
+
+templ identLink(id *store.Ident) {
+	if u := IdentURL(string(id.Kind), id.Key); u != "" {
+		<a href={ templ.SafeURL(u) } rel="noopener noreferrer" target="_blank">{ identLabel(id) }</a>
+	} else {
+		{ identLabel(id) }
+	}
+}
+
+// availableGroupRows is a series: one line that opens its releases, loaded the first time.
+templ availableGroupRows(p Page, v Available, r AvailableRow, i int) {
+	<tbody class="agroup">
+		<tr class={ "ghead", templ.KV("inlib", r.Lib != "") }>
+			<td class="full">
+				<button type="button" class="gtoggle" aria-expanded="false" aria-controls={ fmt.Sprintf("g%d", i) }
+					hx-get={ v.Filter.groupURL(r.Group.Key) } hx-target={ fmt.Sprintf("#g%d", i) } hx-swap="innerHTML" hx-trigger="click once">
+					<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+					<strong>{ r.groupTitle() }</strong>
+				</button>
+				<br/><small>{ r.Group.summary() } · newest <code>{ r.Title }</code></small>
+			</td>
+			<td data-label="Type">Series</td>
+			<td data-label="Main series">
+				if r.identified() {
+					@identLink(r.Ident)
+				}
+			</td>
+			<td data-label="Quality"></td>
+			<td data-label="Video"></td>
+			<td data-label="Audio"></td>
+			<td data-label="Language"></td>
+			<td data-label="Subtitles"></td>
+			<td data-label="Size"></td>
+			<td data-label="Source"></td>
+			<td data-label="Library">
+				@libBadge(r.Lib)
+			</td>
+			<td data-label="Get it">
+				if r.identified() && r.Ident.Kind == "tv" {
+					@seriesButton(p, v, r)
+				}
+			</td>
+		</tr>
+	</tbody>
+	<tbody id={ fmt.Sprintf("g%d", i) } class="grows" hidden>
+		<tr><td class="full" colspan="12"><small class="hint">Loading the releases…</small></td></tr>
+	</tbody>
+}
+
+// AvailableGroupRows are the releases of a series, opened under its line.
+templ AvailableGroupRows(p Page, v Available) {
+	for _, r := range v.Rows {
+		@availableRow(p, v, r, true)
+	}
+	if len(v.Rows) == v.PageSize {
+		<tr class="gchild"><td class="full" colspan="12"><small class="hint">{ fmt.Sprintf("The %d newest releases: filter by quality or language to see others.", v.PageSize) }</small></td></tr>
+	}
+}
+
+templ seriesButton(p Page, v Available, r AvailableRow) {
+	<form method="post" action={ templ.SafeURL(fmt.Sprintf("/available/%d/series", r.ID)) } data-confirm={ "Download every season of " + identLabel(r.Ident) + "?" }>
+		@csrfField(p)
+		<input type="hidden" name="back" value={ v.Filter.pageURL(v.Filter.Page) }/>
+		<button type="submit" class="icon" title={ "Download the whole series: every season of " + identLabel(r.Ident) } aria-label="Download the whole series">
+			@iconSeasons()
+		</button>
+	</form>
 }

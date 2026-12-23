@@ -29,11 +29,30 @@ and the load goes on by itself, also after a restart (the progress is saved). Th
 
 ## Available
 
-**Available** (main menu, every user) lists what the sources have indexed, newest first, 100 per
-page. The column headers are the filters: release (title, full-text), type (series, movie, book, music or game), quality,
-video codec, audio, language, subtitles and source (with its item count); choosing a value applies it at once and
-**None** lists the items where that column is empty. Filters combine and are kept in the address, so a
+**Available** (main menu, every user) lists what the sources have indexed, newest first, 100 lines
+per page. A series with several releases is **one line**: its title, how many releases and episodes
+it has and its newest release; click it to open its releases under it (sorted by season and
+episode), click again to close them. Everything else (movies, albums, books, games, a series with a
+single release) is a line per release. Releases are grouped by the series they were identified as,
+so the same series under a translated title or with and without its year is still one line; a
+series not identified yet is grouped by its title.
+
+The column headers are the filters: release (title, full-text), type (series, movie, book, music or game), quality,
+video codec, audio, language, subtitles, source (with its item count) and library; choosing a value applies it at once and
+**None** lists the items where that column is empty. Filters combine, also inside an opened series, and are kept in the address, so a
 filtered view can be bookmarked; **Clear filters** resets them.
+
+**Library** shows what you already have, in green:
+
+| Mark | Meaning |
+| --- | --- |
+| Green line, **In library** | A movie, album, book or game whose file is in the library; an episode (or a season pack) whose episodes are all on disk; a series line whose series is in the library. |
+| **Wanted** (amber) | A movie, album, book or game of the library without its file yet. |
+| **Missing** (amber) | An episode of a series in the library that is not on disk. |
+
+The **Library** filter keeps only the titles of your library (**In library**) or leaves them out
+(**Not in library**, to find what is new). It works on identified releases: a release not identified
+yet is never counted as in the library.
 
 Movies show their title and year. Episodes show the episode, not the series: `S01E02 · Episode title`
 when the series is in your library (the title comes from its metadata), otherwise `S01E02`,

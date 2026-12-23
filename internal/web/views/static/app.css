@@ -145,3 +145,15 @@ progress:not([value])::-moz-progress-bar { background: transparent; }
 .jackett summary { cursor: pointer; }
 .jackett form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .jackett fieldset label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; }
+
+/* Available: a series is one line that opens its releases; what the library has is green. */
+.gtoggle { display: inline-flex; align-items: center; gap: 6px; padding: 0; min-height: 0; border: 0; background: none; color: var(--text); font-size: inherit; text-align: left; white-space: normal; }
+.gtoggle:hover { background: none; color: var(--accent); }
+.gtoggle .chev { flex: none; transition: transform .15s; }
+.gtoggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
+tr.ghead td { border-top: 1px solid var(--border-strong); }
+tr.gchild td:first-child { padding-left: 32px; }
+tr.gchild td { background: var(--surface-2); }
+tr.inlib td { background: color-mix(in srgb, var(--ok) 9%, var(--surface)); }
+tr.inlib td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+tr.gchild.inlib td { background: color-mix(in srgb, var(--ok) 12%, var(--surface-2)); }

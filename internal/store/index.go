@@ -325,8 +325,12 @@ type ItemFilter struct {
 	Quality, Codec, Audio, Lang, Subs string
 	// Identified: "yes" only items identified in the metadata providers, "no" the others.
 	Identified string
-	Limit      int
-	Offset     int
+	// InLibrary: "yes" only items identified as a title of the library, "no" the others.
+	// Library holds the keys of the library titles (LibraryKey).
+	InLibrary string
+	Library   []string
+	Limit     int
+	Offset    int
 }
 
 // facetCols are the item columns the Available page filters on.
@@ -360,41 +364,149 @@ func (x Index) Facets(ctx context.Context) (map[string][]string, error) {
 
 // Browse lists items, newest first (by arrival), for the Available page.
 func (x Index) Browse(ctx context.Context, f ItemFilter) ([]IndexedItem, error) {
-	q := `SELECT ` + itemCols + ` FROM items WHERE 1=1`
+	where, args, ok := itemWhere(f)
+	if !ok {
+		return nil, nil
+	}
+	args = append(args, max(f.Limit, 1), max(f.Offset, 0))
+	return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, args...)
+}
+
+// libraryMatch is the condition "identified as a title of the library": the kind and a
+// provider id of the identification are among the library keys (one JSON array argument).
+const libraryMatch = `items.subject IN (SELECT x.subject FROM ident_ids x JOIN idents li ON li.subject = x.subject
+	WHERE li.status = 'matched' AND li.kind || '|' || x.provider || ':' || x.pid IN (SELECT value FROM json_each(?)))`
+
+// itemWhere is the condition of a filter over items (columns prefixed with "items."). ok is
+// false when nothing can match (a text with no words).
+func itemWhere(f ItemFilter) (string, []any, bool) {
+	q := `1=1`
 	var args []any
 	if f.SourceID > 0 {
-		q += ` AND source_id = ?`
+		q += ` AND items.source_id = ?`
 		args = append(args, f.SourceID)
 	}
 	if f.Kind != "" {
-		q += ` AND kind = ?`
+		q += ` AND items.kind = ?`
 		args = append(args, f.Kind)
 	}
-	for col, v := range map[string]string{"quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs} {
+	for _, col := range facetCols {
+		v := map[string]string{"quality": f.Quality, "codec": f.Codec, "audio": f.Audio, "lang": f.Lang, "subs": f.Subs}[col]
 		switch v {
 		case "":
 		case "-": // "none": the column is empty
-			q += ` AND coalesce(` + col + `, '') = ''`
+			q += ` AND coalesce(items.` + col + `, '') = ''`
 		default:
-			q += ` AND ` + col + ` = ?`
+			q += ` AND items.` + col + ` = ?`
 			args = append(args, v)
 		}
 	}
 	switch f.Identified {
 	case "yes":
-		q += ` AND subject IN (SELECT subject FROM idents WHERE status = 'matched')`
+		q += ` AND items.subject IN (SELECT subject FROM idents WHERE status = 'matched')`
 	case "no":
-		q += ` AND subject NOT IN (SELECT subject FROM idents WHERE status = 'matched')`
+		q += ` AND items.subject NOT IN (SELECT subject FROM idents WHERE status = 'matched')`
+	}
+	switch f.InLibrary {
+	case "yes":
+		q += ` AND ` + libraryMatch
+		args = append(args, jsonList(f.Library))
+	case "no":
+		q += ` AND NOT ` + libraryMatch
+		args = append(args, jsonList(f.Library))
 	}
 	if f.Text != "" {
 		fts := textnorm.FTSQuery(textnorm.Title(f.Text))
 		if fts == "" {
-			return nil, nil
+			return "", nil, false
 		}
-		q += ` AND id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)`
+		q += ` AND items.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)`
 		args = append(args, fts)
 	}
-	q += ` ORDER BY id DESC LIMIT ? OFFSET ?`
+	return q, args, true
+}
+
+// jsonList encodes a list of strings for json_each (never "null").
+func jsonList(list []string) string {
+	if len(list) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(list)
+	return string(b)
+}
+
+// LibraryKey is how a library title is matched to identified releases: "<kind>|<provider>:<id>".
+func LibraryKey(kind core.MediaKind, provider, id string) string {
+	return string(kind) + "|" + provider + ":" + id
+}
+
+// groupKey groups the releases of a series: by what it was identified as, else by its title;
+// any other release is a group of its own.
+const groupKey = `CASE
+	WHEN g.subject IS NOT NULL THEN CASE WHEN g.kind = 'tv' AND g.pkey <> '' THEN 'k:' || g.pkey ELSE 'i:' || items.id END
+	WHEN items.kind = 'tv' AND items.subject NOT IN ('', '-') THEN 's:' || items.subject
+	ELSE 'i:' || items.id END`
+
+const groupFrom = ` FROM items LEFT JOIN idents g ON g.subject = items.subject AND g.status = 'matched' WHERE `
+
+// ItemGroup is one line of the Available page: a series with all its releases, or a release.
+type ItemGroup struct {
+	Key      string
+	Count    int         // releases
+	Episodes int         // distinct season and episode numbers among them
+	Latest   IndexedItem // the newest release
+}
+
+// BrowseGroups lists the groups of the items matching f, the newest first; Limit and Offset
+// count groups.
+func (x Index) BrowseGroups(ctx context.Context, f ItemFilter) ([]ItemGroup, error) {
+	where, args, ok := itemWhere(f)
+	if !ok {
+		return nil, nil
+	}
 	args = append(args, max(f.Limit, 1), max(f.Offset, 0))
-	return x.query(ctx, q, args...)
+	rows, err := x.R.QueryContext(ctx, `SELECT `+groupKey+` AS gkey, max(items.id) AS last, count(*),
+		count(DISTINCT coalesce(items.season, 0) * 100000 + coalesce(items.episode, 0))`+groupFrom+where+`
+		GROUP BY gkey ORDER BY last DESC LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []ItemGroup
+	var ids []any
+	for rows.Next() {
+		var g ItemGroup
+		if err := rows.Scan(&g.Key, &g.Latest.ID, &g.Count, &g.Episodes); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, g)
+		ids = append(ids, g.Latest.ID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	items, err := x.query(ctx, `SELECT `+itemCols+` FROM items WHERE id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[int64]IndexedItem{}
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	for i := range out {
+		out[i].Latest = byID[out[i].Latest.ID]
+	}
+	return out, nil
+}
+
+// GroupItems lists the releases of one group matching f, by season and episode, newest first.
+func (x Index) GroupItems(ctx context.Context, f ItemFilter, key string, limit int) ([]IndexedItem, error) {
+	where, args, ok := itemWhere(f)
+	if !ok {
+		return nil, nil
+	}
+	args = append(args, key, max(limit, 1))
+	return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE id IN (SELECT items.id`+groupFrom+where+` AND `+groupKey+` = ?)
+		ORDER BY coalesce(season, 0) DESC, coalesce(episode, 0) DESC, id DESC LIMIT ?`, args...)
 }

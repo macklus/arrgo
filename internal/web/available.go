@@ -20,26 +20,86 @@ import (
 
 const availablePageSize = 100
 
-// availablePage lists what the sources have indexed. Every column header is a filter.
-func (s *Server) availablePage(c *echo.Context) error {
-	ctx := c.Request().Context()
+// availableFilter reads the filters of the Available page from the query.
+func availableFilter(c *echo.Context) views.AvailableFilter {
 	f := views.AvailableFilter{SourceID: queryInt(c, "source", 0), Kind: c.QueryParam("kind"),
 		Query: strings.TrimSpace(c.QueryParam("q")), Page: max(int(queryInt(c, "page", 1)), 1),
 		Quality: c.QueryParam("quality"), Codec: c.QueryParam("codec"), Audio: c.QueryParam("audio"),
-		Lang: c.QueryParam("lang"), Subs: c.QueryParam("subs"), Identified: c.QueryParam("identified")}
+		Lang: c.QueryParam("lang"), Subs: c.QueryParam("subs"), Identified: c.QueryParam("identified"), Library: c.QueryParam("library")}
 	if f.Identified != "yes" && f.Identified != "no" {
 		f.Identified = ""
+	}
+	if f.Library != "yes" && f.Library != "no" {
+		f.Library = ""
 	}
 	switch core.MediaKind(f.Kind) {
 	case core.KindMovie, core.KindTV, core.KindMusic, core.KindBook, core.KindGame:
 	default:
 		f.Kind = ""
 	}
+	return f
+}
+
+// itemFilter is the index query of the page filters.
+func itemFilter(f views.AvailableFilter, lib libraryIndex) store.ItemFilter {
+	return store.ItemFilter{SourceID: f.SourceID, Kind: core.MediaKind(f.Kind), Text: f.Query,
+		Quality: f.Quality, Codec: f.Codec, Audio: f.Audio, Lang: f.Lang, Subs: f.Subs, Identified: f.Identified,
+		InLibrary: f.Library, Library: lib.keys}
+}
+
+// libraryIndex finds the library title a release was identified as.
+type libraryIndex struct {
+	keys  []string               // store.LibraryKey of every provider id of every title
+	byKey map[string]core.Entity // the title of each key
+}
+
+func (s *Server) libraryIndex(ctx context.Context) libraryIndex {
+	l := libraryIndex{byKey: map[string]core.Entity{}}
+	ents, err := s.App.Entities(ctx, store.EntityFilter{ParentID: -1})
+	if err != nil {
+		return l
+	}
+	for _, e := range ents {
+		for p, id := range e.IDs {
+			if id == "" {
+				continue
+			}
+			k := store.LibraryKey(e.Kind, p, id)
+			if _, dup := l.byKey[k]; !dup {
+				l.byKey[k] = e
+				l.keys = append(l.keys, k)
+			}
+		}
+	}
+	sort.Strings(l.keys)
+	return l
+}
+
+// entityOf is the library title of an identification.
+func (l libraryIndex) entityOf(id *store.Ident) (core.Entity, bool) {
+	if id == nil || id.Status != store.IdentMatched {
+		return core.Entity{}, false
+	}
+	if p, v, ok := strings.Cut(id.Key, ":"); ok {
+		if e, ok := l.byKey[store.LibraryKey(id.Kind, p, v)]; ok {
+			return e, true
+		}
+	}
+	for p, v := range id.IDs {
+		if e, ok := l.byKey[store.LibraryKey(id.Kind, p, v)]; ok {
+			return e, true
+		}
+	}
+	return core.Entity{}, false
+}
+
+// availableBase gathers what every Available view needs: the sources, their counts and
+// the facets.
+func (s *Server) availableBase(ctx context.Context, f views.AvailableFilter) (views.Available, map[int64]string, error) {
 	v := views.Available{Filter: f, PageSize: availablePageSize}
 	comps, _ := s.App.Components(ctx, store.TableSources)
-	indexed := s.B != nil && s.B.Index.DB != nil
 	var counts map[int64]int
-	if indexed {
+	if s.B != nil && s.B.Index.DB != nil {
 		counts = s.B.Index.CountBySource(ctx)
 	}
 	names := map[int64]string{}
@@ -49,7 +109,16 @@ func (s *Server) availablePage(c *echo.Context) error {
 		v.Total += counts[cp.ID]
 	}
 	sort.SliceStable(v.Sources, func(i, j int) bool { return strings.ToLower(v.Sources[i].Name) < strings.ToLower(v.Sources[j].Name) })
-	if !indexed {
+	return v, names, nil
+}
+
+// availablePage lists what the sources have indexed: a line per series (its releases open
+// under it) and per other release. Every column header is a filter.
+func (s *Server) availablePage(c *echo.Context) error {
+	ctx := c.Request().Context()
+	f := availableFilter(c)
+	v, names, _ := s.availableBase(ctx, f)
+	if s.B == nil || s.B.Index.DB == nil {
 		return render(c, http.StatusOK, views.AvailablePage(s.page(c, "Available"), v))
 	}
 	facets, err := s.B.Index.Facets(ctx)
@@ -57,12 +126,57 @@ func (s *Server) availablePage(c *echo.Context) error {
 		return err
 	}
 	v.Facets = facets
-	items, err := s.B.Index.Browse(ctx, store.ItemFilter{SourceID: f.SourceID, Kind: core.MediaKind(f.Kind), Text: f.Query,
-		Quality: f.Quality, Codec: f.Codec, Audio: f.Audio, Lang: f.Lang, Subs: f.Subs, Identified: f.Identified,
-		Limit: availablePageSize, Offset: (f.Page - 1) * availablePageSize})
+	lib := s.libraryIndex(ctx)
+	q := itemFilter(f, lib)
+	q.Limit, q.Offset = availablePageSize, (f.Page-1)*availablePageSize
+	groups, err := s.B.Index.BrowseGroups(ctx, q)
 	if err != nil {
 		return err
 	}
+	items := make([]store.IndexedItem, 0, len(groups))
+	for _, g := range groups {
+		items = append(items, g.Latest)
+	}
+	rows, err := s.availableRows(ctx, items, names, lib)
+	if err != nil {
+		return err
+	}
+	for i, g := range groups {
+		if !strings.HasPrefix(g.Key, "i:") && g.Count > 1 { // a series with one release is that release
+			rows[i].Group = &views.AvailableGroup{Key: g.Key, Count: g.Count, Episodes: g.Episodes}
+			if rows[i].Lib != "" {
+				rows[i].Lib = "lib"
+			}
+		}
+	}
+	v.Rows = rows
+	v.Idents, _ = s.B.Index.IdentStats(ctx)
+	return render(c, http.StatusOK, views.AvailablePage(s.page(c, "Available"), v))
+}
+
+// availableGroup lists the releases of one series, opened under its line.
+func (s *Server) availableGroup(c *echo.Context) error {
+	ctx := c.Request().Context()
+	key := c.QueryParam("key")
+	if key == "" || s.B == nil || s.B.Index.DB == nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "no group")
+	}
+	f := availableFilter(c)
+	v, names, _ := s.availableBase(ctx, f)
+	lib := s.libraryIndex(ctx)
+	items, err := s.B.Index.GroupItems(ctx, itemFilter(f, lib), key, availablePageSize)
+	if err != nil {
+		return err
+	}
+	if v.Rows, err = s.availableRows(ctx, items, names, lib); err != nil {
+		return err
+	}
+	return render(c, http.StatusOK, views.AvailableGroupRows(s.page(c, "Available"), v))
+}
+
+// availableRows are the lines of releases: the episode they carry, what they were identified
+// as, and whether the library has them.
+func (s *Server) availableRows(ctx context.Context, items []store.IndexedItem, names map[int64]string, lib libraryIndex) ([]views.AvailableRow, error) {
 	episodes := s.episodeTitles(ctx, items)
 	subjects := make([]string, 0, len(items))
 	for _, it := range items {
@@ -70,17 +184,73 @@ func (s *Server) availablePage(c *echo.Context) error {
 	}
 	idents, err := s.B.Index.Idents(ctx, subjects)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	v.Idents, _ = s.B.Index.IdentStats(ctx)
+	rows := make([]views.AvailableRow, 0, len(items))
 	for _, it := range items {
 		row := views.AvailableRow{IndexedItem: it, Source: names[it.SourceID], Episode: episodes[it.ID]}
 		if id, ok := idents[it.Subject]; ok {
 			row.Ident = &id
 		}
-		v.Rows = append(v.Rows, row)
+		rows = append(rows, row)
 	}
-	return render(c, http.StatusOK, views.AvailablePage(s.page(c, "Available"), v))
+	s.markLibrary(ctx, rows, lib)
+	return rows, nil
+}
+
+// markLibrary sets what the library has of each release: the file of a movie (or album,
+// book, game), the episodes of a series.
+func (s *Server) markLibrary(ctx context.Context, rows []views.AvailableRow, lib libraryIndex) {
+	type show struct {
+		series core.Entity
+		eps    []core.Entity
+	}
+	shows := map[int64]*show{}
+	var ids []int64
+	for i := range rows {
+		e, ok := lib.entityOf(rows[i].Ident)
+		if !ok {
+			continue
+		}
+		rows[i].Lib = "lib"
+		if e.Kind != core.KindTV {
+			ids = append(ids, e.ID)
+			continue
+		}
+		if _, ok := shows[e.ID]; !ok {
+			eps, _ := s.App.Entities(ctx, store.EntityFilter{ParentID: e.ID})
+			shows[e.ID] = &show{series: e, eps: eps}
+			for _, ep := range eps {
+				ids = append(ids, ep.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	files, err := s.App.WithFiles(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range rows {
+		e, ok := lib.entityOf(rows[i].Ident)
+		if !ok {
+			continue
+		}
+		if e.Kind != core.KindTV {
+			rows[i].Lib = ifText(files[e.ID], "have", "wanted")
+			continue
+		}
+		// An episode (or a season pack) is there when every episode it carries has its file.
+		sh, covered, all := shows[e.ID], 0, true
+		for _, ep := range sh.eps {
+			if tv.Covers(sh.series.Extra["series_type"], ep, rows[i].Parsed) {
+				covered++
+				all = all && files[ep.ID]
+			}
+		}
+		rows[i].Lib = ifText(covered > 0 && all, "have", "missing")
+	}
 }
 
 // episodeTitles finds, for episode releases of series in the library, the title of the
