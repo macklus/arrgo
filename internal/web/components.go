@@ -285,6 +285,8 @@ func (s *Server) generalPage(c *echo.Context) error {
 	if g.Language.Force == "" {
 		g.Language.Force = views.ForceNew
 	}
+	g.ReleaseCountries = s.releaseCountries(ctx)
+	g.LanguageCountry = views.LanguageCountry(g.Language.Language)
 	g.TMDBConfigured = s.metadataFor(core.KindMovie)
 	if s.B != nil && s.B.TMDBKeySource != nil {
 		g.TMDBKeySource = s.B.TMDBKeySource()
@@ -311,6 +313,9 @@ func (s *Server) generalSave(c *echo.Context) error {
 	if wasDebug && !formBool(c, "debug") && s.B != nil && s.B.DebugOff != nil {
 		go s.B.DebugOff(context.WithoutCancel(ctx))
 	}
+	if err := s.saveReleaseCountries(c); err != nil {
+		return err
+	}
 	before := s.languageForm(ctx)
 	if c.FormValue("language") != "" || c.FormValue("force_language") != "" {
 		if err := s.saveLanguage(c); err != nil {
@@ -323,6 +328,26 @@ func (s *Server) generalSave(c *echo.Context) error {
 		return s.redirect(c, "/settings/general", "Saved. Your existing library is being renamed to the library language in the background: refresh Plex or Jellyfin once it ends.")
 	}
 	return s.redirect(c, "/settings/general", "Saved.")
+}
+
+// saveReleaseCountries keeps the countries ticked in Settings → General, in the order of the
+// list; none ticked goes back to the country of the library language.
+func (s *Server) saveReleaseCountries(c *echo.Context) error {
+	vals, _ := c.FormValues()
+	ticked := map[string]bool{}
+	for _, v := range vals["release_countries"] {
+		ticked[v] = true
+	}
+	var keep []string
+	for _, cc := range views.Countries {
+		if ticked[cc.Code] {
+			keep = append(keep, cc.Code)
+		}
+	}
+	if len(keep) == 1 && keep[0] == views.LanguageCountry(s.App.Setting(c.Request().Context(), SettingLanguage, "")) {
+		keep = nil // the default: it follows the library language
+	}
+	return s.App.SetSetting(c.Request().Context(), SettingReleaseCountries, strings.Join(keep, ","))
 }
 
 func (s *Server) backupNow(c *echo.Context) error {

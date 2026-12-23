@@ -121,6 +121,7 @@ templ SetupLanguage(p Page, f LanguageForm) {
 		<form method="post" action="/setup/language">
 			@csrfField(p)
 			@languageFields(f, true)
+			<small>The calendar shows the release dates of the country of this language (Spain for Español (España)). You can add more countries in Settings › General.</small>
 			<button type="submit" class="primary">Continue</button>
 		</form>
 	}

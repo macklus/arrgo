@@ -29,6 +29,9 @@ func Fake(t testing.TB, calls *int) *httptest.Server {
 		case "/movie/438631":
 			io.WriteString(w, `{"id":438631,"title":"Dune","release_date":"2021-09-15","runtime":155,"imdb_id":"tt1160419","status":"Released",
 				"alternative_titles":{"titles":[{"title":"Duna"}]},
+				"release_dates":{"results":[{"iso_3166_1":"ES","release_dates":[{"type":3,"release_date":"2021-09-17T00:00:00.000Z"},{"type":4,"release_date":"2021-12-02T00:00:00.000Z"}]},
+					{"iso_3166_1":"US","release_dates":[{"type":1,"release_date":"2021-09-03T00:00:00.000Z"},{"type":2,"release_date":"2021-10-21T00:00:00.000Z"},{"type":6,"release_date":"2022-01-01T00:00:00.000Z"}]},
+					{"iso_3166_1":"FR","release_dates":[{"type":1,"release_date":"2021-09-03T00:00:00.000Z"}]}]},
 				"translations":{"translations":[{"iso_3166_1":"MX","iso_639_1":"es","data":{"title":"Duna (MX)","overview":"Sinopsis MX"}},
 					{"iso_3166_1":"ES","iso_639_1":"es","data":{"title":"Dune (ES)","overview":"Sinopsis"}},
 					{"iso_3166_1":"FR","iso_639_1":"fr","data":{"title":"","overview":"Résumé"}}]}}`)
@@ -131,5 +134,25 @@ func TestLocalTitle(t *testing.T) {
 	lang = "es-ES"
 	if title, err := c.LocalTitle(ctx, core.KindMovie, "438631"); err != nil || title != "Dune (ES)" {
 		t.Fatalf("LocalTitle %q %v", title, err)
+	}
+}
+
+// Release dates by country: the first theatrical (else limited) release, digital and physical;
+// premieres and TV airings are left out, and a country with none of them is not kept.
+func TestReleaseDates(t *testing.T) {
+	srv := Fake(t, nil)
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Key: func() string { return "k" }}
+	e, err := c.Get(context.Background(), core.KindMovie, "438631")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd := core.ParseReleaseDates(e.Extra[core.ExtraReleaseDates])
+	want := core.ReleaseDates{"ES": {Theatrical: "2021-09-17", Digital: "2021-12-02"}, "US": {Theatrical: "2021-10-21"}}
+	if len(rd) != len(want) || rd["ES"] != want["ES"] || rd["US"] != want["US"] {
+		t.Fatalf("release dates %+v", rd)
+	}
+	if core.ParseReleaseDates("2021-09-17") != nil || core.ReleaseDates(nil).Encode() != "" {
+		t.Fatal("parse or encode of nothing")
 	}
 }

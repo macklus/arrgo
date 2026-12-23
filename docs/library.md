@@ -154,6 +154,20 @@ in **Settings → Exclusion list** (add one by ticking **Exclude from import lis
 (`?days=` and `?past=` change the range). Calendar apps subscribe to
 `/api/v1/calendar.ics?apikey=<API token>` (iCalendar, all-day events).
 
+### Release dates by country
+
+Movies show when they reach **cinemas**, **digital** (streaming, VOD rental or purchase) and
+**DVD / Blu-ray** in a country, from TMDB's release dates. By default that is the country of the
+library language chosen in the setup (Spain for *Español (España)*; the United States when no
+language is set). **Settings → General → Release dates** ticks more countries: with more than one,
+every date carries the flag of its country (in the month grid, the agenda and the iCal title).
+
+A movie gets its dates when it is added through TMDB, and once a day arrgo fetches them for the
+movies that can still have a release ahead: those without dates and those released in the last
+year or not yet (older movies are not asked again; TMDB answers are kept for a week). A movie with
+no date in any ticked country shows TMDB's general release date. Series keep their original air
+dates: no free provider has the date an episode reaches each country.
+
 ## Kodi .nfo files
 
 **Settings → General → Kodi** writes `movie.nfo`, `tvshow.nfo` and one `.nfo` per episode on import,

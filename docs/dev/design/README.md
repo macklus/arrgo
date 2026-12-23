@@ -34,6 +34,9 @@ cell of the tables and the notes of what a kind still needs.
 Metadata providers: `.ptiles` / `.ptile` (square tiles, `.on` green, amber otherwise) and `.ppanel` in
 `app.css`; logos in `static/providers/<provider>.svg` (marks drawn for arrgo, replaceable by official SVGs).
 
+Release dates: `.countries` (the grid of country checkboxes in Settings → General) and `.flag` (the emoji
+flag next to a calendar date when several countries are shown) in `app.css`.
+
 Setup folder browser: the prototype's **Browse** button and `.fs` panel, filled by htmx from
 `/setup/browse` (picking a folder replaces the row's input out of band).
 

@@ -305,6 +305,69 @@ type movieDetails struct {
 			Title string `json:"title"`
 		} `json:"titles"`
 	} `json:"alternative_titles"`
+	ReleaseDates releaseDates `json:"release_dates"`
+}
+
+// releaseDates is TMDB's list of release dates of a movie, by country and type.
+type releaseDates struct {
+	Results []struct {
+		Country string `json:"iso_3166_1"`
+		Dates   []struct {
+			Date string `json:"release_date"` // 2026-01-10T00:00:00.000Z
+			Type int    `json:"type"`         // 1 premiere, 2 limited, 3 theatrical, 4 digital, 5 physical, 6 TV
+		} `json:"release_dates"`
+	} `json:"results"`
+}
+
+// dates keeps, per country, the first theatrical (else limited theatrical), digital and
+// physical release.
+func (r releaseDates) dates() core.ReleaseDates {
+	out := core.ReleaseDates{}
+	first := func(cur *string, d string) {
+		if *cur == "" || d < *cur {
+			*cur = d
+		}
+	}
+	for _, c := range r.Results {
+		cc := strings.ToUpper(strings.TrimSpace(c.Country))
+		if len(cc) != 2 {
+			continue
+		}
+		var cr core.CountryRelease
+		limited := ""
+		for _, d := range c.Dates {
+			if len(d.Date) < 10 {
+				continue
+			}
+			day := d.Date[:10]
+			switch d.Type {
+			case 2:
+				first(&limited, day)
+			case 3:
+				first(&cr.Theatrical, day)
+			case 4:
+				first(&cr.Digital, day)
+			case 5:
+				first(&cr.Physical, day)
+			}
+		}
+		if cr.Theatrical == "" {
+			cr.Theatrical = limited
+		}
+		if cr != (core.CountryRelease{}) {
+			out[cc] = cr
+		}
+	}
+	return out
+}
+
+// ReleaseDates returns the release dates of a movie in every country TMDB knows.
+func (c *Client) ReleaseDates(ctx context.Context, id string) (core.ReleaseDates, error) {
+	var r releaseDates
+	if err := c.get(ctx, "/movie/"+url.PathEscape(id)+"/release_dates", nil, 7*24*time.Hour, &r); err != nil {
+		return nil, err
+	}
+	return r.dates(), nil
 }
 
 type tvDetails struct {
@@ -346,7 +409,7 @@ func (c *Client) Get(ctx context.Context, kind core.MediaKind, id string) (*core
 		return c.getTV(ctx, id)
 	}
 	var d movieDetails
-	if err := c.get(ctx, "/movie/"+url.PathEscape(id), url.Values{"append_to_response": {"alternative_titles,translations"}}, 7*24*time.Hour, &d); err != nil {
+	if err := c.get(ctx, "/movie/"+url.PathEscape(id), url.Values{"append_to_response": {"alternative_titles,translations,release_dates"}}, 7*24*time.Hour, &d); err != nil {
 		return nil, err
 	}
 	e := d.entity(core.KindMovie)
@@ -359,6 +422,9 @@ func (c *Client) Get(ctx context.Context, kind core.MediaKind, id string) (*core
 	}
 	e.Extra["status"] = d.Status
 	e.Extra["release_date"] = d.ReleaseDate
+	if rd := d.ReleaseDates.dates().Encode(); rd != "" {
+		e.Extra[core.ExtraReleaseDates] = rd
+	}
 	var alts []string
 	for _, t := range d.AlternativeTitles.Titles {
 		alts = append(alts, t.Title)

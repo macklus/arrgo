@@ -45,7 +45,9 @@ be claimed by whoever finds it first:
    files, is shown as coming soon here and can be turned on later in **Settings → General**. With
    that option, turn off the automatic scanning of Plex or Jellyfin (or stop them) and refresh the
    library from them once the rename ends: otherwise they rescan every renamed folder several
-   times. See [library language](library.md#library-language).
+   times. See [library language](library.md#library-language). The country of the language
+   (Spain for *Español (España)*, the United States without a language) is also the country whose
+   movie release dates the calendar shows; more countries can be ticked later in **Settings → General**.
 3. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb, MusicBrainz
    and Open Library are ticked by default: no key needed, movies and series, music and books from
    the start; IMDb also lets arrgo use its shared TMDB key). Each shows what it

@@ -18,6 +18,21 @@ type CalendarEntry struct {
 	UID       string
 	Kind      string
 	Image     string
+	Country   string // set when several countries are shown: its flag goes next to the date
+}
+
+// FlagSuffix is " 🇪🇸" for an entry of one of several countries ("" otherwise).
+func (e CalendarEntry) FlagSuffix() string {
+	if e.Country == "" {
+		return ""
+	}
+	return " " + Flag(e.Country)
+}
+
+templ entryFlag(e CalendarEntry) {
+	if e.Country != "" {
+		<span class="flag" role="img" title={ CountryName(e.Country) } aria-label={ CountryName(e.Country) }>{ Flag(e.Country) }</span>
+	}
 }
 
 // KindLabel names the entry's kind.
@@ -114,7 +129,7 @@ templ Calendar(p Page, v CalendarView) {
 						<tbody>
 							for _, e := range v.Entries {
 								<tr>
-									<td><time datetime={ e.Date.Format("2006-01-02") }>{ e.Date.Format("Mon 2 Jan 2006") }</time></td>
+									<td><time datetime={ e.Date.Format("2006-01-02") }>{ e.Date.Format("Mon 2 Jan 2006") }</time> @entryFlag(e)</td>
 									<td data-label="What"><small>{ e.What }</small></td>
 									<td class="full">
 										<div style="display: flex; gap: 10px; align-items: center">
@@ -177,8 +192,9 @@ templ CalendarMonth(v CalendarView) {
 					<div class={ "day", templ.KV("out", d.Out), templ.KV("today", d.Today) } role="gridcell" aria-label={ d.Date.Format("Monday 2 January") }>
 						<span class="dn">{ fmt.Sprint(d.Date.Day()) }</span>
 						for _, e := range d.Entries {
-							<a class={ "ev", templ.KV("past", d.Date.Before(v.Today)) } href={ templ.SafeURL(e.URL) } title={ e.Title }>
+							<a class={ "ev", templ.KV("past", d.Date.Before(v.Today)) } href={ templ.SafeURL(e.URL) } title={ e.Title + " — " + e.What + ifElse(e.Country != "", ", "+CountryName(e.Country), "") }>
 								<span class={ "st", StatusClass(entryStatus(e, v.Today)) } aria-label={ statusText(entryStatus(e, v.Today)) }></span>
+								@entryFlag(e)
 								<span class="ev-t">{ e.Title }</span>
 							</a>
 						}

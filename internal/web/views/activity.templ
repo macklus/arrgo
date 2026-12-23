@@ -53,6 +53,18 @@ type General struct {
 	UnpackPasswords string
 	WriteNFO        bool
 	Debug           bool
+	// Countries whose release dates the calendar shows, and the one of the library language.
+	ReleaseCountries []string
+	LanguageCountry  string
+}
+
+func (g General) releaseCountry(code string) bool {
+	for _, c := range g.ReleaseCountries {
+		if c == code {
+			return true
+		}
+	}
+	return false
 }
 
 templ Queue(p Page, rows []QueueRow) {
@@ -404,6 +416,19 @@ templ GeneralSettings(p Page, g General) {
 			<fieldset id="language">
 				<legend>Library language</legend>
 				@languageFields(g.Language, false)
+			</fieldset>
+			<fieldset id="release-countries">
+				<legend>Release dates</legend>
+				<small>
+					The calendar shows when movies reach cinemas, digital and DVD / Blu-ray in these countries
+					(from TMDB). By default the country of the library language ({ CountryName(g.LanguageCountry) }).
+					With more than one, each date carries its country's flag.
+				</small>
+				<div class="countries">
+					for _, c := range Countries {
+						<label><input type="checkbox" name="release_countries" value={ c.Code } checked?={ g.releaseCountry(c.Code) }/> { Flag(c.Code) } { c.Name }</label>
+					}
+				</div>
 			</fieldset>
 			<fieldset>
 				<legend>Kodi</legend>

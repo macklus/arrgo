@@ -28,13 +28,37 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 		t, err := time.Parse("2006-01-02", d)
 		return t, err == nil && !t.Before(from) && !t.After(to)
 	}
+	countries := s.releaseCountries(ctx)
 	movies, _ := s.App.Entities(ctx, store.EntityFilter{Kind: core.KindMovie, ParentID: -1})
 	for _, m := range movies {
+		movie := func(d time.Time, what, uid, country string) views.CalendarEntry {
+			return views.CalendarEntry{Date: d, Title: views.EntityTitle(m), What: what, URL: entityURL(m),
+				HasFile: s.App.HasFile(ctx, m.ID), UID: uid, Kind: string(m.Kind), Image: m.ImageRefs["poster"], Country: country}
+		}
+		// The dates of the chosen countries; the provider's own dates when none of them has one.
+		rd, known := core.ParseReleaseDates(m.Extra[core.ExtraReleaseDates]), false
+		for _, cc := range countries {
+			r := rd[cc]
+			flag := ""
+			if len(countries) > 1 {
+				flag = cc
+			}
+			for _, kd := range [][2]string{{"theatrical", r.Theatrical}, {"digital", r.Digital}, {"physical", r.Physical}} {
+				if kd[1] == "" {
+					continue
+				}
+				known = true
+				if d, ok := in(kd[1]); ok {
+					out = append(out, movie(d, releaseWhat[kd[0]], fmt.Sprintf("arrgo-%d-%s-%s", m.ID, kd[0], strings.ToLower(cc)), flag))
+				}
+			}
+		}
+		if known {
+			continue
+		}
 		for _, key := range []string{"release_date", "digital_release"} {
 			if d, ok := in(m.Extra[key]); ok {
-				out = append(out, views.CalendarEntry{Date: d, Title: views.EntityTitle(m), What: strings.ReplaceAll(key, "_", " "),
-					URL: entityURL(m), HasFile: s.App.HasFile(ctx, m.ID), UID: fmt.Sprintf("arrgo-%d-%s", m.ID, key),
-					Kind: string(m.Kind), Image: m.ImageRefs["poster"]})
+				out = append(out, movie(d, strings.ReplaceAll(key, "_", " "), fmt.Sprintf("arrgo-%d-%s", m.ID, key), ""))
 			}
 		}
 	}
@@ -50,6 +74,27 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date.Before(out[j].Date) })
+	return out
+}
+
+// releaseWhat names the kinds of movie release in the calendar.
+var releaseWhat = map[string]string{"theatrical": "in cinemas", "digital": "digital", "physical": "DVD / Blu-ray"}
+
+// SettingReleaseCountries are the countries whose release dates the calendar shows, comma
+// separated ("" = the country of the library language).
+const SettingReleaseCountries = "calendar.countries"
+
+// releaseCountries are the countries whose release dates the calendar shows.
+func (s *Server) releaseCountries(ctx context.Context) []string {
+	var out []string
+	for _, cc := range strings.Split(s.App.Setting(ctx, SettingReleaseCountries, ""), ",") {
+		if cc = strings.TrimSpace(cc); cc != "" {
+			out = append(out, cc)
+		}
+	}
+	if len(out) == 0 {
+		out = []string{views.LanguageCountry(s.App.Setting(ctx, SettingLanguage, ""))}
+	}
 	return out
 }
 
@@ -81,7 +126,7 @@ func (s *Server) apiCalendar(c *echo.Context) error {
 	from, to := calendarRange(c)
 	out := []map[string]any{}
 	for _, e := range s.calendar(c.Request().Context(), from, to) {
-		out = append(out, map[string]any{"date": e.Date.Format("2006-01-02"), "title": e.Title, "what": e.What, "has_file": e.HasFile})
+		out = append(out, map[string]any{"date": e.Date.Format("2006-01-02"), "title": e.Title, "what": e.What, "has_file": e.HasFile, "country": e.Country})
 	}
 	return c.JSON(http.StatusOK, out)
 }
@@ -99,7 +144,7 @@ func (s *Server) calendarICS(c *echo.Context) error {
 	stamp := nowFunc().UTC().Format("20060102T150405Z")
 	for _, e := range s.calendar(c.Request().Context(), from, to) {
 		fmt.Fprintf(&b, "BEGIN:VEVENT\r\nUID:%s@arrgo\r\nDTSTAMP:%s\r\nDTSTART;VALUE=DATE:%s\r\nDTEND;VALUE=DATE:%s\r\nSUMMARY:%s\r\nDESCRIPTION:%s\r\nEND:VEVENT\r\n",
-			e.UID, stamp, e.Date.Format("20060102"), e.Date.AddDate(0, 0, 1).Format("20060102"), icsEscape(e.Title), icsEscape(e.What))
+			e.UID, stamp, e.Date.Format("20060102"), e.Date.AddDate(0, 0, 1).Format("20060102"), icsEscape(e.Title+e.FlagSuffix()), icsEscape(e.What))
 	}
 	b.WriteString("END:VCALENDAR\r\n")
 	return c.Blob(http.StatusOK, "text/calendar; charset=utf-8", []byte(b.String()))

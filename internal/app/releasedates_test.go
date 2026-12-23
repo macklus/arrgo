@@ -1,0 +1,111 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/web"
+)
+
+// Release dates by country: the daily refresh stores them, the calendar shows those of the
+// library language's country, and with more countries ticked each date carries its flag.
+func TestReleaseDatesByCountry(t *testing.T) {
+	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
+	calls := 0
+	tmdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/movie/700/release_dates" {
+			w.WriteHeader(404)
+			return
+		}
+		calls++
+		fmt.Fprintf(w, `{"id":700,"results":[
+			{"iso_3166_1":"ES","release_dates":[{"type":3,"release_date":"%sT00:00:00.000Z"},{"type":4,"release_date":"%sT00:00:00.000Z"}]},
+			{"iso_3166_1":"US","release_dates":[{"type":1,"release_date":"%sT00:00:00.000Z"},{"type":2,"release_date":"%sT00:00:00.000Z"},{"type":5,"release_date":"%sT00:00:00.000Z"}]}]}`,
+			day(3), day(20), day(-30), day(2), day(12))
+	}))
+	defer tmdbSrv.Close()
+	cfg := testConfig(t)
+	cfg.TMDB.URL, cfg.TMDB.APIKey = tmdbSrv.URL, "k"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, err := New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	releaseDatesPause = 0
+	srv := httptest.NewServer(a.Web)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	w.setup()
+	a.Repo.SetSetting(ctx, web.SettingLanguage, "es-ES")
+
+	id, err := a.Repo.SaveEntity(ctx, core.Entity{Kind: core.KindMovie, Title: "Upcoming", Year: 2027, IDs: map[string]string{"tmdb": "700"},
+		Extra: map[string]string{"release_date": day(2)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An old movie that already has its dates is not asked again.
+	a.Repo.SaveEntity(ctx, core.Entity{Kind: core.KindMovie, Title: "Old", Year: 1999, IDs: map[string]string{"tmdb": "603"},
+		Extra: map[string]string{"release_date": "1999-03-30", core.ExtraReleaseDates: `{"US":{"theatrical":"1999-03-31"}}`}})
+	// Before the refresh: the provider's own date.
+	if p := w.page("/calendar?view=agenda"); !strings.Contains(p, "Upcoming") || !strings.Contains(p, "release date") {
+		t.Fatalf("before refresh: %s", p)
+	}
+	a.refreshReleaseDates(ctx)
+	if calls != 1 {
+		t.Fatalf("TMDB asked %d times", calls)
+	}
+	m, _ := a.Repo.Entity(ctx, id)
+	rd := core.ParseReleaseDates(m.Extra[core.ExtraReleaseDates])
+	if rd["ES"].Theatrical != day(3) || rd["ES"].Digital != day(20) || rd["US"].Theatrical != day(2) || rd["US"].Physical != day(12) {
+		t.Fatalf("release dates %+v", rd)
+	}
+
+	// Spain only (the library language): no flags, no US dates.
+	p := w.page("/calendar?view=agenda")
+	if !strings.Contains(p, "in cinemas") || !strings.Contains(p, "digital") || strings.Contains(p, "DVD / Blu-ray") || strings.Contains(p, `class="flag"`) {
+		t.Fatalf("Spain only: %s", p)
+	}
+	if p := w.page("/settings/general"); !strings.Contains(p, `name="release_countries" value="ES" checked`) {
+		t.Fatalf("general: %s", p)
+	}
+	// Spain and the US: every date with its flag.
+	w.post("/settings/general", url.Values{"release_countries": {"US", "ES"}})
+	if got := a.Repo.Setting(ctx, web.SettingReleaseCountries, ""); got != "ES,US" {
+		t.Fatalf("countries %q", got)
+	}
+	p = w.page("/calendar?view=agenda")
+	if strings.Count(p, `class="flag"`) != 4 || !strings.Contains(p, `title="United States"`) || !strings.Contains(p, "DVD / Blu-ray") || !strings.Contains(p, "\U0001F1EA\U0001F1F8") {
+		t.Fatalf("Spain and US: %s", p)
+	}
+	admin, _ := a.Repo.UserByName(ctx, "admin")
+	tok, hash, _ := auth.NewAPIToken()
+	a.Repo.CreateToken(ctx, admin.ID, "cal", hash)
+	resp, err := http.Get(srv.URL + "/api/v1/calendar.ics?apikey=" + tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ics, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(ics), "SUMMARY:Upcoming (2027) \U0001F1FA\U0001F1F8") {
+		t.Fatalf("ics: %s", ics)
+	}
+	// Only Spain ticked again: back to the default, which follows the library language.
+	w.post("/settings/general", url.Values{"release_countries": {"ES"}})
+	if got := a.Repo.Setting(ctx, web.SettingReleaseCountries, ""); got != "" {
+		t.Fatalf("countries %q", got)
+	}
+}

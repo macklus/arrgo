@@ -157,3 +157,8 @@ tr.gchild td { background: var(--surface-2); }
 tr.inlib td { background: color-mix(in srgb, var(--ok) 9%, var(--surface)); }
 tr.inlib td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
 tr.gchild.inlib td { background: color-mix(in srgb, var(--ok) 12%, var(--surface-2)); }
+
+/* Settings → General: countries of the release dates; flags in the calendar */
+.countries { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
+.countries label { display: flex; gap: 6px; align-items: center; }
+.flag { font-size: 0.95em; line-height: 1; }

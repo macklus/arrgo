@@ -488,10 +488,11 @@ func (a *App) wakeTelegramSource(channelID int64) {
 	}
 }
 
-// maintenance refreshes series, purges old index items and expired cache entries and empties
+// maintenance refreshes series and the release dates of recent movies, purges old index items and expired cache entries and empties
 // the recycle bin. It runs once a day.
 func (a *App) maintenance(ctx context.Context) {
 	a.Engine.RefreshAll(ctx)
+	a.refreshReleaseDates(ctx)
 	if n, err := a.Indexer.Purge(ctx, time.Duration(a.Cfg.Index.RetentionDays)*24*time.Hour); err != nil {
 		a.Log.Warn("index purge", "err", err)
 	} else if n > 0 {

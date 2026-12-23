@@ -630,3 +630,25 @@ aggregate cannot do. The Jackett import (Torznab mode) disables any enabled `all
 only warning; it is not deleted, so its index stays until the owner deletes it. The tables of each
 kind get a **Disable/Enable** button (`POST /settings/sources/:id/toggle`), next to **Delete**.
 Prowlarr indexers are still added one by one (no import yet).
+
+## 2026-12-23 — Movie release dates by country
+
+Context: the owner wants the calendar to show the release dates of the country chosen in the
+setup, with the option to tick more countries and a flag next to each date when there are several.
+Of the free providers only TMDB has dates per country and per kind (theatrical, digital, physical);
+series providers only have the original air date.
+
+Decision:
+- The setup has no country step: the country is the region of the library language (`es-ES` → ES,
+  none → US, `views.LanguageCountry`). `calendar.countries` (comma separated) holds the countries
+  ticked in Settings → General; empty means "the country of the library language", so changing the
+  language moves it, and ticking only that country stores the default again.
+- TMDB movie details append `release_dates`; per country arrgo keeps the first theatrical (type 3,
+  else limited 2), digital (4) and physical (5) date as JSON in `Extra["release_dates"]`
+  (`core.ReleaseDates`). Premieres (1) and TV (6) are left out: they are not when a viewer can see it.
+- Movies added from a local catalog do not go through TMDB's details, so the daily maintenance
+  fetches `/movie/{id}/release_dates` for movies without dates or released within the last year or
+  later; older ones are skipped (quiet NAS), answers are cached for a week, 200 ms between calls.
+- Flags are emoji regional indicators (no images), with the country name as title and label; they
+  are shown only with more than one country. iCal titles get the flag too.
+- A movie with no date in any ticked country falls back to TMDB's general `release_date`.
