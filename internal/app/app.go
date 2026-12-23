@@ -32,6 +32,7 @@ import (
 	"github.com/macklus/arrgo/internal/kit/events"
 	"github.com/macklus/arrgo/internal/kit/fetch"
 	"github.com/macklus/arrgo/internal/kit/health"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/kit/pack"
 	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/library"
@@ -101,8 +102,10 @@ type App struct {
 
 	OpenLibrary *openlibrary.Client
 	ctx         context.Context // of Start: background work started from the web
-	catalogs    catalogRunner
-	liveErrs    liveErrors
+	// Load pauses the background work while the machine is busy (config limits).
+	Load     *load.Guard
+	catalogs catalogRunner
+	liveErrs liveErrors
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -111,6 +114,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		return nil, err
 	}
 	a := &App{Cfg: cfg, Log: log, Version: version}
+	a.Load = load.New(load.Limits{Enabled: cfg.Limits.Enabled, CPU: cfg.Limits.CPUPressure, IO: cfg.Limits.IOPressure,
+		Memory: cfg.Limits.MemoryPressure, MinFreeMB: cfg.Limits.MinFreeMB}, log)
 	var err error
 	if a.AppDB, err = store.OpenMigrated(ctx, cfg.DBPath("app"), "app"); err != nil {
 		return nil, err
@@ -179,7 +184,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	a.Meta = &catalog.Chain{Providers: append([]core.MetadataProvider{a.MetaTMDB, a.TMDB, a.MetaDBs["imdb"],
 		a.MetaDBs["musicbrainz"], mb, a.MetaDBs["openlibrary"], ol,
 		catalog.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}}, liveSearch...), Enrichers: liveEnrich}
-	a.Identify = &identify.Identifier{Index: a.Index, App: a.Repo, Details: a.Meta, Log: log,
+	a.Identify = &identify.Identifier{Index: a.Index, App: a.Repo, Details: a.Meta, Log: log, Guard: a.Load,
 		RetryAfter: time.Duration(cfg.Index.Identify.RetryDays) * 24 * time.Hour,
 		// The local catalogs, each asked on its own (no API calls)...
 		Local: []core.MetadataProvider{a.MetaTMDB, a.MetaDBs["imdb"], a.MetaDBs["musicbrainz"], a.MetaDBs["openlibrary"],
@@ -215,7 +220,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		}
 	}
 	a.Batcher = &mediaserver.Batcher{Servers: a.Registry.MediaServers, Window: time.Duration(cfg.Engine.NotifyWindowSec) * time.Second, Log: log}
-	a.Indexer = &indexer.Manager{Index: a.Index, App: a.Repo, Factories: a.Registry.SourceFactories(), Events: a.Events, Log: log}
+	a.Indexer = &indexer.Manager{Index: a.Index, App: a.Repo, Factories: a.Registry.SourceFactories(), Events: a.Events, Log: log,
+		Workers: load.Workers(cfg.Limits.Workers), Guard: a.Load}
 	a.Engine = &engine.Engine{App: a.Repo, Index: a.Index, Kinds: a.Kinds, Search: a.Indexer, Router: a.Registry.Router,
 		Media: a.Batcher, Events: a.Events, Log: log, DataDir: cfg.DataDir, Meta: a.Meta,
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
@@ -234,7 +240,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 	} else {
 		log.Warn("ffprobe not found: real qualities will not be verified")
 	}
-	a.Scanner = &library.Scanner{App: a.Repo, Kinds: a.Kinds, Meta: a.Meta, Log: log,
+	a.Scanner = &library.Scanner{App: a.Repo, Kinds: a.Kinds, Meta: a.Meta, Log: log, Guard: a.Load,
 		MonitorNew: func() bool { return a.Repo.Setting(context.Background(), "scan.monitor_found", "") != "false" },
 		Hold:       a.CatalogFirstIndexing,
 		Changed: func(ctx context.Context, ids []int64) {

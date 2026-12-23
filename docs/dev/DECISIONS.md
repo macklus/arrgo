@@ -586,3 +586,27 @@ are deleted or disabled afterwards), and Prowlarr in the same form (another API;
   *Load all* reads the older ones.
 - Rejected: leaving `last_sync` empty after a cut (the catalog would count as not indexed, and the
   live providers and the library scan would wait for it).
+
+## 2026-12-23 — Background work pauses while the machine is busy
+
+- **Pressure, not CPU percent.** `kit/load.Guard` reads Linux pressure stall information
+  (`/proc/pressure/{cpu,io,memory}`, "some avg10") and `MemAvailable`. Pressure says whether tasks
+  are *waiting*, which is what makes a NAS unresponsive (a disk-bound SQLite import shows little CPU
+  but high I/O pressure). Without `/proc/pressure` (old kernels) the load average stands in for CPU and
+  disk. Readings are machine-wide, also in Docker: the machine is what is protected, and other
+  programs loading it pause arrgo too.
+- **Where it waits.** Between batches, never in the middle of a write: each batch of 1000 catalog
+  records (`metanode` batcher, through the context: `load.With`), each file of a library scan and of
+  the ffprobe pass, each identification pass, each page of a whole-source load and each re-parse
+  batch. Downloads, imports and web requests never wait.
+- **Hysteresis**: paused work goes on under 70% of the limits, so it does not start and stop at
+  every reading around a threshold. Readings at most once a second.
+- **One catalog at a time** (`catalogRunner.turn`): starting several at once (setup, autostart,
+  debug mode off) multiplied the load. Waiting catalogs count as running (the library scan still
+  waits for their first indexing).
+- **Helpers** (ffprobe, yt-dlp and the ffmpeg it runs) get nice 10 and the idle I/O class right after
+  they start (`setpriority`, `ioprio_set`; Linux only, errors ignored).
+- **Name parsing** uses every CPU but one (`limits.workers`).
+- Rejected: `GOMAXPROCS`/`GOMEMLIMIT` caps (they also slow the web and imports, and the Go heap is
+  not where the load comes from); niceing the whole process (the web would lag behind other
+  programs); a fixed sleep between batches (slow on an idle machine, not enough on a busy one).

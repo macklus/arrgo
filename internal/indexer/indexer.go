@@ -18,6 +18,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/events"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/store"
@@ -84,6 +85,11 @@ type Manager struct {
 	Parse     ParseFunc
 	Events    *events.Hub
 	Log       *slog.Logger
+	// Workers is how many names are parsed at once (0 = one per CPU).
+	Workers int
+	// Guard pauses the loads of whole sources and the re-parses while the machine is busy
+	// (nil = never).
+	Guard *load.Guard
 	// OnNew is called with every batch of polled items, after they are stored.
 	OnNew func(ctx context.Context, items []store.IndexedItem)
 	// Now and MinBackoff are replaceable in tests.
@@ -286,16 +292,20 @@ func (m *Manager) backfill(ctx context.Context, p *poller) {
 			finish(err.Error())
 			return
 		}
-		if !sleep(ctx, BacklogPause) {
+		if !sleep(ctx, BacklogPause) || m.Guard.Wait(ctx) != nil {
 			return
 		}
 	}
 }
 
-// each runs fn(0..n-1) on one worker per CPU: parsing a name runs the Sonarr/Radarr
-// regexes (about a millisecond each), and polls and re-parses come in thousands.
-func each(n int, fn func(i int)) {
-	workers := min(runtime.GOMAXPROCS(0), n)
+// each runs fn(0..n-1) on the workers (one per CPU when not set): parsing a name runs the
+// Sonarr/Radarr regexes (about a millisecond each), and polls and re-parses come in thousands.
+func (m *Manager) each(n int, fn func(i int)) {
+	workers := m.Workers
+	if workers <= 0 {
+		workers = runtime.GOMAXPROCS(0)
+	}
+	workers = min(workers, n)
 	if workers <= 1 {
 		for i := 0; i < n; i++ {
 			fn(i)
@@ -462,7 +472,7 @@ func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind
 	if len(items) == 0 {
 		return nil, nil, nil
 	}
-	each(len(items), func(i int) {
+	m.each(len(items), func(i int) {
 		items[i].SourceID = sourceID
 		if p, ok := m.parse(items[i].Title, items[i].Category, kind); ok {
 			items[i].Parsed = p
@@ -571,13 +581,13 @@ func (m *Manager) reparsePass(ctx context.Context) {
 		kinds[id] = p.kind
 	}
 	m.mu.Unlock()
-	for ctx.Err() == nil {
+	for m.Guard.Wait(ctx) == nil {
 		stale, err := m.Index.Stale(ctx, parse.CurrentVersion(), 1000)
 		if err != nil || len(stale) == 0 {
 			return
 		}
 		items := make([]core.Item, len(stale))
-		each(len(stale), func(i int) {
+		m.each(len(stale), func(i int) {
 			items[i] = stale[i].Item
 			if p, ok := m.parse(stale[i].Title, 0, kinds[stale[i].SourceID]); ok {
 				items[i].Parsed = p

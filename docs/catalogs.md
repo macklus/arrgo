@@ -75,6 +75,28 @@ thousand rows; IMDb's series and 9 million episodes go through a temporary file 
 movies and 381,129 series with their episodes) imported in 12 to 16 minutes with a peak of about 185 MB
 of memory; the catalog takes 3.2 GB and the temporary file, up to 1.1 GB during the import, is deleted.
 
+### Machine load
+
+Indexing complete catalogs takes hours and works the CPU and the disk hard, so arrgo keeps it from
+saturating the machine:
+
+- **One catalog at a time.** Catalogs started together (the setup, `catalog.autostart`, turning the
+  debug mode off) index one after the other; the others show *Waiting for another catalog to finish*.
+- **Pauses while the machine is busy.** Between batches of titles, arrgo looks at how long the
+  machine's tasks waited for CPU, disk or memory in the last 10 seconds (Linux pressure information)
+  and at the memory free. Over the limits, the indexing pauses (*Paused while the machine is busy
+  (disk pressure 63%)*) and goes on once the machine is well under them. The same applies to library
+  scans and file probes, the identification of releases, loading a whole source and re-parsing names.
+  The limits are `limits.*` in the [configuration](configuration.md); `limits.enabled: false` turns
+  the pauses off.
+- **Low priority helpers.** ffprobe (reading the real quality of library files) and yt-dlp run at low
+  CPU priority (nice 10) and in the idle disk class, so they only use what the machine has left.
+- **A CPU kept free.** Release names are parsed on every CPU but one (`limits.workers`).
+
+The readings are of the whole machine, also from inside a container, so other programs that load it
+(a media server transcoding, a backup) pause arrgo's indexing too. Downloads and the web pages are
+never paused.
+
 The IMDb catalog also carries TMDB ids (from Wikidata), so movies and series found there open their TMDB
 details directly.
 

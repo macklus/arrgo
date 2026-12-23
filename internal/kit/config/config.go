@@ -177,6 +177,17 @@ type Config struct {
 		// and their local copies index by themselves (false: connect them by hand).
 		LiveProviders bool `yaml:"live_providers"`
 	} `yaml:"catalog"`
+
+	// Limits keep the background work (catalog indexing, library scans, file probes) from
+	// saturating the machine: it pauses while the machine is busy. See internal/kit/load.
+	Limits struct {
+		Enabled        bool    `yaml:"enabled"`
+		Workers        int     `yaml:"workers"`         // CPUs used to parse release names (0 = all but one)
+		CPUPressure    float64 `yaml:"cpu_pressure"`    // percent; 0 = not checked
+		IOPressure     float64 `yaml:"io_pressure"`     // percent; 0 = not checked
+		MemoryPressure float64 `yaml:"memory_pressure"` // percent; 0 = not checked
+		MinFreeMB      int     `yaml:"min_free_mb"`     // memory available; 0 = not checked
+	} `yaml:"limits"`
 }
 
 // List splits a comma separated setting.
@@ -196,6 +207,11 @@ func Defaults() Config {
 	c.Mode = "serve"
 	c.Catalog.PrebuiltURL = "https://github.com/macklus/arrgo/releases/download"
 	c.Catalog.LiveProviders = true
+	c.Limits.Enabled = true
+	c.Limits.CPUPressure = 60
+	c.Limits.IOPressure = 50
+	c.Limits.MemoryPressure = 20
+	c.Limits.MinFreeMB = 256
 	c.Listen = ":7890"
 	c.LogLevel = "info"
 	c.ConfigDir = "/config"

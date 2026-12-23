@@ -3,6 +3,7 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/media"
 )
 
@@ -86,7 +88,15 @@ func (p *Prober) Read(ctx context.Context, path string) (Summary, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, to)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, p.bin(), "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path).Output()
+	cmd := exec.CommandContext(ctx, p.bin(), "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path)
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	err := cmd.Start()
+	if err == nil {
+		load.Lower(cmd.Process.Pid) // a library of files is probed in the background
+		err = cmd.Wait()
+	}
+	out := buf.Bytes()
 	if err != nil {
 		return s, fmt.Errorf("ffprobe %s: %w", filepath.Base(path), err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/store"
@@ -54,6 +55,8 @@ type Scanner struct {
 	Meta  Resolver // nil = no lookups: unknown folders become entities from their names
 	Probe Prober
 	Log   *slog.Logger
+	// Guard pauses the scans and probes while the machine is busy (nil = never).
+	Guard *load.Guard
 	// Changed is called with the top-level entities whose files changed (to create jobs).
 	Changed func(ctx context.Context, ids []int64)
 	// MonitorNew says whether items found on disk are monitored (nil = yes).
@@ -225,8 +228,8 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	}
 	cache := map[string]int64{} // top folder → entity id
 	for _, f := range append(d.Added, d.Changed...) {
-		if ctx.Err() != nil {
-			return rep, ctx.Err()
+		if err := s.Guard.Wait(ctx); err != nil {
+			return rep, err
 		}
 		abs := filepath.Join(root.Path, f.RelPath)
 		phash, _ := PartialHash(abs)
@@ -495,6 +498,9 @@ func (s *Scanner) probeRoot(ctx context.Context, root store.RootFolder) {
 		}
 		if f.Status != "matched" || f.Probe != "" {
 			continue
+		}
+		if s.Guard.Wait(ctx) != nil {
+			return
 		}
 		summary, real, err := s.Probe.Probe(ctx, filepath.Join(root.Path, f.RelPath), f.Quality)
 		if err != nil || summary == "" {

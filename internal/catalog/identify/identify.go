@@ -23,6 +23,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/kit/schedule"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/store"
@@ -54,6 +55,8 @@ type Identifier struct {
 	// LivePerMinute() a minute (nil or 0 = never).
 	Live          []core.MetadataProvider
 	LivePerMinute func() int
+	// Guard pauses the passes while the machine is busy (nil = never).
+	Guard *load.Guard
 	// Details completes identified library items (nil = they keep what the lookup gave).
 	Details Details
 	// RetryAfter is how long a title not found waits before it is tried again (default 7 days).
@@ -167,6 +170,9 @@ func (x *Identifier) Run(ctx context.Context, daily time.Duration) {
 	wake := x.wake
 	x.mu.Unlock()
 	for ctx.Err() == nil {
+		if x.Guard.Wait(ctx) != nil {
+			return
+		}
 		rep := x.Pass(ctx)
 		var more <-chan time.Time
 		switch {

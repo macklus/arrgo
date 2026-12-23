@@ -552,6 +552,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Settings icons in the section pills and the settings index; compact provider and source tiles
 - [x] Add every indexer of Jackett as Torznab indexers or RSS feeds (`TestJackettImport`, `TestJackettIndexers`)
 - [x] Available: one line per series that opens its releases; library in green; Library filter (`TestBrowseGroups`, `TestAvailableGroupsAndLibrary`)
+- [x] Machine load: `kit/load.Guard` pauses background work on CPU/IO/memory pressure; catalogs index one at a time; ffprobe and yt-dlp at nice 10 + idle I/O; name parsing on CPUs − 1 (`load` tests, `TestCatalogsIndexOneAtATime`)
 - [x] Debug mode off: the catalogs it cut are indexed again from scratch; their tiles say "(debug mode)" (`TestDebugModeStopsCatalogs`)
 
 ### How to test (download sources)

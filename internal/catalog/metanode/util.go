@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/macklus/arrgo/internal/kit/fetch"
-
 	"github.com/macklus/arrgo/internal/catalog/metadb"
+	"github.com/macklus/arrgo/internal/kit/fetch"
+	"github.com/macklus/arrgo/internal/kit/load"
 )
 
 // userAgent identifies arrgo to dump servers and Wikidata without personal data.
@@ -219,6 +219,10 @@ func (b *batcher) add(ctx context.Context, r metadb.Record) error {
 func (b *batcher) flush(ctx context.Context) error {
 	if len(b.recs) == 0 {
 		return nil
+	}
+	// Each batch waits while the machine is busy (see load.Guard).
+	if err := load.WaitCtx(ctx); err != nil {
+		return err
 	}
 	err := b.db.PutAt(ctx, b.recs, b.at)
 	clear(b.recs) // drop the written entities, not only the slice length

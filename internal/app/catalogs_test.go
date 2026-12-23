@@ -236,3 +236,50 @@ func TestScanWaitsForCatalogs(t *testing.T) {
 		t.Fatal("an update held the scan")
 	}
 }
+
+// Catalogs index one at a time: a second one waits, shown as waiting, until the first ends.
+func TestCatalogsIndexOneAtATime(t *testing.T) {
+	a := &App{}
+	ctx := context.Background()
+	release, ok := a.catalogTurn(ctx, "imdb")
+	if !ok {
+		t.Fatal("no turn for the first catalog")
+	}
+	got := make(chan func(), 1)
+	go func() {
+		r, _ := a.catalogTurn(ctx, "musicbrainz")
+		got <- r
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		a.catalogs.mu.Lock()
+		phase := a.catalogs.phase["musicbrainz"]
+		a.catalogs.mu.Unlock()
+		if phase == catalogWaiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("second catalog phase %q", phase)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	select {
+	case <-got:
+		t.Fatal("the second catalog started while the first runs")
+	case <-time.After(30 * time.Millisecond):
+	}
+	release()
+	select {
+	case r := <-got:
+		r()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second catalog never started")
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	release, _ = a.catalogTurn(ctx, "imdb")
+	defer release()
+	cancel()
+	if _, ok := a.catalogTurn(cctx, "tmdb"); ok {
+		t.Fatal("a turn given after shutdown")
+	}
+}

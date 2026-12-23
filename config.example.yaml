@@ -56,3 +56,11 @@ backup:
 login:
   max_attempts: 10       # failed logins per IP and window
   window_minutes: 15
+
+limits:                  # background work pauses while the machine is busy (Linux pressure, % of 10 s)
+  enabled: true
+  cpu_pressure: 60
+  io_pressure: 50
+  memory_pressure: 20
+  min_free_mb: 256       # memory available
+  workers: 0             # CPUs parsing release names; 0 = all but one

@@ -57,6 +57,12 @@ Booleans accept `true/false/1/0`.
 | `engine.notify_window_seconds` | `30` | Media server notifications for one folder are grouped in this window. |
 | `engine.stalled_minutes` | `360` | A download without progress for this long fails. |
 | `index.retention_days` | `180` | Indexed items that match nothing (by title or by [identification](identification.md)) are dropped after this many days. |
+| `limits.enabled` | `true` | Pause the background work (catalog indexing, library scans and file probes, identification, loading a whole source, re-parsing names) while the machine is busy, so it cannot saturate or hang it. See [machine load](catalogs.md#machine-load). |
+| `limits.cpu_pressure` | `60` | Pause while tasks of the machine waited for CPU more than this % of the last 10 seconds (Linux pressure, `/proc/pressure/cpu`). Without `/proc/pressure`: while the load average is above the CPUs × this / 25 (2.4 per CPU at 60). `0` = not checked. |
+| `limits.io_pressure` | `50` | Pause while tasks waited for the disk more than this % of the last 10 seconds. `0` = not checked. |
+| `limits.memory_pressure` | `20` | Pause while tasks waited for memory more than this % of the last 10 seconds. `0` = not checked. |
+| `limits.min_free_mb` | `256` | Pause while the memory available (`MemAvailable`) is below this many MB. `0` = not checked. |
+| `limits.workers` | `0` | CPUs used to parse release names at once (`0` = every CPU but one). |
 | `index.identify.live_per_minute` | `20` | Live provider lookups a minute to [identify](identification.md) titles the local catalogs do not know (`0` = catalogs only). |
 | `index.identify.retry_days` | `7` | Titles nobody identified are tried again after this many days. |
 | `recycle.days` | `7` | Recycle bin folders older than this are deleted daily (0 = keep). |

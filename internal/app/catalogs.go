@@ -13,6 +13,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/catalog/metanode"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -86,6 +87,36 @@ type catalogRunner struct {
 	running  map[string]time.Time
 	phase    map[string]string            // what a running sync is doing, when it says
 	progress map[string]metanode.Progress // how far a running sync went
+	turn     chan struct{}                // held by the catalog indexing now: one at a time
+}
+
+// catalogWaiting is the phase of a catalog waiting for another to finish.
+const catalogWaiting = "Waiting for another catalog to finish"
+
+// catalogTurn waits until no other catalog is indexing, so that several catalogs started at
+// once (the setup, autostart, the debug mode turned off) do not load the machine together.
+// ok is false when ctx ended first.
+func (a *App) catalogTurn(ctx context.Context, prov string) (release func(), ok bool) {
+	a.catalogs.mu.Lock()
+	if a.catalogs.turn == nil {
+		a.catalogs.turn = make(chan struct{}, 1)
+	}
+	turn := a.catalogs.turn
+	a.catalogs.mu.Unlock()
+	release = func() { <-turn }
+	select {
+	case turn <- struct{}{}:
+		return release, true
+	default:
+	}
+	a.setCatalogPhase(prov, catalogWaiting)
+	select {
+	case turn <- struct{}{}:
+		a.setCatalogPhase(prov, "")
+		return release, true
+	case <-ctx.Done():
+		return nil, false
+	}
 }
 
 func (a *App) setCatalogProgress(prov string, p metanode.Progress) {
@@ -226,6 +257,7 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 		// Asked at every record: turning the debug mode on stops a sync already running.
 		ctx = metanode.WithLimit(ctx, func() int { return a.Repo.DebugLimit(context.Background()) })
 		ctx = metanode.WithProgress(ctx, func(p metanode.Progress) { a.setCatalogProgress(prov, p) })
+		ctx = load.With(ctx, a.Load) // each batch of titles waits while the machine is busy
 		defer func() {
 			a.catalogs.mu.Lock()
 			delete(a.catalogs.running, prov)
@@ -237,6 +269,11 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 			}
 		}()
 		defer a.setCatalogPhase(prov, "")
+		release, ok := a.catalogTurn(ctx, prov)
+		if !ok {
+			return // stopped by a shutdown: it starts again with arrgo
+		}
+		defer release()
 		if prebuilt {
 			err := a.installPrebuilt(ctx, def)
 			if err == nil {
@@ -441,6 +478,9 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 		c.Kinds = strings.Join(kinds, ", ")
 		if since, ok := running[d.Provider]; ok {
 			c.Running, c.Since, c.Phase = true, since, phase[d.Provider]
+			if why, _ := a.Load.Paused(); why != "" && c.Phase != catalogWaiting {
+				c.Phase = "Paused while the machine is busy (" + why + ")"
+			}
 			if p, ok := progress[d.Provider]; ok {
 				c.Fraction, c.Read = p.Fraction(), p.Done
 				if p.Stages > 1 {

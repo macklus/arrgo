@@ -20,6 +20,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/kit/ytdlp"
 )
 
@@ -129,6 +130,7 @@ func (c *Client) run(ctx context.Context, id string, j *job) {
 		fail(err)
 		return
 	}
+	load.Lower(cmd.Process.Pid) // yt-dlp and the ffmpeg it runs to merge take what the machine has left
 	readProgress(out, func(p float64) {
 		c.mu.Lock()
 		j.percent = p
