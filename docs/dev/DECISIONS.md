@@ -621,3 +621,12 @@ are deleted or disabled afterwards), and Prowlarr in the same form (another API;
   probe). Identification passes are not listed: they are short and run all the time, so the section
   would flicker.
 - When the work is paused (`load.Guard.Paused`, only while something is listed), a note says why.
+
+## 2026-12-23 — Jackett only as one source per indexer; enable/disable in the tables
+
+Decision: a Torznab source can no longer read Jackett's `all` address (form save and enabling are
+refused, `jackettAllRefused`): the owner needs to disable or delete indexers one by one, which the
+aggregate cannot do. The Jackett import (Torznab mode) disables any enabled `all` source instead of
+only warning; it is not deleted, so its index stays until the owner deletes it. The tables of each
+kind get a **Disable/Enable** button (`POST /settings/sources/:id/toggle`), next to **Delete**.
+Prowlarr indexers are still added one by one (no import yet).

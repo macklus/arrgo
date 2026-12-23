@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -107,6 +108,15 @@ func TestJackettImport(t *testing.T) {
 	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "Invalid API Key") {
 		t.Fatalf("bad key: %s", p)
 	}
+	// Jackett's "all" address cannot be added: it reads every indexer as one source.
+	allURL := jackett.URL + "/api/v2.0/indexers/all/results/torznab/"
+	if code, _, p := w.post("/settings/sources", url.Values{"type": {"torznab"}, "name": {"all"}, "enabled": {"on"}, "interval": {"120"},
+		"cfg_url": {allURL}, "cfg_api_key": {"jk"}}); code != http.StatusUnprocessableEntity || !strings.Contains(p, "Add every indexer of Jackett") {
+		t.Fatalf("all address saved: %d %s", code, p)
+	}
+	// One added before is disabled by the import.
+	allID, _ := a.Repo.SaveComponent(ctx, store.TableSources, store.Component{Name: "Jackett all", Type: "torznab", Enabled: true, Interval: 7200,
+		Config: map[string]string{"url": allURL, "api_key": "jk"}})
 	// A source named like an indexer already exists: the new one gets another name.
 	a.Repo.SaveComponent(ctx, store.TableSources, store.Component{Name: "1337x", Type: "rss", Enabled: false, Interval: 7200,
 		Config: map[string]string{"url": "http://elsewhere/feed"}})
@@ -115,14 +125,23 @@ func TestJackettImport(t *testing.T) {
 		t.Fatalf("import goes to %q", loc)
 	}
 	_, _, p := w.get("/settings/sources/torznab")
-	if !strings.Contains(p, "Added 2 of the 2 indexers of Jackett as Torznab indexers.") || !strings.Contains(p, "DonTorrent") || !strings.Contains(p, "1337x (Jackett)") {
+	if !strings.Contains(p, "Added 2 of the 2 indexers of Jackett as Torznab indexers.") || !strings.Contains(p, "DonTorrent") || !strings.Contains(p, "1337x (Jackett)") ||
+		!strings.Contains(p, "“all” address was disabled") {
 		t.Fatalf("after import: %s", p)
+	}
+	if all, _ := a.Repo.Component(ctx, store.TableSources, allID); all.Enabled {
+		t.Fatal("the all source is still enabled")
+	}
+	// It cannot be enabled again.
+	w.post(fmt.Sprintf("/settings/sources/%d/toggle", allID), url.Values{})
+	if all, _ := a.Repo.Component(ctx, store.TableSources, allID); all.Enabled {
+		t.Fatal("the all source was enabled again")
 	}
 	comps, _ := a.Repo.Components(ctx, store.TableSources)
 	var torznabs, feeds []store.Component
 	for _, c := range comps {
 		switch {
-		case c.Type == "torznab":
+		case c.Type == "torznab" && c.ID != allID:
 			torznabs = append(torznabs, c)
 		case c.Type == "rss" && strings.HasPrefix(c.Get("url"), jackett.URL):
 			feeds = append(feeds, c)
@@ -131,6 +150,21 @@ func TestJackettImport(t *testing.T) {
 	if len(torznabs) != 2 || torznabs[0].Get("url") != jackett.URL+"/api/v2.0/indexers/1337x/results/torznab/" ||
 		torznabs[0].Get("api_key") != "jk" || torznabs[0].Get("categories") != "2000,5000" {
 		t.Fatalf("torznab sources %+v", torznabs)
+	}
+	// Each indexer is disabled and enabled again from the table, keeping its settings.
+	if !strings.Contains(p, fmt.Sprintf(`action="/settings/sources/%d/toggle"`, torznabs[0].ID)) {
+		t.Fatalf("no Disable button: %s", p)
+	}
+	w.post(fmt.Sprintf("/settings/sources/%d/toggle", torznabs[0].ID), url.Values{"back": {"/settings/sources/torznab"}})
+	if c, _ := a.Repo.Component(ctx, store.TableSources, torznabs[0].ID); c.Enabled || c.Get("api_key") != "jk" {
+		t.Fatalf("after disable %+v", c)
+	}
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "disabled: it is no longer read nor searched") {
+		t.Fatalf("disable message: %s", p)
+	}
+	w.post(fmt.Sprintf("/settings/sources/%d/toggle", torznabs[0].ID), url.Values{})
+	if c, _ := a.Repo.Component(ctx, store.TableSources, torznabs[0].ID); !c.Enabled {
+		t.Fatal("not enabled again")
 	}
 	// Again, with the stored key: nothing new.
 	w.post("/settings/sources/jackett", url.Values{"url": {jackett.URL}, "mode": {"torznab"}})

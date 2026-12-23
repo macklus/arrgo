@@ -12,7 +12,7 @@ import (
 
 // Torznab is the source type for Torznab indexers (Jackett, Prowlarr).
 var Torznab = source.Type{Name: "torznab", Label: "Torznab (Jackett, Prowlarr)", Fields: []core.Field{
-	{Key: "url", Label: "URL", Type: "text", Required: true, Help: "Torznab endpoint, e.g. http://jackett:9117/api/v2.0/indexers/all/results/torznab/"},
+	{Key: "url", Label: "URL", Type: "text", Required: true, Help: "Torznab endpoint of one indexer, e.g. http://jackett:9117/api/v2.0/indexers/1337x/results/torznab/ (Jackett's “all” address is refused: import every indexer of Jackett instead)."},
 	{Key: "api_key", Label: "API key", Type: "password"},
 	{Key: "categories", Label: "Categories", Type: "text", Default: "2000,5000", Help: "Comma separated Newznab categories polled (2000 movies, 5000 TV, 3000 audio, 7000 books, 1000 consoles, 4000 PC)."},
 }, New: func(d source.Deps, c store.Component) (core.Source, error) { return build(d, c, false) }}

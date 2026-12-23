@@ -14,6 +14,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/macklus/arrgo/internal/registry"
+	"github.com/macklus/arrgo/internal/source/torznab"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
@@ -48,6 +49,7 @@ func (s *Server) componentRoutes(g *echo.Group) {
 		return s.redirect(c, sourcesBack(c, ""), "Reading now.")
 	})
 	g.GET("/sources/:id/items", s.sourceItems)
+	g.POST("/sources/:id/toggle", s.sourceToggle)
 	g.POST("/sources/:id/loadall", func(c *echo.Context) error {
 		back := sourcesBack(c, "")
 		if s.B == nil || s.B.Indexer == nil {
@@ -167,6 +169,9 @@ func (s *Server) componentSave(c *echo.Context, seg, table, title string) error 
 	}
 	if comp.Name == "" {
 		return render(c, http.StatusUnprocessableEntity, views.ComponentForm(s.page(c, title), seg, table, comp, spec, "The name is required."))
+	}
+	if table == store.TableSources && comp.Type == "torznab" && torznab.JackettIndexerOf(comp.Config["url"]) == "all" {
+		return render(c, http.StatusUnprocessableEntity, views.ComponentForm(s.page(c, title), seg, table, comp, spec, jackettAllRefused))
 	}
 	if c.FormValue("action") == "test" {
 		msg := "Test passed."

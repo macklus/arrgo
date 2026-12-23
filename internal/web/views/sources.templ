@@ -23,7 +23,7 @@ type SourceKind struct {
 // SourceKinds are the kinds of download source, in the order of the tiles.
 var SourceKinds = []SourceKind{
 	{Type: "torznab", Label: "Torznab", Sub: "Jackett, Prowlarr", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
-		About: "Torrent indexers reached through Jackett or Prowlarr. Add each indexer with its Torznab address and the API key of Jackett or Prowlarr, or Jackett's “all” address once to read every indexer it has."},
+		About: "Torrent indexers reached through Jackett or Prowlarr. Import every indexer of Jackett at once: each one becomes a source of its own, that you can disable or delete. Prowlarr indexers are added one by one with their Torznab address and API key."},
 	{Type: "newznab", Label: "Newznab", Sub: "Usenet indexers", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
 		About: "Usenet indexers, with their API address and key. Their releases are NZB files: they are downloaded with SABnzbd or NZBGet."},
 	{Type: "rss", Label: "RSS feed", Sub: "Any feed of releases", AddLabel: "Add feed", Noun: "feed", Nouns: "feeds",
@@ -289,6 +289,11 @@ templ sourcesTable(p Page, d Sources, comps []store.Component, withType bool) {
 								}
 								<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d", c.ID)) }>Edit</a>
 								if !withType {
+									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d/toggle", c.ID)) }>
+										@csrfField(p)
+										<input type="hidden" name="back" value={ p.Path }/>
+										<button type="submit" title={ ifElse(c.Enabled, "Stop reading and searching it; what it indexed stays", "Read and search it again") }>{ ifElse(c.Enabled, "Disable", "Enable") }</button>
+									</form>
 									<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d/delete", c.ID)) } data-confirm={ "Delete " + c.Name + "? What it indexed is removed too." }>
 										@csrfField(p)
 										<input type="hidden" name="back" value={ p.Path }/>

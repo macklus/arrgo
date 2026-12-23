@@ -86,7 +86,7 @@ Needs: a TMDB key (or add the movie by hand), at least one indexer in Jackett (J
 4. Jellyfin at `http://localhost:8096`: finish the wizard, add a **Movies** library on `/data/media/movies`, then Dashboard → API Keys → create one.
 5. arrgo **Settings**:
    - **General**: paste the TMDB key.
-   - **Sources → Torznab**: URL `http://jackett:9117/api/v2.0/indexers/all/results/torznab/`, API key from Jackett, categories `2000` → **Test** → **Save**.
+   - **Download sources → Torznab → Add every indexer of Jackett**: `http://jackett:9117`, API key from Jackett, categories `2000` → **Add every indexer**.
    - **Download clients → qBittorrent**: URL `http://qbittorrent:8080`, save path `/data/downloads/torrent` → **Test** → **Save**.
    - **Media servers → jellyfin-1** (seeded from `config.dev.yaml`): paste the API key, tick **Enabled** → **Test** → **Save**.
 6. **Movies → Add**: search a well-seeded film, keep *Search now*, **Add**.
@@ -554,6 +554,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Available: one line per series that opens its releases; library in green; Library filter (`TestBrowseGroups`, `TestAvailableGroupsAndLibrary`)
 - [x] Home "Indexing" section fed again (lost in 922a21f), now with library scans and probes (`Scanner.Active`) and the load pause (`TestHomeShowsIndexing`, `TestScanActivityAndPause`)
 - [x] Machine load: `kit/load.Guard` pauses background work on CPU/IO/memory pressure; catalogs index one at a time; ffprobe and yt-dlp at nice 10 + idle I/O; name parsing on CPUs − 1 (`load` tests, `TestCatalogsIndexOneAtATime`)
+- [x] Jackett only per indexer: the `all` address is refused, the import disables an existing one; Disable/Enable in the source tables (`TestJackettImport`)
 - [x] Debug mode off: the catalogs it cut are indexed again from scratch; their tiles say "(debug mode)" (`TestDebugModeStopsCatalogs`)
 
 ### How to test (download sources)

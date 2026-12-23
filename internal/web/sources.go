@@ -74,7 +74,8 @@ func (s *Server) jackettImport(c *echo.Context) error {
 	if len(indexers) == 0 {
 		return s.redirect(c, back, "Jackett has no indexer configured yet: add them in Jackett first.")
 	}
-	names, have, all := map[string]bool{}, map[string]bool{}, false
+	names, have := map[string]bool{}, map[string]bool{}
+	var all []store.Component // Jackett's "all" address added as a Torznab source
 	for _, comp := range comps {
 		names[comp.Name] = true
 		if !strings.HasPrefix(comp.Get("url"), base+"/") {
@@ -82,7 +83,9 @@ func (s *Server) jackettImport(c *echo.Context) error {
 		}
 		switch id := torznab.JackettIndexerOf(comp.Get("url")); {
 		case id == "all":
-			all = true
+			if comp.Type == "torznab" && comp.Enabled {
+				all = append(all, comp)
+			}
 		case comp.Type == mode && id != "":
 			have[id] = true
 		}
@@ -116,7 +119,17 @@ func (s *Server) jackettImport(c *echo.Context) error {
 		names[name] = true
 		added++
 	}
-	if added > 0 {
+	// Every indexer is now a source of its own: the aggregate would read them all a second time.
+	disabled := 0
+	if mode == "torznab" {
+		for _, comp := range all {
+			comp.Enabled = false
+			if _, err := s.App.SaveComponent(ctx, store.TableSources, comp); err == nil {
+				disabled++
+			}
+		}
+	}
+	if added > 0 || disabled > 0 {
 		s.componentsChanged(ctx, store.TableSources)
 		s.Log.Info("jackett indexers added", "count", added, "as", mode, "by", currentUser(c).Username)
 	}
@@ -124,10 +137,34 @@ func (s *Server) jackettImport(c *echo.Context) error {
 	if skipped > 0 {
 		msg += fmt.Sprintf(" %d were already added.", skipped)
 	}
-	if all && mode == "torznab" && added > 0 {
+	if disabled > 0 {
+		msg += " The source with Jackett's “all” address was disabled (it would read every indexer twice): delete it when you no longer need it."
+	} else if len(all) > 0 {
 		msg += " Jackett's “all” address is also a source: delete it, or every indexer is read twice."
 	}
 	return s.redirect(c, back, msg)
+}
+
+// jackettAllRefused is why a Torznab source cannot read Jackett's "all" address.
+const jackettAllRefused = "Jackett's “all” address reads every indexer as one source, which cannot be disabled or deleted indexer by indexer. Use “Add every indexer of Jackett” on the Torznab page: one source per indexer."
+
+// sourceToggle enables or disables a source from the tables.
+func (s *Server) sourceToggle(c *echo.Context) error {
+	ctx := c.Request().Context()
+	comp, err := s.App.Component(ctx, store.TableSources, paramInt(c, "id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "no such source")
+	}
+	back := sourcesBack(c, comp.Type)
+	if !comp.Enabled && comp.Type == "torznab" && torznab.JackettIndexerOf(comp.Get("url")) == "all" {
+		return s.redirect(c, back, jackettAllRefused)
+	}
+	comp.Enabled = !comp.Enabled
+	if _, err := s.App.SaveComponent(ctx, store.TableSources, comp); err != nil {
+		return s.redirect(c, back, err.Error())
+	}
+	s.componentsChanged(ctx, store.TableSources)
+	return s.redirect(c, back, comp.Name+ifText(comp.Enabled, " enabled.", " disabled: it is no longer read nor searched."))
 }
 
 // jackettKey is the API key of a Torznab source already reading this Jackett.

@@ -101,9 +101,9 @@ You need three things configured once (all in **Settings**, admin only):
    TMDB key there (see below), which always takes precedence. Without a local catalog the shared key is
    not used. Without any key you can still add movies by hand (title + year), but you get no posters,
    alternative titles or runtimes. See [media providers](catalogs.md).
-2. **Sources → Torznab.** Point arrgo at your indexers, e.g. Jackett's aggregate feed
-   `http://jackett:9117/api/v2.0/indexers/all/results/torznab/` with Jackett's API key. Use **Test**
-   before saving. See [sources](sources.md).
+2. **Download sources → Torznab.** Open **Add every indexer of Jackett**, enter `http://jackett:9117`
+   and Jackett's API key: each indexer of Jackett becomes a source of its own, that you can disable or
+   delete. See [sources](sources.md).
 3. **Download clients → qBittorrent.** URL, username and password of the WebUI, and the save path
    *as qBittorrent sees it* (`/data/downloads/torrent` when it mounts `/data` like arrgo). See
    [download clients](download-clients.md).

@@ -106,8 +106,14 @@ dashboard), and choose how each indexer is added:
 arrgo asks Jackett for its configured indexers (the Torznab `t=indexers` query, with the API key)
 and adds one source per indexer, named like it in Jackett, with the categories given. Indexers
 already added the same way are skipped, so run it again after adding indexers to Jackett; once one
-Jackett source exists, its address and key are remembered (leave the key empty). If Jackett's `all`
-address is also a source, delete it: otherwise every indexer is read twice.
+Jackett source exists, its address and key are remembered (leave the key empty).
+
+Jackett's `all` address cannot be added as a Torznab source: it reads every indexer as one source,
+which cannot be disabled or deleted indexer by indexer. A source that already reads it is disabled
+by the import (Torznab mode), so nothing is read twice; delete it when you no longer need it.
+
+Each source in the table of its kind has **Disable** / **Enable**: a disabled source is no longer
+read nor searched, and what it indexed stays. **Delete** removes it with what it indexed.
 
 ## Telegram channels
 
