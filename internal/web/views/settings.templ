@@ -83,7 +83,10 @@ templ DashboardFragment(d Dashboard) {
 	<section>
 		<div class="toolbar">
 			<h2>{ d.Calendar.Month.Format("January 2006") }</h2>
-			<a href="/calendar" style="font-size: 13px; font-weight: 550">Open calendar</a>
+			<div style="display: flex; gap: 12px; align-items: center">
+				@CalendarRefresh(d.Calendar)
+				<a href="/calendar" style="font-size: 13px; font-weight: 550">Open calendar</a>
+			</div>
 		</div>
 		@CalendarMonth(d.Calendar)
 	</section>

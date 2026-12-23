@@ -3,11 +3,30 @@ package app
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/store"
 )
+
+// RefreshCalendar fetches what the calendar may still miss: new episodes of every series and
+// the release dates of movies. One run at a time; a second call while it runs does nothing.
+func (a *App) RefreshCalendar(ctx context.Context) {
+	if !a.calendarRefreshing.CompareAndSwap(false, true) {
+		return
+	}
+	defer a.calendarRefreshing.Store(false)
+	a.Log.Info("calendar refresh started")
+	a.refreshReleaseDates(ctx)
+	if a.Engine != nil {
+		a.Engine.RefreshAll(ctx)
+	}
+	a.Log.Info("calendar refresh finished")
+}
+
+// calendarRefreshingFlag is set while RefreshCalendar runs.
+type calendarRefreshingFlag = atomic.Bool
 
 // releaseDatesPause spaces the TMDB calls of the daily refresh.
 var releaseDatesPause = 200 * time.Millisecond

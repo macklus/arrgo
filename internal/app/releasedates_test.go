@@ -103,6 +103,33 @@ func TestReleaseDatesByCountry(t *testing.T) {
 	if !strings.Contains(string(ics), "SUMMARY:Upcoming (2027) \U0001F1FA\U0001F1F8") {
 		t.Fatalf("ics: %s", ics)
 	}
+	// The Update dates button, on the calendar and the home page, fetches what is missing.
+	if p := w.page("/calendar"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, "Update dates") {
+		t.Fatalf("no button on the calendar: %s", p)
+	}
+	if p := w.page("/ui/dashboard"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, `name="back" value="/"`) {
+		t.Fatalf("no button on the home page: %s", p)
+	}
+	a.Repo.SaveEntity(ctx, core.Entity{ID: id, Kind: core.KindMovie, Title: "Upcoming", Year: 2027, IDs: map[string]string{"tmdb": "700"},
+		Extra: map[string]string{"release_date": day(2)}})
+	if _, loc, _ := w.post("/calendar/refresh", url.Values{"back": {"/calendar?view=agenda"}}); loc != "/calendar?view=agenda" {
+		t.Fatalf("refresh goes to %q", loc)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		m, _ := a.Repo.Entity(ctx, id)
+		if m.Extra[core.ExtraReleaseDates] != "" && !a.calendarRefreshing.Load() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the refresh did not fetch the release dates")
+		}
+	}
+	if _, loc, _ := w.post("/calendar/refresh", url.Values{"back": {"https://elsewhere"}}); loc != "/calendar" {
+		t.Fatalf("refresh goes to %q", loc)
+	}
+	for deadline := time.Now().Add(5 * time.Second); a.calendarRefreshing.Load() && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
 	// Only Spain ticked again: back to the default, which follows the library language.
 	w.post("/settings/general", url.Values{"release_countries": {"ES"}})
 	if got := a.Repo.Setting(ctx, web.SettingReleaseCountries, ""); got != "" {

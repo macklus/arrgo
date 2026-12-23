@@ -652,3 +652,11 @@ Decision:
 - Flags are emoji regional indicators (no images), with the country name as title and label; they
   are shown only with more than one country. iCal titles get the flag too.
 - A movie with no date in any ticked country falls back to TMDB's general `release_date`.
+
+## 2026-12-23 — Update dates button on the calendar
+
+Decision: wherever the calendar is shown (Calendar page, home page) users and the administrator get
+**Update dates** (`POST /calendar/refresh`), which runs in the background what the daily
+maintenance does for the calendar: `refreshReleaseDates` and `Engine.RefreshAll` (episodes).
+One run at a time (`App.calendarRefreshing`); a second click while it runs only says so. Viewers do
+not see it: it calls the providers. It goes back only to `/` or `/calendar…`.

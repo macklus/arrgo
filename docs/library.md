@@ -154,6 +154,11 @@ in **Settings → Exclusion list** (add one by ticking **Exclude from import lis
 (`?days=` and `?past=` change the range). Calendar apps subscribe to
 `/api/v1/calendar.ics?apikey=<API token>` (iCalendar, all-day events).
 
+**Update dates** (on the Calendar page and above the calendar of the home page; users and the
+administrator) fetches at once what arrgo does every day: the new episodes of every series and the
+release dates of the movies that can still have one ahead, in the background. The button reads
+*Updating…* while it runs; the new dates show up after a few minutes.
+
 ### Release dates by country
 
 Movies show when they reach **cinemas**, **digital** (streaming, VOD rental or purchase) and

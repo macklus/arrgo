@@ -15,8 +15,9 @@ import (
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
-func (s *Server) calendarRoutes(viewer *echo.Group, api *echo.Group) {
+func (s *Server) calendarRoutes(viewer, user *echo.Group, api *echo.Group) {
 	viewer.GET("/calendar", s.calendarPage)
+	user.POST("/calendar/refresh", s.calendarRefresh)
 	api.GET("/calendar", s.apiCalendar)
 	api.GET("/calendar.ics", s.calendarICS)
 }
@@ -77,6 +78,31 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 	return out
 }
 
+// calendarRefresh fetches the dates the calendar may still miss, in the background, and goes
+// back to the page it was asked from (the calendar or the home page).
+func (s *Server) calendarRefresh(c *echo.Context) error {
+	back := c.FormValue("back")
+	if back != "/" && !strings.HasPrefix(back, "/calendar") || strings.Contains(back, "//") {
+		back = "/calendar"
+	}
+	if s.B == nil || s.B.RefreshCalendar == nil {
+		return s.redirect(c, back, "Updating the calendar is not available.")
+	}
+	if s.B.CalendarRefreshing != nil && s.B.CalendarRefreshing() {
+		return s.redirect(c, back, "The calendar is already being updated.")
+	}
+	go s.B.RefreshCalendar(context.WithoutCancel(c.Request().Context()))
+	s.Log.Info("calendar refresh asked", "by", currentUser(c).Username)
+	return s.redirect(c, back, "Updating the calendar in the background: new episodes and release dates show up in a few minutes.")
+}
+
+// calendarControls fills what the refresh button needs.
+func (s *Server) calendarControls(c *echo.Context, v *views.CalendarView, back string) {
+	p := s.page(c, "")
+	v.CSRF, v.CanRefresh, v.Back = p.CSRF, p.Can("user") && s.B != nil && s.B.RefreshCalendar != nil, back
+	v.Refreshing = s.B != nil && s.B.CalendarRefreshing != nil && s.B.CalendarRefreshing()
+}
+
 // releaseWhat names the kinds of movie release in the calendar.
 var releaseWhat = map[string]string{"theatrical": "in cinemas", "digital": "digital", "physical": "DVD / Blu-ray"}
 
@@ -119,6 +145,11 @@ func (s *Server) calendarPage(c *echo.Context) error {
 		// The grid shows whole weeks around the month.
 		v.Entries = s.calendar(c.Request().Context(), v.Month.AddDate(0, 0, -7), v.Month.AddDate(0, 1, 7))
 	}
+	back := "/calendar"
+	if q := c.Request().URL.RawQuery; q != "" {
+		back += "?" + q
+	}
+	s.calendarControls(c, &v, back)
 	return render(c, http.StatusOK, views.Calendar(s.settingsPage(c, "Calendar"), v))
 }
 

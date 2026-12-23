@@ -43,6 +43,7 @@ func (s *Server) dashboard(c *echo.Context) error {
 	d.Indexing = s.indexingNow(ctx)
 	d.Calendar = views.CalendarView{Today: today, Month: month,
 		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7))}
+	s.calendarControls(c, &d.Calendar, "/")
 	return render(c, http.StatusOK, views.DashboardFragment(d))
 }
 

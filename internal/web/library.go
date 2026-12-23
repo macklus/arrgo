@@ -61,6 +61,10 @@ type Backend struct {
 	ApplyLanguage func(ctx context.Context)
 	// DebugOff indexes again from scratch the catalogs the debug mode cut (runs in the background).
 	DebugOff func(ctx context.Context)
+	// RefreshCalendar fetches the air and release dates still missing (runs in the background);
+	// CalendarRefreshing reports whether it is running.
+	RefreshCalendar    func(ctx context.Context)
+	CalendarRefreshing func() bool
 }
 
 // HealthChecker is what the web needs from the health checks.

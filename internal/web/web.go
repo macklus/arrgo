@@ -224,7 +224,7 @@ func New(o Options) *Server {
 	s.telegramRoutes(admin)
 	s.providerRoutes(admin)
 	s.packRoutes(admin)
-	s.calendarRoutes(app, apiAuth)
+	s.calendarRoutes(app, user, apiAuth)
 	// Admin only: the links it serves are the sources' own, with their API keys and passkeys.
 	apiAuth.GET("/newznab/api", s.newznab, apiRole(auth.RoleAdmin))
 	admin.GET("/exclusions", s.exclusionsPage)
