@@ -19,7 +19,7 @@ func TestIndexingSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := b.String()
-	for _, want := range []string{"Indexing 4 catalogs and sources", "1,234 releases read", "Reading the newest releases", `href="/settings/sources"`, "<strong>40%</strong> done · 60% left", `value="40"`,
+	for _, want := range []string{"Indexing 2 catalogs, 2 sources", "1,234 releases read", "Reading the newest releases", `href="/settings/sources"`, "<strong>40%</strong> done · 60% left", `value="40"`,
 		"Step 2 of 4: title.basics.tsv.gz", "about 15 min left", "1,500 titles indexed", "2,500 titles read", `hx-get="/ui/indexing"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q in %s", want, html)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,8 +69,49 @@ type Scanner struct {
 
 	mu        sync.Mutex
 	running   map[int64]bool
+	active    map[string]*Activity // scans and probes running, by root id and step
 	last      map[int64]Report
 	postponed map[int64]bool // root folders skipped by Hold, scanned by ScanPostponed
+}
+
+// Activity is a scan or a probe pass running on a root folder.
+type Activity struct {
+	Root    string // the root folder's path
+	Probing bool   // reading the real quality of the files (ffprobe), after a scan
+	Done    int    // files handled so far
+	Total   int    // files to handle (0 = still listing the folder)
+}
+
+// Active lists the scans and probe passes running now.
+func (s *Scanner) Active() []Activity {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Activity, 0, len(s.active))
+	for _, a := range s.active {
+		out = append(out, *a)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Root != out[j].Root {
+			return out[i].Root < out[j].Root
+		}
+		return !out[i].Probing
+	})
+	return out
+}
+
+// track records an activity; the returned functions set its total, count a file and end it.
+func (s *Scanner) track(root store.RootFolder, probing bool) (total func(int), step func(), end func()) {
+	key := fmt.Sprintf("%d/%v", root.ID, probing)
+	a := &Activity{Root: root.Path, Probing: probing}
+	s.mu.Lock()
+	if s.active == nil {
+		s.active = map[string]*Activity{}
+	}
+	s.active[key] = a
+	s.mu.Unlock()
+	return func(n int) { s.mu.Lock(); a.Total = n; s.mu.Unlock() },
+		func() { s.mu.Lock(); a.Done++; s.mu.Unlock() },
+		func() { s.mu.Lock(); delete(s.active, key); s.mu.Unlock() }
 }
 
 // ScanPostponed scans the root folders a scan skipped because of Hold and that are no
@@ -174,6 +216,8 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	}
 	s.running[root.ID] = true
 	s.mu.Unlock()
+	setTotal, step, end := s.track(root, false)
+	defer end()
 	defer func() {
 		s.mu.Lock()
 		delete(s.running, root.ID)
@@ -227,10 +271,13 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 		removedBySize[r.Size] = append(removedBySize[r.Size], byPath[r.RelPath])
 	}
 	cache := map[string]int64{} // top folder → entity id
-	for _, f := range append(d.Added, d.Changed...) {
+	todo := append(d.Added, d.Changed...)
+	setTotal(len(todo))
+	for _, f := range todo {
 		if err := s.Guard.Wait(ctx); err != nil {
 			return rep, err
 		}
+		step()
 		abs := filepath.Join(root.Path, f.RelPath)
 		phash, _ := PartialHash(abs)
 		if cands := removedBySize[f.Size]; len(cands) > 0 {
@@ -492,16 +539,23 @@ func (s *Scanner) probeRoot(ctx context.Context, root store.RootFolder) {
 	if err != nil {
 		return
 	}
+	todo := files[:0:0]
 	for _, f := range files {
-		if ctx.Err() != nil {
-			return
+		if f.Status == "matched" && f.Probe == "" {
+			todo = append(todo, f)
 		}
-		if f.Status != "matched" || f.Probe != "" {
-			continue
-		}
+	}
+	if len(todo) == 0 {
+		return
+	}
+	setTotal, step, end := s.track(root, true)
+	defer end()
+	setTotal(len(todo))
+	for _, f := range todo {
 		if s.Guard.Wait(ctx) != nil {
 			return
 		}
+		step()
 		summary, real, err := s.Probe.Probe(ctx, filepath.Join(root.Path, f.RelPath), f.Quality)
 		if err != nil || summary == "" {
 			// Recorded, so an unreadable file is not read again after every scan.

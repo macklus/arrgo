@@ -19,6 +19,7 @@ import (
 	"github.com/macklus/arrgo/internal/indexer/indexpack"
 	"github.com/macklus/arrgo/internal/kit/auth"
 	"github.com/macklus/arrgo/internal/kit/health"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/platform"
 	"github.com/macklus/arrgo/internal/registry"
@@ -41,14 +42,16 @@ type Backend struct {
 	Catalogs      CatalogService
 	Backup        func(ctx context.Context) (string, error)
 	Scanner       Scanner
-	Health        HealthChecker
-	BackupDir     string
-	Telegram      *telegram.Accounts
-	Announce      func(ctx context.Context, e core.Event)
-	Packs         *indexpack.Service
-	MetaPacks     func(ctx context.Context) *views.MetaPackInfo
-	SyncFeeds     func(ctx context.Context) (int, error)
-	SyncLists     func(ctx context.Context) (int, error)
+	// Load says when the background work is paused because the machine is busy (nil = never).
+	Load      *load.Guard
+	Health    HealthChecker
+	BackupDir string
+	Telegram  *telegram.Accounts
+	Announce  func(ctx context.Context, e core.Event)
+	Packs     *indexpack.Service
+	MetaPacks func(ctx context.Context) *views.MetaPackInfo
+	SyncFeeds func(ctx context.Context) (int, error)
+	SyncLists func(ctx context.Context) (int, error)
 	// ParseRulesChanged reloads the name parser rules after an edit.
 	ParseRulesChanged func(ctx context.Context) error
 	// AfterSetup scans the library folders chosen at setup (and renames them to the library

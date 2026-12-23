@@ -6,9 +6,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/movie"
 	"github.com/macklus/arrgo/internal/search/quality"
@@ -117,5 +120,65 @@ func TestScanImportsExistingLibrary(t *testing.T) {
 	write(t, filepath.Join(root, "Heat (1995)", "Heat (1995).mkv"), 1500)
 	if rep, _ = s.ScanRoot(ctx, rf, "Heat (1995)"); rep.Added != 1 || !app.HasFile(ctx, heats[0].ID) {
 		t.Fatalf("sub folder scan: %s", rep)
+	}
+}
+
+// A scan shows in Active with its files done and to do, waits while the machine is busy, and
+// leaves Active when it ends.
+func TestScanActivityAndPause(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenMigrated(ctx, filepath.Join(t.TempDir(), "app.db"), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := store.App{DB: db}
+	root := t.TempDir()
+	pid, _ := app.SaveProfile(ctx, store.Profile{Profile: quality.Profile{Name: "HD", Kind: "movie", Qualities: quality.VideoScale, Upgrades: true}})
+	rid, _ := app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: root, ProfileID: pid})
+	rf, _ := app.RootFolder(ctx, rid)
+	write(t, filepath.Join(root, "Heat (1995)", "Heat (1995).mkv"), 1500)
+	write(t, filepath.Join(root, "Dune (2021) {tmdb-438631}", "Dune (2021).mkv"), 3000)
+
+	var busy atomic.Bool
+	busy.Store(true)
+	guard := &load.Guard{Limits: load.Limits{Enabled: true, CPU: 60}, Every: time.Millisecond,
+		Read: func() load.Reading {
+			if busy.Load() {
+				return load.Reading{PSI: true, CPU: 95, FreeMB: -1}
+			}
+			return load.Reading{PSI: true, FreeMB: -1}
+		}}
+	s := &Scanner{App: app, Kinds: media.Registry{core.KindMovie: movie.Handler{}}, Meta: &fakeMeta{}, Guard: guard,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	done := make(chan Report, 1)
+	go func() { rep, _ := s.ScanRoot(ctx, rf, ""); done <- rep }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if a := s.Active(); len(a) == 1 && a[0].Root == root && a[0].Total == 2 && a[0].Done == 0 && !a[0].Probing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("activity while paused: %+v", s.Active())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	select {
+	case <-done:
+		t.Fatal("the scan went on while the machine was busy")
+	case <-time.After(50 * time.Millisecond):
+	}
+	busy.Store(false)
+	select {
+	case rep := <-done:
+		if rep.Added != 2 {
+			t.Fatalf("scan: %s", rep)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the scan did not go on once the machine was quiet")
+	}
+	if a := s.Active(); len(a) != 0 {
+		t.Fatalf("activity after the scan: %+v", a)
 	}
 }

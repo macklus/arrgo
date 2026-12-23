@@ -286,7 +286,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		BaseURL: cfg.BaseURL, AllowedHosts: config.List(cfg.AllowedHosts), TrustedProxies: config.List(cfg.TrustedProxies),
 		Limiter: web.NewLoginLimiter(cfg.Login.MaxAttempts, time.Duration(cfg.Login.WindowMin)*time.Minute),
 		Backend: &web.Backend{Engine: a.Engine, Indexer: a.Indexer, Registry: a.Registry, Meta: a.Meta, Kinds: a.Kinds,
-			Index: a.Index, MetadataFor: a.MetadataFor, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Catalogs: a, Backup: a.BackupNow, Scanner: a.Scanner,
+			Index: a.Index, MetadataFor: a.MetadataFor, TMDBKeySource: func() string { _, src := a.tmdbKey(); return src }, Catalogs: a, Backup: a.BackupNow, Scanner: a.Scanner, Load: a.Load,
 			Health: a.Health, BackupDir: filepath.Join(cfg.ConfigDir, "backups"),
 			Telegram: a.Telegram,
 			Announce: func(ctx context.Context, e core.Event) { a.Notify.Announce(ctx, e) },

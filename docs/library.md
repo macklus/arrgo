@@ -56,6 +56,12 @@ NAS for a while. A scan runs only:
 5. Files that cannot be recognised are **unmapped**; files that disappeared are **gone from disk**
    and their item becomes missing again (and wanted, if monitored).
 
+While a scan runs, the **home page** shows each root folder being scanned with a progress bar
+(*30 of 120 new or changed files*; *Listing the files* while it walks the folder), and then the
+ffprobe pass that reads the real quality of the files (*5 of 10 files probed*). A large first scan
+pauses while the machine is busy (see [machine load](catalogs.md#machine-load)); the home page then
+says *Paused while the machine is busy* and why.
+
 ## Views
 
 - **Library**: counts of items you have (cutoff met), missing, upgradable (below the profile's

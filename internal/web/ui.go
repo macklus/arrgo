@@ -40,6 +40,7 @@ func (s *Server) dashboard(c *echo.Context) error {
 	}
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
 	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	d.Indexing = s.indexingNow(ctx)
 	d.Calendar = views.CalendarView{Today: today, Month: month,
 		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7))}
 	return render(c, http.StatusOK, views.DashboardFragment(d))
@@ -50,7 +51,8 @@ func (s *Server) indexing(c *echo.Context) error {
 	return render(c, http.StatusOK, views.IndexingSection(s.indexingNow(c.Request().Context())))
 }
 
-// indexingNow lists the local catalogs with a sync running and the sources being read.
+// indexingNow lists the local catalogs with a sync running, the sources being read and the
+// library folders being scanned, and whether that work waits for a busy machine.
 func (s *Server) indexingNow(ctx context.Context) views.Indexing {
 	x := views.Indexing{Now: nowFunc()}
 	if cs := s.catalogs(); cs != nil {
@@ -66,6 +68,14 @@ func (s *Server) indexingNow(ctx context.Context) views.Indexing {
 				x.Sources = append(x.Sources, views.SourceIndexing{Name: st.Name, Loading: st.Loading, Loaded: st.Loaded})
 			}
 		}
+	}
+	if s.B != nil && s.B.Scanner != nil {
+		for _, a := range s.B.Scanner.Active() {
+			x.Scans = append(x.Scans, views.ScanIndexing{Root: a.Root, Probing: a.Probing, Done: a.Done, Total: a.Total})
+		}
+	}
+	if s.B != nil && len(x.Catalogs)+len(x.Sources)+len(x.Scans) > 0 {
+		x.Paused, _ = s.B.Load.Paused()
 	}
 	return x
 }

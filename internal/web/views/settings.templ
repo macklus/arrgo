@@ -518,11 +518,38 @@ templ Account(p Page, toks []store.APIToken, newToken string) {
 	}
 }
 
-// Indexing is what is being indexed now: local catalogs and sources.
+// Indexing is what is being indexed now: local catalogs, sources and library folders.
 type Indexing struct {
 	Catalogs []Catalog
 	Sources  []SourceIndexing
-	Now      time.Time
+	Scans    []ScanIndexing
+	// Paused is why the background work waits for the machine ("" = it does not).
+	Paused string
+	Now    time.Time
+}
+
+// ScanIndexing is a library root folder being scanned, or its files being probed.
+type ScanIndexing struct {
+	Root        string
+	Probing     bool
+	Done, Total int
+}
+
+func (s ScanIndexing) percent() int {
+	if s.Total == 0 {
+		return 0
+	}
+	return s.Done * 100 / s.Total
+}
+
+func (s ScanIndexing) label() string {
+	switch {
+	case s.Total == 0:
+		return "Listing the files"
+	case s.Probing:
+		return fmt.Sprintf("%s of %s files probed", thousands(s.Done), thousands(s.Total))
+	}
+	return fmt.Sprintf("%s of %s new or changed files", thousands(s.Done), thousands(s.Total))
 }
 
 // SourceIndexing is a source being read: a poll (its newest releases) or a Load all.
@@ -533,21 +560,27 @@ type SourceIndexing struct {
 }
 
 func (x Indexing) title() string {
-	n := len(x.Catalogs) + len(x.Sources)
-	switch {
-	case len(x.Sources) == 0:
-		return ifElse(n == 1, "Indexing a catalog", fmt.Sprintf("Indexing %d catalogs", n))
-	case len(x.Catalogs) == 0:
-		return ifElse(n == 1, "Indexing a source", fmt.Sprintf("Indexing %d sources", n))
+	count := func(n int, one, many string) string {
+		return ifElse(n == 1, "1 "+one, fmt.Sprintf("%d %s", n, many))
 	}
-	return fmt.Sprintf("Indexing %d catalogs and sources", n)
+	var parts []string
+	if n := len(x.Catalogs); n > 0 {
+		parts = append(parts, count(n, "catalog", "catalogs"))
+	}
+	if n := len(x.Sources); n > 0 {
+		parts = append(parts, count(n, "source", "sources"))
+	}
+	if n := len(x.Scans); n > 0 {
+		parts = append(parts, count(n, "library folder", "library folders"))
+	}
+	return "Indexing " + strings.Join(parts, ", ")
 }
 
 // IndexingSection shows the local catalogs and the sources being indexed, with how much is
 // done and left. It refreshes itself every 5 seconds while something runs (only in a visible
 // tab) and is empty otherwise, which ends the refreshing.
 templ IndexingSection(x Indexing) {
-	if len(x.Catalogs)+len(x.Sources) == 0 {
+	if len(x.Catalogs)+len(x.Sources)+len(x.Scans) == 0 {
 		<section id="indexing" hidden></section>
 	} else {
 		<section id="indexing" class="box" hx-get="/ui/indexing" hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML" aria-live="polite">
@@ -560,8 +593,14 @@ templ IndexingSection(x Indexing) {
 					if len(x.Sources) > 0 {
 						<a href="/settings/sources" style="font-size: 13px; font-weight: 550">Download sources</a>
 					}
+					if len(x.Scans) > 0 {
+						<a href="/library" style="font-size: 13px; font-weight: 550">Library</a>
+					}
 				</span>
 			</div>
+			if x.Paused != "" {
+				<p class="note" role="status">Paused while the machine is busy ({ x.Paused }): it goes on by itself once the machine is quieter.</p>
+			}
 			<ul class="plain">
 				for _, c := range x.Catalogs {
 					<li style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border)">
@@ -579,6 +618,19 @@ templ IndexingSection(x Indexing) {
 							<progress aria-label={ c.Label + " indexing, size unknown" }></progress>
 						}
 						<small>{ c.IndexingDetail(x.Now) }</small>
+					</li>
+				}
+				for _, s := range x.Scans {
+					<li style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border)">
+						<div style="display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap">
+							<strong>{ s.Root } <small>{ ifElse(s.Probing, "library · reading qualities", "library scan") }</small></strong>
+							<span>{ s.label() }</span>
+						</div>
+						if s.Total > 0 {
+							<progress max="100" value={ fmt.Sprint(s.percent()) } aria-label={ s.Root + fmt.Sprintf(" %d percent", s.percent()) }></progress>
+						} else {
+							<progress aria-label={ s.Root + " being listed" }></progress>
+						}
 					</li>
 				}
 				for _, s := range x.Sources {

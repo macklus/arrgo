@@ -610,3 +610,14 @@ are deleted or disabled afterwards), and Prowlarr in the same form (another API;
 - Rejected: `GOMAXPROCS`/`GOMEMLIMIT` caps (they also slow the web and imports, and the Go heap is
   not where the load comes from); niceing the whole process (the web would lag behind other
   programs); a fixed sleep between batches (slow on an idle machine, not enough on a busy one).
+
+## 2026-12-23 — Library scans on the home page
+
+- The home page's *Indexing* section had been left without data when the home page was redone
+  (922a21f: the dashboard handler stopped calling `indexingNow`), so it never showed. It is fed
+  again, and a test (`TestHomeShowsIndexing`) keeps it.
+- It also lists the library: `Scanner.Active` gives each root folder being scanned (new or changed
+  files done of the total, after the walk) and each ffprobe pass (files probed of those without a
+  probe). Identification passes are not listed: they are short and run all the time, so the section
+  would flicker.
+- When the work is paused (`load.Guard.Paused`, only while something is listed), a note says why.

@@ -26,6 +26,7 @@ type Scanner interface {
 	ScanAll(ctx context.Context) []library.Report
 	ScanRoot(ctx context.Context, root store.RootFolder, sub string) (library.Report, error)
 	Last() map[int64]library.Report
+	Active() []library.Activity
 }
 
 func (s *Server) libraryToolRoutes(viewer, admin *echo.Group) {

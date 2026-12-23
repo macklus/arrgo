@@ -21,7 +21,9 @@ left, the step (IMDb reads three dataset files and then writes the series: "Step
 estimate of the time left from the pace so far. Dumps (IMDb, MusicBrainz, Open Library) count the
 bytes read, TMDB the titles fetched, the Retro games catalog its platforms; TVmaze and AniList do
 not say how many titles they have, so their bar moves without a percentage and shows the titles
-read. The section refreshes every 5 seconds while the tab is visible and disappears at the end.
+read. The section refreshes every 5 seconds while the tab is visible and disappears at the end. It
+also lists the [library scans](library.md#what-a-scan-does) running and says when the work is
+paused because the machine is busy.
 
 ## Catalogs
 
