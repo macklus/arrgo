@@ -572,3 +572,17 @@ are deleted or disabled afterwards), and Prowlarr in the same form (another API;
   when every episode it covers (`tv.Covers`) has a file.
 - Rejected: grouping only the releases of one page (a series spread over pages would show up
   several times, and pages would hold a variable number of lines).
+
+## 2026-12-23 — Turning the debug mode off indexes the cut catalogs again
+
+- A sync cut by the debug mode counts as finished (`last_sync` is set), so a later update only
+  brought the provider's changes since then (TMDB) and the catalog stayed at about 20 titles. The cut
+  now also sets the catalog state `limited`. When the debug mode is turned off in Settings → General,
+  and at every start-up with it off, `App.ReindexLimitedCatalogs` clears `last_sync` and `limited` of
+  each enabled cut catalog and starts its first indexing again, with the prebuilt catalog when the
+  first indexing chose it. Until then the tile reads "Connected · 20 titles (debug mode)" and the
+  panel explains it.
+- The sources keep the releases read in debug mode; their next reads add the new ones, and
+  *Load all* reads the older ones.
+- Rejected: leaving `last_sync` empty after a cut (the catalog would count as not indexed, and the
+  live providers and the library scan would wait for it).

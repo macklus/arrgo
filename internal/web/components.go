@@ -299,8 +299,12 @@ func (s *Server) generalSave(c *echo.Context) error {
 	if err := s.App.SetSetting(ctx, settingUnpackPasswords, strings.Join(strings.Fields(c.FormValue("unpack_passwords")), "\n")); err != nil {
 		return err
 	}
+	wasDebug := s.App.DebugLimit(ctx) > 0
 	if err := s.App.SetSetting(ctx, store.SettingDebugLimit, boolText(formBool(c, "debug"))); err != nil {
 		return err
+	}
+	if wasDebug && !formBool(c, "debug") && s.B != nil && s.B.DebugOff != nil {
+		go s.B.DebugOff(context.WithoutCancel(ctx))
 	}
 	before := s.languageForm(ctx)
 	if c.FormValue("language") != "" || c.FormValue("force_language") != "" {

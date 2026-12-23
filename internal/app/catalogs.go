@@ -316,6 +316,44 @@ func (a *App) resumeCatalogs(ctx context.Context) {
 	}
 }
 
+// ReindexLimitedCatalogs indexes again from scratch, in the background, the enabled catalogs
+// the debug mode cut to a few titles, once the debug mode is off: their next update would
+// only bring the provider's changes since then. The prebuilt catalog is used when the first
+// indexing would have used it. It runs when the debug mode is turned off and at start-up.
+func (a *App) ReindexLimitedCatalogs(ctx context.Context) {
+	if a.Repo.DebugLimit(ctx) > 0 {
+		return
+	}
+	for _, d := range catalogDefs {
+		db := a.MetaDBs[d.Provider]
+		if db == nil || !a.CatalogEnabled(d.Provider) || db.State(ctx, metanode.StateLimited) != "true" || a.catalogRunning(d.Provider) {
+			continue
+		}
+		if err := db.SetState(ctx, "last_sync", ""); err != nil {
+			a.Log.Warn("catalog not indexed again", "provider", d.Provider, "err", err)
+			continue
+		}
+		_ = db.SetState(ctx, metanode.StateLimited, "")
+		_ = a.Repo.SetSetting(ctx, catalogKey(d.Provider, "error"), "")
+		start := a.StartCatalog
+		if a.Repo.Setting(ctx, catalogKey(d.Provider, "first"), "") == "prebuilt" && d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
+			start = a.StartCatalogPrebuilt
+		}
+		if err := start(d.Provider); err != nil {
+			a.Log.Warn("catalog not indexed again", "provider", d.Provider, "err", err)
+			continue
+		}
+		a.Log.Info("catalog cut by the debug mode indexed again", "provider", d.Provider)
+	}
+}
+
+func (a *App) catalogRunning(prov string) bool {
+	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
+	_, ok := a.catalogs.running[prov]
+	return ok
+}
+
 // updateCatalogs updates the enabled catalogs that finished their first indexing and whose
 // refresh interval passed. It runs on the background cycle.
 func (a *App) updateCatalogs(ctx context.Context) {
@@ -424,6 +462,7 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 			for _, n := range db.Count(ctx) {
 				c.Items += n
 			}
+			c.Limited = db.State(ctx, metanode.StateLimited) == "true"
 		}
 		if st, err := os.Stat(a.Cfg.MetaPath(d.Provider)); err == nil {
 			c.SizeBytes = st.Size()

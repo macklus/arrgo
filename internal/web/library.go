@@ -56,6 +56,8 @@ type Backend struct {
 	AfterSetup func(ctx context.Context)
 	// ApplyLanguage names the existing library in the library language (runs in the background).
 	ApplyLanguage func(ctx context.Context)
+	// DebugOff indexes again from scratch the catalogs the debug mode cut (runs in the background).
+	DebugOff func(ctx context.Context)
 }
 
 // HealthChecker is what the web needs from the health checks.

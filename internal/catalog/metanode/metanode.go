@@ -84,6 +84,9 @@ type IndexPack struct {
 	Created time.Time `json:"created"`
 }
 
+// StateLimited is the state key set ("true") on a catalog whose sync the debug mode cut.
+const StateLimited = "limited"
+
 // Sync brings the provider's database up to date.
 func (n *Node) Sync(ctx context.Context) error {
 	n.mu.Lock()
@@ -92,8 +95,12 @@ func (n *Node) Sync(ctx context.Context) error {
 	err := n.Source.Sync(ctx, n.DB, start)
 	switch {
 	case errors.Is(err, ErrLimit):
-		// Debug mode: the catalog keeps only the records of this sync.
+		// Debug mode: the catalog keeps only the records of this sync, and is marked as cut
+		// so turning the debug mode off indexes it again from scratch.
 		if _, err := n.DB.Sweep(ctx, n.Source.Kinds(), start); err != nil {
+			return err
+		}
+		if err := n.DB.SetState(ctx, StateLimited, "true"); err != nil {
 			return err
 		}
 	case err != nil:

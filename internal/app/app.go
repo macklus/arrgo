@@ -292,7 +292,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 				if _, err := a.ApplyLanguage(ctx, nil); err != nil {
 					log.Warn("library language", "err", err)
 				}
-			}},
+			},
+			DebugOff: a.ReindexLimitedCatalogs},
 	})
 	if len(a.Nodes) > 0 {
 		// Friends download the published metadata packs from here, without logging in.
@@ -416,6 +417,7 @@ func (a *App) Start(ctx context.Context) {
 	})
 	schedule.Go(ctx, a.Log, "import lists", func(ctx context.Context) { a.Lists.Run(ctx, schedule.Cycle) })
 	a.resumeCatalogs(ctx)
+	a.ReindexLimitedCatalogs(ctx)
 	go schedule.Every(ctx, schedule.Cycle, a.updateCatalogs)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)

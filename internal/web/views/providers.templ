@@ -94,7 +94,7 @@ func liveTileStatus(l LiveProvider) string {
 	case l.Connected() && l.Catalog != nil && l.Catalog.Running:
 		return "Connected · copying…"
 	case l.Connected() && l.Catalog != nil && l.Catalog.Enabled && l.Catalog.Indexed():
-		return "Connected · " + thousands(l.Catalog.Items) + " titles local"
+		return "Connected · " + thousands(l.Catalog.Items) + " titles local" + l.Catalog.limitNote()
 	case l.Connected():
 		return "Connected · live"
 	case l.Enabled:
@@ -130,6 +130,7 @@ type Catalog struct {
 	Prebuilt                      bool   // a prebuilt catalog is published for this provider
 	PrebuiltNote                  string // what the prebuilt catalog holds
 	Live                          bool   // local copy of a live provider: shown in its panel
+	Limited                       bool   // cut by the debug mode: indexed again from scratch when it is turned off
 	// Progress of a running sync: Fraction 0..1 of the whole (-1 = unknown: only Read, the
 	// records read so far, is known) and the step it is in.
 	Fraction float64
@@ -184,6 +185,14 @@ type CatalogOption struct {
 // Indexed reports a catalog that finished its first indexing.
 func (c Catalog) Indexed() bool { return !c.LastSync.IsZero() }
 
+// limitNote tells a catalog cut by the debug mode from a whole one.
+func (c Catalog) limitNote() string {
+	if c.Limited {
+		return " (debug mode)"
+	}
+	return ""
+}
+
 // Connected reports a provider arrgo can use: its local catalog is on or, for TMDB, a key is
 // in use (asked live).
 func (d Providers) Connected(c Catalog) bool {
@@ -234,7 +243,7 @@ func (d Providers) tileStatus(c Catalog) string {
 	case c.Enabled && !c.Indexed():
 		return "Connected · not indexed yet"
 	case c.Enabled:
-		return "Connected · " + thousands(c.Items) + " titles"
+		return "Connected · " + thousands(c.Items) + " titles" + c.limitNote()
 	default:
 		return "Connected · live"
 	}
@@ -472,6 +481,9 @@ templ CatalogStatus(p Page, c Catalog) {
 				{ " · " + humanSize(c.SizeBytes) + " on disk" }
 			}
 		</p>
+		if c.Limited && !c.Running {
+			<p class="note">Debug mode: only { fmt.Sprint(c.Items) } titles were indexed. Turning the debug mode off in Settings → General indexes the whole catalog again.</p>
+		}
 		if c.Error != "" {
 			<p role="alert">Last run failed: { c.Error }</p>
 		}
