@@ -70,9 +70,10 @@ func (c *Client) DiscoverMovies(ctx context.Context, country, from, to string, m
 	return c.discover(ctx, "/discover/movie", v, false, minPopularity, maxPages)
 }
 
-// DiscoverTV lists the series with an episode airing between from and to (YYYY-MM-DD).
-func (c *Client) DiscoverTV(ctx context.Context, from, to string, minPopularity float64, maxPages int) ([]Discovered, error) {
-	v := url.Values{"air_date.gte": {from}, "air_date.lte": {to}}
+// DiscoverTV lists the series of a country (its origin) with an episode airing between from
+// and to (YYYY-MM-DD).
+func (c *Client) DiscoverTV(ctx context.Context, country, from, to string, minPopularity float64, maxPages int) ([]Discovered, error) {
+	v := url.Values{"with_origin_country": {country}, "air_date.gte": {from}, "air_date.lte": {to}}
 	return c.discover(ctx, "/discover/tv", v, true, minPopularity, maxPages)
 }
 

@@ -102,7 +102,7 @@ func (s *Server) releaseEntries(ctx context.Context, from, to time.Time, countri
 	}
 	var out []views.CalendarEntry
 	for _, r := range rs {
-		if have[r.Kind+":"+r.TMDBID] || !slices.Contains(kinds, r.Kind) || r.Kind == "movie" && !slices.Contains(countries, r.Country) {
+		if have[r.Kind+":"+r.TMDBID] || !slices.Contains(kinds, r.Kind) || !slices.Contains(countries, r.Country) {
 			continue
 		}
 		d, err := time.Parse("2006-01-02", r.Day)
@@ -122,7 +122,8 @@ func (s *Server) releaseEntries(ctx context.Context, from, to time.Time, countri
 				e.Title += " - " + r.EpisodeTitle
 			}
 			e.What, e.UID = "airs", fmt.Sprintf("arrgo-r-tv-%s-%d-%d", r.TMDBID, r.Season, r.Episode)
-		} else if len(countries) > 1 {
+		}
+		if len(countries) > 1 {
 			e.Country = r.Country
 		}
 		e.URL = "/search?q=" + url.QueryEscape(r.Title)

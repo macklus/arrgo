@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog/providers/tmdb"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web"
 )
@@ -13,9 +14,11 @@ import (
 const releasePages = 5
 
 // fetchReleases asks TMDB for the releases between from and to (YYYY-MM-DD) that are popular
-// enough, in the library or not, and replaces those of the period: movies reaching cinemas,
-// digital or disc in the chosen countries, and episodes of series airing then. step counts each
-// title asked (the calendar refresh shows it); grow adds to the titles to ask.
+// enough, in the library or not, only for the chosen countries: movies reaching cinemas, digital
+// or disc there, and episodes of the series from there. Each title is stored as soon as it is
+// asked, so the calendar fills while it runs; once it ends, the period's releases not listed any
+// more are removed. step counts each title asked (the calendar refresh shows it); grow adds to
+// the titles to ask.
 func (a *App) fetchReleases(ctx context.Context, lo, hi string, grow func(int), step func()) (int, error) {
 	if a.TMDB == nil || !a.TMDB.Configured() {
 		return 0, nil
@@ -24,64 +27,82 @@ func (a *App) fetchReleases(ctx context.Context, lo, hi string, grow func(int), 
 	if len(kinds) == 0 {
 		return 0, nil
 	}
+	countries := web.ReleaseCountries(ctx, a.Repo)
+	if err := a.Repo.KeepCalendarCountries(ctx, countries); err != nil {
+		return 0, err
+	}
+	since := time.Now().Unix()
 	minPop := web.CalendarMinPopularity(ctx, a.Repo)
-	var rows []store.CalendarRelease
+	saved := 0
+	save := func(rows []store.CalendarRelease) error {
+		saved += len(rows)
+		return a.Repo.SaveCalendarReleases(ctx, rows)
+	}
+	type title struct {
+		tmdb.Discovered
+		country string // where it was found (series: its origin)
+	}
 	if slices.Contains(kinds, "movie") {
-		countries := web.ReleaseCountries(ctx, a.Repo)
 		seen := map[string]bool{}
-		var movies []struct {
-			id, title, poster string
-			year              int
-			pop               float64
-		}
+		var movies []title
 		for _, cc := range countries {
 			found, err := a.TMDB.DiscoverMovies(ctx, cc, lo, hi, minPop, releasePages)
 			if err != nil {
-				return 0, err
+				return saved, err
 			}
 			for _, d := range found {
 				if !seen[d.ID] {
 					seen[d.ID] = true
-					movies = append(movies, struct {
-						id, title, poster string
-						year              int
-						pop               float64
-					}{d.ID, d.Title, d.Poster, d.Year, d.Popularity})
+					movies = append(movies, title{d, cc})
 				}
 			}
 		}
 		grow(len(movies))
 		for _, m := range movies {
 			if ctx.Err() != nil {
-				return 0, ctx.Err()
+				return saved, ctx.Err()
 			}
-			rd, err := a.TMDB.ReleaseDates(ctx, m.id)
+			rd, err := a.TMDB.ReleaseDates(ctx, m.ID)
 			step()
 			if err != nil {
-				a.Log.Debug("calendar releases: release dates", "tmdb", m.id, "err", err)
+				a.Log.Debug("calendar releases: release dates", "tmdb", m.ID, "err", err)
 				continue
 			}
+			var rows []store.CalendarRelease
 			for _, cc := range countries {
 				r := rd[cc]
 				for _, kd := range [][2]string{{"theatrical", r.Theatrical}, {"digital", r.Digital}, {"physical", r.Physical}} {
 					if kd[1] >= lo && kd[1] <= hi {
-						rows = append(rows, store.CalendarRelease{Kind: "movie", TMDBID: m.id, Title: m.title, Year: m.year, Day: kd[1],
-							What: kd[0], Country: cc, Poster: m.poster, Popularity: m.pop})
+						rows = append(rows, store.CalendarRelease{Kind: "movie", TMDBID: m.ID, Title: m.Title, Year: m.Year, Day: kd[1],
+							What: kd[0], Country: cc, Poster: m.Poster, Popularity: m.Popularity})
 					}
 				}
+			}
+			if err := save(rows); err != nil {
+				return saved, err
 			}
 			time.Sleep(releaseDatesPause)
 		}
 	}
 	if slices.Contains(kinds, "tv") {
-		shows, err := a.TMDB.DiscoverTV(ctx, lo, hi, minPop, releasePages)
-		if err != nil {
-			return 0, err
+		seen := map[string]bool{}
+		var shows []title
+		for _, cc := range countries {
+			found, err := a.TMDB.DiscoverTV(ctx, cc, lo, hi, minPop, releasePages)
+			if err != nil {
+				return saved, err
+			}
+			for _, d := range found {
+				if !seen[d.ID] {
+					seen[d.ID] = true
+					shows = append(shows, title{d, cc})
+				}
+			}
 		}
 		grow(len(shows))
 		for _, sh := range shows {
 			if ctx.Err() != nil {
-				return 0, ctx.Err()
+				return saved, ctx.Err()
 			}
 			eps, err := a.TMDB.EpisodesAiring(ctx, sh.ID, lo, hi)
 			step()
@@ -89,17 +110,19 @@ func (a *App) fetchReleases(ctx context.Context, lo, hi string, grow func(int), 
 				a.Log.Debug("calendar releases: episodes", "tmdb", sh.ID, "err", err)
 				continue
 			}
+			var rows []store.CalendarRelease
 			for _, ep := range eps {
 				rows = append(rows, store.CalendarRelease{Kind: "tv", TMDBID: sh.ID, Title: sh.Title, Year: sh.Year, Day: ep.AirDate,
-					What: "airs", Season: ep.Season, Episode: ep.Episode, EpisodeTitle: ep.Title, Poster: sh.Poster, Popularity: sh.Popularity})
+					What: "airs", Country: sh.country, Season: ep.Season, Episode: ep.Episode, EpisodeTitle: ep.Title,
+					Poster: sh.Poster, Popularity: sh.Popularity})
+			}
+			if err := save(rows); err != nil {
+				return saved, err
 			}
 			time.Sleep(releaseDatesPause)
 		}
 	}
-	if err := a.Repo.ReplaceCalendarReleases(ctx, kinds, lo, hi, rows); err != nil {
-		return 0, err
-	}
-	return len(rows), nil
+	return saved, a.Repo.DeleteStaleCalendarReleases(ctx, kinds, lo, hi, since)
 }
 
 // dailyReleases keeps the releases of this month's calendar (with the days around it) and

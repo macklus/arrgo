@@ -697,3 +697,16 @@ Decision:
   TMDB id is in the library is not shown twice. The iCal feed follows the same `show` parameter.
 - The daily maintenance fetches this month's grid and the next month from the cache when it can,
   and purges releases older than a year. The Update button now says when no TMDB key is in use.
+
+## 2026-12-23 — Calendar releases: only the chosen countries, saved as they come
+
+Context: on the dev stack the update stored 1131 releases, 953 of them episodes of series from any
+country (`/discover/tv` had no country), and the calendar stayed empty for the 11 minutes the update
+took because the rows were written at the end.
+
+Decision: series are discovered per chosen country (`with_origin_country`) and their rows carry
+that country; the calendar shows only releases of the chosen countries, for movies and series, with
+the flag when several are chosen. `KeepCalendarCountries` deletes the rows of other countries at the
+start of every fetch and when the countries are saved. Each title's rows are saved as soon as it is
+asked (`SaveCalendarReleases`); when the fetch ends without error, the period's rows not asked again
+since it started are removed (`DeleteStaleCalendarReleases`), replacing the delete-then-insert.

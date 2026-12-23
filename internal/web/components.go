@@ -370,7 +370,11 @@ func (s *Server) saveReleaseCountries(c *echo.Context) error {
 	if len(keep) == 1 && keep[0] == views.LanguageCountry(s.App.Setting(c.Request().Context(), SettingLanguage, "")) {
 		keep = nil // the default: it follows the library language
 	}
-	return s.App.SetSetting(c.Request().Context(), SettingReleaseCountries, strings.Join(keep, ","))
+	if err := s.App.SetSetting(c.Request().Context(), SettingReleaseCountries, strings.Join(keep, ",")); err != nil {
+		return err
+	}
+	// Only the chosen countries are kept: the calendar never shows the others.
+	return s.App.KeepCalendarCountries(c.Request().Context(), s.releaseCountries(c.Request().Context()))
 }
 
 func (s *Server) backupNow(c *echo.Context) error {

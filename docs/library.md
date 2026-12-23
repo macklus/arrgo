@@ -155,7 +155,9 @@ in **Settings → Exclusion list** (add one by ticking **Exclude from import lis
 `/api/v1/calendar.ics?apikey=<API token>` (iCalendar, all-day events).
 
 The calendar also shows **releases that are not in your library**: popular movies reaching cinemas,
-digital or DVD / Blu-ray in your countries, and episodes of popular series airing, from TMDB. They
+digital or DVD / Blu-ray in your countries, and episodes airing of popular series from your
+countries, from TMDB. Only the chosen countries are asked and kept: unticking one removes its
+releases. They
 are dimmed and in italics, marked *Not in library*; the administrator adds one with **+ Add** in
 the agenda (it is then searched and downloaded like any added title), and anyone can click it to
 find it in the search. **All releases / My library** at the top switches them off. The iCal feed
@@ -165,8 +167,10 @@ includes them too; add `&show=library` to its address for the library only.
 administrator) asks TMDB again, without the cache, for the period the calendar shows (the month
 with the days around it, or the agenda's days): the releases of the period and, for your library,
 the release dates of the movies with a date then or without dates yet and the episodes of the
-series airing then or still running. It runs in the background; the home page shows **Updating the
-calendar** with how many titles have been asked, and the line goes away when it ends. One update
+series airing then or still running. It runs in the background and each title shows on the calendar
+as soon as it is asked; the home page shows **Updating the calendar** with how many titles have
+been asked, and the line goes away when it ends. What the providers no longer list for the period
+is removed once it ends. One update
 runs at a time. Every day arrgo also keeps this month's and next month's releases (from TMDB's
 cache when it can) and forgets those older than a year.
 
