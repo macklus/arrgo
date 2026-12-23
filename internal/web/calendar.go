@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,16 +25,21 @@ func (s *Server) calendarRoutes(viewer, user *echo.Group, api *echo.Group) {
 	api.GET("/calendar.ics", s.calendarICS)
 }
 
-// calendar lists episodes airing and movies released between from and to.
-func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.CalendarEntry {
+// calendar lists episodes airing and movies released between from and to: those of the
+// library and, with all, the releases asked to the providers that the library does not have.
+func (s *Server) calendar(ctx context.Context, from, to time.Time, all bool) []views.CalendarEntry {
 	var out []views.CalendarEntry
 	in := func(d string) (time.Time, bool) {
 		t, err := time.Parse("2006-01-02", d)
 		return t, err == nil && !t.Before(from) && !t.After(to)
 	}
 	countries := s.releaseCountries(ctx)
+	have := map[string]bool{} // "movie:603", "tv:1399": in the library
 	movies, _ := s.App.Entities(ctx, store.EntityFilter{Kind: core.KindMovie, ParentID: -1})
 	for _, m := range movies {
+		if id := m.IDs["tmdb"]; id != "" {
+			have["movie:"+id] = true
+		}
 		movie := func(d time.Time, what, uid, country string) views.CalendarEntry {
 			return views.CalendarEntry{Date: d, Title: views.EntityTitle(m), What: what, URL: entityURL(m),
 				HasFile: s.App.HasFile(ctx, m.ID), UID: uid, Kind: string(m.Kind), Image: m.ImageRefs["poster"], Country: country}
@@ -65,6 +73,9 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 	}
 	series, _ := s.App.Entities(ctx, store.EntityFilter{Kind: core.KindTV, ParentID: -1})
 	for _, sr := range series {
+		if id := sr.IDs["tmdb"]; id != "" {
+			have["tv:"+id] = true
+		}
 		eps, _ := s.App.Entities(ctx, store.EntityFilter{ParentID: sr.ID})
 		for _, ep := range eps {
 			if d, ok := in(ep.Extra["air_date"]); ok {
@@ -74,7 +85,49 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time) []views.Calen
 			}
 		}
 	}
+	if all {
+		out = append(out, s.releaseEntries(ctx, from, to, countries, have)...)
+	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date.Before(out[j].Date) })
+	return out
+}
+
+// releaseEntries are the releases asked to the providers for the period that the library does
+// not have, of the kinds and countries chosen now and popular enough.
+func (s *Server) releaseEntries(ctx context.Context, from, to time.Time, countries []string, have map[string]bool) []views.CalendarEntry {
+	kinds := CalendarReleaseKinds(ctx, s.App)
+	rs, err := s.App.CalendarReleases(ctx, from.Format("2006-01-02"), to.Format("2006-01-02"), CalendarMinPopularity(ctx, s.App))
+	if err != nil {
+		return nil
+	}
+	var out []views.CalendarEntry
+	for _, r := range rs {
+		if have[r.Kind+":"+r.TMDBID] || !slices.Contains(kinds, r.Kind) || r.Kind == "movie" && !slices.Contains(countries, r.Country) {
+			continue
+		}
+		d, err := time.Parse("2006-01-02", r.Day)
+		if err != nil {
+			continue
+		}
+		title := r.Title
+		if r.Year > 0 {
+			title += fmt.Sprintf(" (%d)", r.Year)
+		}
+		e := views.CalendarEntry{Date: d, Title: title, What: releaseWhat[r.What], Kind: r.Kind, Image: r.Poster,
+			NotInLibrary: true, AddKind: r.Kind, AddKey: "tmdb:" + r.TMDBID, Query: r.Title,
+			UID: fmt.Sprintf("arrgo-r-%s-%s-%s-%s", r.Kind, r.TMDBID, r.What, strings.ToLower(r.Country))}
+		if r.Kind == "tv" {
+			e.Title = fmt.Sprintf("%s S%02dE%02d", r.Title, r.Season, r.Episode)
+			if r.EpisodeTitle != "" {
+				e.Title += " - " + r.EpisodeTitle
+			}
+			e.What, e.UID = "airs", fmt.Sprintf("arrgo-r-tv-%s-%d-%d", r.TMDBID, r.Season, r.Episode)
+		} else if len(countries) > 1 {
+			e.Country = r.Country
+		}
+		e.URL = "/search?q=" + url.QueryEscape(r.Title)
+		out = append(out, e)
+	}
 	return out
 }
 
@@ -98,6 +151,9 @@ func (s *Server) calendarRefresh(c *echo.Context) error {
 	if label == "" || len(label) > 60 {
 		label = from.Format("2 Jan") + " – " + to.Format("2 Jan 2006")
 	}
+	if s.B.TMDBKeySource != nil && s.B.TMDBKeySource() == "" {
+		return s.redirect(c, back, "No TMDB key in use: the calendar asks TMDB for release and air dates. Connect IMDb or enter a TMDB key in Settings → Metadata providers.")
+	}
 	if !s.B.RefreshCalendar(context.WithoutCancel(c.Request().Context()), from, to, label) {
 		return s.redirect(c, back, "The calendar is already being updated.")
 	}
@@ -109,6 +165,7 @@ func (s *Server) calendarRefresh(c *echo.Context) error {
 func (s *Server) calendarControls(c *echo.Context, v *views.CalendarView, back string, from, to time.Time, label string) {
 	p := s.page(c, "")
 	v.CSRF, v.CanRefresh, v.Back = p.CSRF, p.Can("user") && s.B != nil && s.B.RefreshCalendar != nil, back
+	v.CanAdd = p.Can("admin")
 	v.From, v.To, v.Label = from.Format("2006-01-02"), to.Format("2006-01-02"), label
 	if s.B != nil && s.B.CalendarProgress != nil {
 		_, _, _, v.Refreshing = s.B.CalendarProgress()
@@ -122,19 +179,56 @@ var releaseWhat = map[string]string{"theatrical": "in cinemas", "digital": "digi
 // separated ("" = the country of the library language).
 const SettingReleaseCountries = "calendar.countries"
 
-// releaseCountries are the countries whose release dates the calendar shows.
-func (s *Server) releaseCountries(ctx context.Context) []string {
+// Settings of the releases the calendar asks the providers for, also those not in the library.
+const (
+	SettingCalendarMovies        = "calendar.releases.movies"         // "false" = off (default on)
+	SettingCalendarTV            = "calendar.releases.tv"             // "false" = off (default on)
+	SettingCalendarMinPopularity = "calendar.releases.min_popularity" // TMDB popularity
+)
+
+// DefaultCalendarMinPopularity keeps a month of releases readable: a few dozen titles.
+const DefaultCalendarMinPopularity = 10.0
+
+// Settings is what the settings table answers (store.App).
+type Settings interface {
+	Setting(ctx context.Context, key, def string) string
+}
+
+// ReleaseCountries are the countries whose release dates the calendar shows.
+func ReleaseCountries(ctx context.Context, st Settings) []string {
 	var out []string
-	for _, cc := range strings.Split(s.App.Setting(ctx, SettingReleaseCountries, ""), ",") {
+	for _, cc := range strings.Split(st.Setting(ctx, SettingReleaseCountries, ""), ",") {
 		if cc = strings.TrimSpace(cc); cc != "" {
 			out = append(out, cc)
 		}
 	}
 	if len(out) == 0 {
-		out = []string{views.LanguageCountry(s.App.Setting(ctx, SettingLanguage, ""))}
+		out = []string{views.LanguageCountry(st.Setting(ctx, SettingLanguage, ""))}
 	}
 	return out
 }
+
+// CalendarReleaseKinds are the kinds of release asked for the calendar ("movie", "tv").
+func CalendarReleaseKinds(ctx context.Context, st Settings) []string {
+	var out []string
+	if st.Setting(ctx, SettingCalendarMovies, "") != "false" {
+		out = append(out, "movie")
+	}
+	if st.Setting(ctx, SettingCalendarTV, "") != "false" {
+		out = append(out, "tv")
+	}
+	return out
+}
+
+// CalendarMinPopularity is the TMDB popularity a release needs to be shown.
+func CalendarMinPopularity(ctx context.Context, st Settings) float64 {
+	if f, err := strconv.ParseFloat(st.Setting(ctx, SettingCalendarMinPopularity, ""), 64); err == nil && f >= 0 {
+		return f
+	}
+	return DefaultCalendarMinPopularity
+}
+
+func (s *Server) releaseCountries(ctx context.Context) []string { return ReleaseCountries(ctx, s.App) }
 
 func calendarRange(c *echo.Context) (time.Time, time.Time) {
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
@@ -146,6 +240,7 @@ func calendarRange(c *echo.Context) (time.Time, time.Time) {
 func (s *Server) calendarPage(c *echo.Context) error {
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
 	v := views.CalendarView{Today: today, Agenda: c.QueryParam("view") == "agenda"}
+	v.LibraryOnly = c.QueryParam("show") == "library"
 	var from, to time.Time
 	label := ""
 	if v.Agenda {
@@ -159,7 +254,7 @@ func (s *Server) calendarPage(c *echo.Context) error {
 		// The grid shows whole weeks around the month.
 		from, to, label = v.Month.AddDate(0, 0, -7), v.Month.AddDate(0, 1, 7), v.Month.Format("January 2006")
 	}
-	v.Entries = s.calendar(c.Request().Context(), from, to)
+	v.Entries = s.calendar(c.Request().Context(), from, to, !v.LibraryOnly)
 	back := "/calendar"
 	if q := c.Request().URL.RawQuery; q != "" {
 		back += "?" + q
@@ -171,8 +266,8 @@ func (s *Server) calendarPage(c *echo.Context) error {
 func (s *Server) apiCalendar(c *echo.Context) error {
 	from, to := calendarRange(c)
 	out := []map[string]any{}
-	for _, e := range s.calendar(c.Request().Context(), from, to) {
-		out = append(out, map[string]any{"date": e.Date.Format("2006-01-02"), "title": e.Title, "what": e.What, "has_file": e.HasFile, "country": e.Country})
+	for _, e := range s.calendar(c.Request().Context(), from, to, c.QueryParam("show") != "library") {
+		out = append(out, map[string]any{"date": e.Date.Format("2006-01-02"), "title": e.Title, "what": e.What, "has_file": e.HasFile, "country": e.Country, "in_library": !e.NotInLibrary})
 	}
 	return c.JSON(http.StatusOK, out)
 }
@@ -188,7 +283,7 @@ func (s *Server) calendarICS(c *echo.Context) error {
 	var b strings.Builder
 	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//arrgo//calendar//EN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:arrgo\r\n")
 	stamp := nowFunc().UTC().Format("20060102T150405Z")
-	for _, e := range s.calendar(c.Request().Context(), from, to) {
+	for _, e := range s.calendar(c.Request().Context(), from, to, c.QueryParam("show") != "library") {
 		fmt.Fprintf(&b, "BEGIN:VEVENT\r\nUID:%s@arrgo\r\nDTSTAMP:%s\r\nDTSTART;VALUE=DATE:%s\r\nDTEND;VALUE=DATE:%s\r\nSUMMARY:%s\r\nDESCRIPTION:%s\r\nEND:VEVENT\r\n",
 			e.UID, stamp, e.Date.Format("20060102"), e.Date.AddDate(0, 0, 1).Format("20060102"), icsEscape(e.Title+e.FlagSuffix()), icsEscape(e.What))
 	}

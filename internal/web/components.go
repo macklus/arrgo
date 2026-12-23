@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -286,6 +287,9 @@ func (s *Server) generalPage(c *echo.Context) error {
 		g.Language.Force = views.ForceNew
 	}
 	g.ReleaseCountries = s.releaseCountries(ctx)
+	kinds := CalendarReleaseKinds(ctx, s.App)
+	g.CalendarMovies, g.CalendarTV = slices.Contains(kinds, "movie"), slices.Contains(kinds, "tv")
+	g.CalendarMinPopularity = strconv.FormatFloat(CalendarMinPopularity(ctx, s.App), 'f', -1, 64)
 	g.LanguageCountry = views.LanguageCountry(g.Language.Language)
 	g.TMDBConfigured = s.metadataFor(core.KindMovie)
 	if s.B != nil && s.B.TMDBKeySource != nil {
@@ -316,6 +320,9 @@ func (s *Server) generalSave(c *echo.Context) error {
 	if err := s.saveReleaseCountries(c); err != nil {
 		return err
 	}
+	if err := s.saveCalendarReleases(c); err != nil {
+		return err
+	}
 	before := s.languageForm(ctx)
 	if c.FormValue("language") != "" || c.FormValue("force_language") != "" {
 		if err := s.saveLanguage(c); err != nil {
@@ -328,6 +335,22 @@ func (s *Server) generalSave(c *echo.Context) error {
 		return s.redirect(c, "/settings/general", "Saved. Your existing library is being renamed to the library language in the background: refresh Plex or Jellyfin once it ends.")
 	}
 	return s.redirect(c, "/settings/general", "Saved.")
+}
+
+// saveCalendarReleases keeps which releases the calendar asks for and how popular they must be.
+func (s *Server) saveCalendarReleases(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if err := s.App.SetSetting(ctx, SettingCalendarMovies, boolText(formBool(c, "calendar_movies"))); err != nil {
+		return err
+	}
+	if err := s.App.SetSetting(ctx, SettingCalendarTV, boolText(formBool(c, "calendar_tv"))); err != nil {
+		return err
+	}
+	pop := ""
+	if f, err := strconv.ParseFloat(strings.TrimSpace(c.FormValue("calendar_min_popularity")), 64); err == nil && f >= 0 && f != DefaultCalendarMinPopularity {
+		pop = strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return s.App.SetSetting(ctx, SettingCalendarMinPopularity, pop)
 }
 
 // saveReleaseCountries keeps the countries ticked in Settings → General, in the order of the

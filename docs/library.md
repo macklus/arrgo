@@ -154,12 +154,26 @@ in **Settings → Exclusion list** (add one by ticking **Exclude from import lis
 (`?days=` and `?past=` change the range). Calendar apps subscribe to
 `/api/v1/calendar.ics?apikey=<API token>` (iCalendar, all-day events).
 
+The calendar also shows **releases that are not in your library**: popular movies reaching cinemas,
+digital or DVD / Blu-ray in your countries, and episodes of popular series airing, from TMDB. They
+are dimmed and in italics, marked *Not in library*; the administrator adds one with **+ Add** in
+the agenda (it is then searched and downloaded like any added title), and anyone can click it to
+find it in the search. **All releases / My library** at the top switches them off. The iCal feed
+includes them too; add `&show=library` to its address for the library only.
+
 **Update <month>** (on the Calendar page and above the calendar of the home page; users and the
-administrator) asks the providers again, without their cache, for the period the calendar shows
-(the month with the days around it, or the agenda's days): the release dates of the movies with a
-date in those days or without dates yet (TMDB), and the episodes of the series airing then or still
-running. It runs in the background; the home page shows **Updating the calendar** with how many
-titles have been asked, and the line goes away when it ends. One update runs at a time.
+administrator) asks TMDB again, without the cache, for the period the calendar shows (the month
+with the days around it, or the agenda's days): the releases of the period and, for your library,
+the release dates of the movies with a date then or without dates yet and the episodes of the
+series airing then or still running. It runs in the background; the home page shows **Updating the
+calendar** with how many titles have been asked, and the line goes away when it ends. One update
+runs at a time. Every day arrgo also keeps this month's and next month's releases (from TMDB's
+cache when it can) and forgets those older than a year.
+
+**Settings → General → Calendar** chooses what is asked: **Movies**, **Episodes of series** and the
+**Minimum popularity** (TMDB popularity; 10 by default, a few dozen titles a month; 0 is
+everything TMDB lists). Raising it also hides what was fetched before. A release needs TMDB (your
+key or IMDb's shared key).
 
 ### Release dates by country
 

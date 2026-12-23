@@ -162,3 +162,7 @@ tr.gchild.inlib td { background: color-mix(in srgb, var(--ok) 12%, var(--surface
 .countries { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
 .countries label { display: flex; gap: 6px; align-items: center; }
 .flag { font-size: 0.95em; line-height: 1; }
+
+/* Calendar: releases the library does not have, dimmed */
+.ev.notlib { opacity: 0.55; font-style: italic; }
+tr.notlib td:not(:last-child) { opacity: 0.6; }

@@ -673,3 +673,27 @@ without dates yet; series with an episode airing in the period, or not Ended/Can
 (`App.CalendarProgress`: label, done, total) feeds a "calendar" line in the home page's indexing
 section, which polls every 5 s while something runs and hides itself when nothing does. The daily
 maintenance keeps its own cached, library-wide pass.
+
+## 2026-12-23 — Calendar releases that are not in the library
+
+Context: the owner updated December and January on a test library with one ended series and saw
+nothing: the calendar only listed the library. They want the update to fetch the month's releases
+from the APIs and keep them, movies and series chosen in the settings, with a configurable
+popularity, dimmed with an add button and a library filter.
+
+Decision:
+- Table `calendar_releases` (migration 0013): kind, TMDB id, title, day, what (theatrical, digital,
+  physical, airs), country (movies), season/episode, poster, popularity. Refreshing a period
+  replaces its rows of the kinds asked.
+- Movies: `/discover/movie` per chosen country (`region`, `with_release_type=2|3|4|5`, release date
+  range, library language, most popular first) until the popularity falls under the minimum, at
+  most 5 pages; then `/movie/{id}/release_dates` gives each country's day per kind.
+- Series: `/discover/tv` with `air_date` in the period, then the latest season(s) started by then for
+  the episodes airing in it (a season that fails does not hide the others).
+- Settings `calendar.releases.movies`, `.tv` (on by default) and `.min_popularity` (10). The
+  popularity is applied when fetching and when showing, so raising it hides older rows too.
+- Shown unless `?show=library`: dimmed (`.notlib`), status "Not in library", linked to the search;
+  the administrator gets **+ Add** (`/search/add`, the same as the search page). A release whose
+  TMDB id is in the library is not shown twice. The iCal feed follows the same `show` parameter.
+- The daily maintenance fetches this month's grid and the next month from the cache when it can,
+  and purges releases older than a year. The Update button now says when no TMDB key is in use.

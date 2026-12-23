@@ -12,7 +12,7 @@ func StatusClass(status string) string {
 		return "st-ok"
 	case s == "missing", s == "failed", s == "declined", strings.Contains(s, "error"):
 		return "st-miss"
-	case s == "unmonitored", s == "wanted", s == "pending", s == "":
+	case s == "unmonitored", s == "wanted", s == "pending", s == "not in library", s == "":
 		return "st-off"
 	case s == "upgradable", s == "stalled", s == "delayed", s == "partial":
 		return "st-upg"

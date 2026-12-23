@@ -123,7 +123,15 @@ func (a *App) refreshCalendar(ctx context.Context, from, to time.Time, label str
 		step()
 		time.Sleep(releaseDatesPause)
 	}
-	a.Log.Info("calendar refresh finished", "period", label, "movies_updated", updated, "episodes_added", added)
+	releases, err := a.fetchReleases(ctx, lo, hi, func(n int) {
+		r.mu.Lock()
+		r.total += n
+		r.mu.Unlock()
+	}, step)
+	if err != nil {
+		a.Log.Warn("calendar refresh: releases", "period", label, "err", err)
+	}
+	a.Log.Info("calendar refresh finished", "period", label, "movies_updated", updated, "episodes_added", added, "releases", releases)
 }
 
 // releaseDatesPause spaces the TMDB calls of the daily refresh.

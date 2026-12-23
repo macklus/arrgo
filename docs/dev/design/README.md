@@ -35,7 +35,8 @@ Metadata providers: `.ptiles` / `.ptile` (square tiles, `.on` green, amber other
 `app.css`; logos in `static/providers/<provider>.svg` (marks drawn for arrgo, replaceable by official SVGs).
 
 Release dates: `.countries` (the grid of country checkboxes in Settings → General) and `.flag` (the emoji
-flag next to a calendar date when several countries are shown) in `app.css`.
+flag next to a calendar date when several countries are shown) in `app.css`. Releases not in the library:
+`.ev.notlib` and `tr.notlib` (dimmed, italics in the month grid), and the **All releases / My library** `.seg`.
 
 Setup folder browser: the prototype's **Browse** button and `.fs` panel, filled by htmx from
 `/setup/browse` (picking a folder replaces the row's input out of band).

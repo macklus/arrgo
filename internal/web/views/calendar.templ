@@ -19,6 +19,11 @@ type CalendarEntry struct {
 	Kind      string
 	Image     string
 	Country   string // set when several countries are shown: its flag goes next to the date
+	// A release the providers list that the library does not have: shown dimmed, with the
+	// provider key the administrator adds it by (AddKind, AddKey) and the search text.
+	NotInLibrary   bool
+	AddKind, AddKey string
+	Query          string
 }
 
 // FlagSuffix is " 🇪🇸" for an entry of one of several countries ("" otherwise).
@@ -63,6 +68,37 @@ type CalendarView struct {
 	Back       string // where the button comes back to
 	From, To   string // the period shown (YYYY-MM-DD), refreshed by the button
 	Label      string // its name ("December 2026")
+	// LibraryOnly hides the releases the library does not have; CanAdd shows their Add button.
+	LibraryOnly bool
+	CanAdd      bool
+}
+
+// href is a calendar address keeping the library filter.
+func (v CalendarView) href(q string) string {
+	if v.LibraryOnly {
+		if q == "" {
+			q = "show=library"
+		} else {
+			q += "&show=library"
+		}
+	}
+	if q == "" {
+		return "/calendar"
+	}
+	return "/calendar?" + q
+}
+
+// filterHref switches the library filter, keeping the view and month.
+func (v CalendarView) filterHref(libraryOnly bool) string {
+	w := v
+	w.LibraryOnly = libraryOnly
+	switch {
+	case v.Agenda:
+		return w.href("view=agenda")
+	case !v.Month.IsZero():
+		return w.href("month=" + v.Month.Format("2006-01"))
+	}
+	return w.href("")
 }
 
 // CalendarRefresh is the button that fetches the air and release dates still missing.
@@ -115,6 +151,8 @@ func (v CalendarView) weeks() [][]calDay {
 
 func entryStatus(e CalendarEntry, today time.Time) string {
 	switch {
+	case e.NotInLibrary:
+		return "not in library"
 	case e.HasFile:
 		return "downloaded"
 	case e.Date.After(today):
@@ -128,17 +166,21 @@ templ Calendar(p Page, v CalendarView) {
 		<div class="toolbar">
 			<div style="display: flex; align-items: center; gap: 8px">
 				if !v.Agenda {
-					<a class="btn ghost" href={ templ.SafeURL("/calendar?month=" + v.Month.AddDate(0, -1, 0).Format("2006-01")) } aria-label="Previous month">‹</a>
+					<a class="btn ghost" href={ templ.SafeURL(v.href("month=" + v.Month.AddDate(0, -1, 0).Format("2006-01"))) } aria-label="Previous month">‹</a>
 					<strong style="font-size: 17px">{ v.Month.Format("January 2006") }</strong>
-					<a class="btn ghost" href={ templ.SafeURL("/calendar?month=" + v.Month.AddDate(0, 1, 0).Format("2006-01")) } aria-label="Next month">›</a>
+					<a class="btn ghost" href={ templ.SafeURL(v.href("month=" + v.Month.AddDate(0, 1, 0).Format("2006-01"))) } aria-label="Next month">›</a>
 				} else {
 					<strong style="font-size: 17px">The last 7 and next 30 days</strong>
 				}
 			</div>
 			<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
 				<div class="seg" role="group" aria-label="View">
-					<a href="/calendar" { current(!v.Agenda)... }>Month</a>
-					<a href="/calendar?view=agenda" { current(v.Agenda)... }>Agenda</a>
+					<a href={ templ.SafeURL(v.href("")) } { current(!v.Agenda)... }>Month</a>
+					<a href={ templ.SafeURL(v.href("view=agenda")) } { current(v.Agenda)... }>Agenda</a>
+				</div>
+				<div class="seg" role="group" aria-label="What to show">
+					<a href={ templ.SafeURL(v.filterHref(false)) } { current(!v.LibraryOnly)... }>All releases</a>
+					<a href={ templ.SafeURL(v.filterHref(true)) } { current(v.LibraryOnly)... }>My library</a>
 				</div>
 				@CalendarRefresh(v)
 				<a class="btn" href="/account" title="Subscribe from any calendar app with an API token: /api/v1/calendar.ics?apikey=&lt;token&gt;">iCal feed</a>
@@ -153,7 +195,7 @@ templ Calendar(p Page, v CalendarView) {
 						<thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Title</th><th scope="col">Status</th></tr></thead>
 						<tbody>
 							for _, e := range v.Entries {
-								<tr>
+								<tr class={ templ.KV("notlib", e.NotInLibrary) }>
 									<td><time datetime={ e.Date.Format("2006-01-02") }>{ e.Date.Format("Mon 2 Jan 2006") }</time> @entryFlag(e)</td>
 									<td data-label="What"><small>{ e.What }</small></td>
 									<td class="full">
@@ -163,7 +205,12 @@ templ Calendar(p Page, v CalendarView) {
 										</div>
 									</td>
 									<td>
-										@statusBadge(entryStatus(e, v.Today))
+										<span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+											@statusBadge(entryStatus(e, v.Today))
+											if e.NotInLibrary && v.CanAdd {
+												@calendarAdd(v, e)
+											}
+										</span>
 									</td>
 								</tr>
 							}
@@ -217,7 +264,7 @@ templ CalendarMonth(v CalendarView) {
 					<div class={ "day", templ.KV("out", d.Out), templ.KV("today", d.Today) } role="gridcell" aria-label={ d.Date.Format("Monday 2 January") }>
 						<span class="dn">{ fmt.Sprint(d.Date.Day()) }</span>
 						for _, e := range d.Entries {
-							<a class={ "ev", templ.KV("past", d.Date.Before(v.Today)) } href={ templ.SafeURL(e.URL) } title={ e.Title + " — " + e.What + ifElse(e.Country != "", ", "+CountryName(e.Country), "") }>
+							<a class={ "ev", templ.KV("past", d.Date.Before(v.Today)), templ.KV("notlib", e.NotInLibrary) } href={ templ.SafeURL(e.URL) } title={ e.Title + " — " + e.What + ifElse(e.Country != "", ", "+CountryName(e.Country), "") }>
 								<span class={ "st", StatusClass(entryStatus(e, v.Today)) } aria-label={ statusText(entryStatus(e, v.Today)) }></span>
 								@entryFlag(e)
 								<span class="ev-t">{ e.Title }</span>
@@ -233,5 +280,17 @@ templ CalendarMonth(v CalendarView) {
 		<span class="st st-ok">Downloaded</span>
 		<span class="st st-miss">Missing</span>
 		<span class="st st-off">Not aired yet</span>
+		<span class="ev notlib" style="display: inline-flex">Not in your library</span>
 	</div>
+}
+
+// calendarAdd adds a release the library does not have, like the search page does.
+templ calendarAdd(v CalendarView, e CalendarEntry) {
+	<form method="post" action="/search/add" style="display: inline">
+		<input type="hidden" name="_csrf" value={ v.CSRF }/>
+		<input type="hidden" name="kind" value={ e.AddKind }/>
+		<input type="hidden" name="key" value={ e.AddKey }/>
+		<input type="hidden" name="q" value={ e.Query }/>
+		<button type="submit" class="ghost" title={ "Add " + e.Title + " to the library and download it when a source has it" }>+ Add</button>
+	</form>
 }

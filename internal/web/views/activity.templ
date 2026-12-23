@@ -56,6 +56,9 @@ type General struct {
 	// Countries whose release dates the calendar shows, and the one of the library language.
 	ReleaseCountries []string
 	LanguageCountry  string
+	// Releases the calendar asks the providers for, also those not in the library.
+	CalendarMovies, CalendarTV bool
+	CalendarMinPopularity      string
 }
 
 func (g General) releaseCountry(code string) bool {
@@ -416,6 +419,20 @@ templ GeneralSettings(p Page, g General) {
 			<fieldset id="language">
 				<legend>Library language</legend>
 				@languageFields(g.Language, false)
+			</fieldset>
+			<fieldset id="calendar">
+				<legend>Calendar</legend>
+				<small>
+					<strong>Update</strong> on the calendar (and a daily pass for this month and the next) asks TMDB for the
+					releases of the period, also those not in your library: they are shown dimmed, with <strong>+ Add</strong>.
+				</small>
+				<label><input type="checkbox" name="calendar_movies" checked?={ g.CalendarMovies }/> Movies reaching cinemas, digital or DVD / Blu-ray in the countries below</label>
+				<label><input type="checkbox" name="calendar_tv" checked?={ g.CalendarTV }/> Episodes of series airing</label>
+				<label>
+					Minimum popularity
+					<input type="number" name="calendar_min_popularity" value={ g.CalendarMinPopularity } min="0" step="any" style="max-width: 120px"/>
+					<span class="hint">TMDB popularity a release needs to be shown. 10 shows a few dozen titles a month; lower shows more, 0 everything TMDB lists. It also hides what was fetched before.</span>
+				</label>
 			</fieldset>
 			<fieldset id="release-countries">
 				<legend>Release dates</legend>

@@ -497,6 +497,7 @@ func (a *App) wakeTelegramSource(channelID int64) {
 func (a *App) maintenance(ctx context.Context) {
 	a.Engine.RefreshAll(ctx)
 	a.refreshReleaseDates(ctx)
+	a.dailyReleases(ctx)
 	if n, err := a.Indexer.Purge(ctx, time.Duration(a.Cfg.Index.RetentionDays)*24*time.Hour); err != nil {
 		a.Log.Warn("index purge", "err", err)
 	} else if n > 0 {

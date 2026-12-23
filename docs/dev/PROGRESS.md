@@ -556,6 +556,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Machine load: `kit/load.Guard` pauses background work on CPU/IO/memory pressure; catalogs index one at a time; ffprobe and yt-dlp at nice 10 + idle I/O; name parsing on CPUs − 1 (`load` tests, `TestCatalogsIndexOneAtATime`)
 - [x] Jackett only per indexer: the `all` address is refused, the import disables an existing one; Disable/Enable in the source tables (`TestJackettImport`)
 - [x] Movie release dates by country in the calendar: library language's country by default, more in Settings → General, flags with several (`TestReleaseDatesByCountry`, `TestReleaseDates`)
+- [x] Calendar releases not in the library (TMDB discover), dimmed with + Add, library filter, settings (`TestCalendarReleases`)
 - [x] Update button on the calendar and the home page: the period shown, without cache, with its progress on the home page (`TestReleaseDatesByCountry`)
 - [x] Debug mode off: the catalogs it cut are indexed again from scratch; their tiles say "(debug mode)" (`TestDebugModeStopsCatalogs`)
 
