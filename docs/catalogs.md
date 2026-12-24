@@ -83,7 +83,9 @@ Indexing complete catalogs takes hours and works the CPU and the disk hard, so a
 saturating the machine:
 
 - **One catalog at a time.** Catalogs started together (the setup, `catalog.autostart`, turning the
-  debug mode off) index one after the other; the others show *Waiting for another catalog to finish*.
+  debug mode off) index one after the other. On the home page the waiting ones have no bar: they
+  are listed in a *Next:* line under the one indexing, in the order they will run; in Settings ›
+  Metadata providers they show *Waiting for another catalog to finish*.
 - **Pauses while the machine is busy.** Between batches of titles, arrgo looks at how long the
   machine's tasks waited for CPU, disk or memory in the last 10 seconds (Linux pressure information)
   and at the memory free. Over the limits, the indexing pauses (*Paused while the machine is busy

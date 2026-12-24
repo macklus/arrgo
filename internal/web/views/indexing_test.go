@@ -30,4 +30,17 @@ func TestIndexingSection(t *testing.T) {
 	if strings.Contains(b.String(), "hx-get") {
 		t.Fatal("nothing indexing: no refreshing")
 	}
+
+	// Catalogs waiting for their turn: one line under the running one, no bar of their own.
+	b.Reset()
+	IndexingSection(Indexing{Catalogs: cats[:1], Next: []string{"TVmaze", "Trakt"}, Now: now}).Render(context.Background(), &b)
+	html = b.String()
+	for _, want := range []string{"Indexing 3 catalogs", "<strong>Next:</strong> TVmaze, Trakt"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q in %s", want, html)
+		}
+	}
+	if n := strings.Count(html, "<progress"); n != 1 {
+		t.Errorf("%d bars, want only the running catalog's", n)
+	}
 }

@@ -478,6 +478,7 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 		c.Kinds = strings.Join(kinds, ", ")
 		if since, ok := running[d.Provider]; ok {
 			c.Running, c.Since, c.Phase = true, since, phase[d.Provider]
+			c.Waiting = c.Phase == catalogWaiting
 			if why, _ := a.Load.Paused(); why != "" && c.Phase != catalogWaiting {
 				c.Phase = "Paused while the machine is busy (" + why + ")"
 			}

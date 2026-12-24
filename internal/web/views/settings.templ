@@ -524,7 +524,9 @@ templ Account(p Page, toks []store.APIToken, newToken string) {
 // Indexing is what is being indexed now: local catalogs, sources and library folders.
 type Indexing struct {
 	Catalogs []Catalog
-	Sources  []SourceIndexing
+	// Next are the catalogs waiting for their turn, in the order they will run.
+	Next    []string
+	Sources []SourceIndexing
 	Scans    []ScanIndexing
 	// Paused is why the background work waits for the machine ("" = it does not).
 	Paused string
@@ -547,7 +549,7 @@ func (c CalendarIndexing) percent() int {
 }
 
 func (x Indexing) empty() bool {
-	return len(x.Catalogs)+len(x.Sources)+len(x.Scans) == 0 && x.Calendar == nil
+	return len(x.Catalogs)+len(x.Next)+len(x.Sources)+len(x.Scans) == 0 && x.Calendar == nil
 }
 
 // ScanIndexing is a library root folder being scanned, or its files being probed.
@@ -586,7 +588,7 @@ func (x Indexing) title() string {
 		return ifElse(n == 1, "1 "+one, fmt.Sprintf("%d %s", n, many))
 	}
 	var parts []string
-	if n := len(x.Catalogs); n > 0 {
+	if n := len(x.Catalogs) + len(x.Next); n > 0 {
 		parts = append(parts, count(n, "catalog", "catalogs"))
 	}
 	if n := len(x.Sources); n > 0 {
@@ -615,7 +617,7 @@ templ IndexingSection(x Indexing) {
 			<div class="toolbar">
 				<h2>{ x.title() }</h2>
 				<span style="display: flex; gap: 14px">
-					if len(x.Catalogs) > 0 {
+					if len(x.Catalogs)+len(x.Next) > 0 {
 						<a href="/settings/providers" style="font-size: 13px; font-weight: 550">Metadata providers</a>
 					}
 					if len(x.Sources) > 0 {
@@ -664,6 +666,11 @@ templ IndexingSection(x Indexing) {
 							<progress aria-label={ c.Label + " indexing, size unknown" }></progress>
 						}
 						<small>{ c.IndexingDetail(x.Now) }</small>
+					</li>
+				}
+				if len(x.Next) > 0 {
+					<li style="padding: 10px 0; border-bottom: 1px solid var(--border)">
+						<small><strong>Next:</strong> { strings.Join(x.Next, ", ") }</small>
 					</li>
 				}
 				for _, s := range x.Scans {

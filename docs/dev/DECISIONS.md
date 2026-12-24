@@ -710,3 +710,11 @@ the flag when several are chosen. `KeepCalendarCountries` deletes the rows of ot
 start of every fetch and when the countries are saved. Each title's rows are saved as soon as it is
 asked (`SaveCalendarReleases`); when the fetch ends without error, the period's rows not asked again
 since it started are removed (`DeleteStaleCalendarReleases`), replacing the delete-then-insert.
+
+## 2026-12-24 — Waiting catalogs as a *Next* line on the home page
+
+Catalogs waiting for their turn (`catalogWaiting`) no longer get a bar of their own in the home
+page's indexing section: a bar that does not move says nothing. `views.Catalog.Waiting` marks them
+in `CatalogInfo`, and `indexingNow` moves them to `Indexing.Next` (labels, sorted by start time,
+which is the order the turn channel serves them), shown as one *Next: A, B* line under the running
+catalog. The section title still counts them as catalogs being indexed.

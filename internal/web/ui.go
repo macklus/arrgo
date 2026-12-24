@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -57,10 +58,19 @@ func (s *Server) indexing(c *echo.Context) error {
 func (s *Server) indexingNow(ctx context.Context) views.Indexing {
 	x := views.Indexing{Now: nowFunc()}
 	if cs := s.catalogs(); cs != nil {
+		var next []views.Catalog
 		for _, c := range cs.CatalogInfo(ctx).Catalogs {
-			if c.Running {
+			switch {
+			case c.Waiting:
+				next = append(next, c)
+			case c.Running:
 				x.Catalogs = append(x.Catalogs, c)
 			}
+		}
+		// The waiting ones take their turn in the order they were started.
+		slices.SortStableFunc(next, func(a, b views.Catalog) int { return a.Since.Compare(b.Since) })
+		for _, c := range next {
+			x.Next = append(x.Next, c.Label)
 		}
 	}
 	if s.B != nil && s.B.Indexer != nil {
@@ -80,7 +90,7 @@ func (s *Server) indexingNow(ctx context.Context) views.Indexing {
 			x.Calendar = &views.CalendarIndexing{Label: label, Done: done, Total: total}
 		}
 	}
-	if s.B != nil && len(x.Catalogs)+len(x.Sources)+len(x.Scans) > 0 {
+	if s.B != nil && len(x.Catalogs)+len(x.Next)+len(x.Sources)+len(x.Scans) > 0 {
 		x.Paused, _ = s.B.Load.Paused()
 	}
 	return x
