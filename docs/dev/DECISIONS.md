@@ -718,3 +718,14 @@ page's indexing section: a bar that does not move says nothing. `views.Catalog.W
 in `CatalogInfo`, and `indexingNow` moves them to `Indexing.Next` (labels, sorted by start time,
 which is the order the turn channel serves them), shown as one *Next: A, B* line under the running
 catalog. The section title still counts them as catalogs being indexed.
+
+## 2026-12-24 — Live search grouped by kind, each group loaded on its own
+
+The header dropdown (`/ui/search`) no longer waits for the providers of every kind (up to the
+8 s lookup timeout) before showing anything. It answers at once with one `.dd-group` per kind
+(the designer's `.dd-group-h` header), and each group loads its rows from
+`/ui/search/group?kind=…` with `hx-trigger="load"`, so the kinds whose providers answer first are
+shown first. A group is shown for a kind that is enabled or has metadata providers, or, if
+neither, has library items matching the query. Five titles per group; a kind's tab asks for ten
+(`only=1`). When a new query replaces the dropdown, groups still loading are dropped by htmx
+(their element is gone). The full results page (`/search`) is unchanged.

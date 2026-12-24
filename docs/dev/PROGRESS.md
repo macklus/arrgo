@@ -347,13 +347,14 @@ Real dumps are large (Open Library about 3 GB, MusicBrainz release groups hundre
 - [x] Fix: static files were served with a 404 (htmx never loaded)
 - [x] Layout: header with logo slot, global search with live dropdown, theme switch, user menu; main menu; Activity sub-menu; Settings section pills; auth card for login/setup
 - [x] Global search page and live results over the library and every metadata provider
+- [x] Live results grouped by kind, each group loaded on its own as its providers answer (`TestGlobalSearchLibrary`)
 - [x] Home (stats, health, coming up), libraries (poster grid / list, filters, per-item actions, monitor toggle), item page (hero, seasons, files, downloads), queue/wanted/history/blocklist, requests, month calendar + agenda, account, settings index and profile form, add page
 - [x] Visual check with headless Chrome on sample data (desktop and phone, light and dark)
 
 ### How to test (UI design)
 
 1. `make up`, open `http://localhost:7890`: log in; the header shows the search box, theme switch and user menu.
-2. Press `/` and type a title: the dropdown lists "In your library" and "Add new" (with a TMDB key or metadata packs for movies and TV); ↑ ↓ ↵ move and open, Esc closes; "See all results" opens `/search`.
+2. Press `/` and type a title: the dropdown shows a group per kind (Movies, TV, Music, Books, Games), each showing "Searching…" until its providers answer, then up to five titles with their state; a tab shows only that kind (up to ten); ↑ ↓ ↵ move and open, Esc closes; "See all results" opens `/search`.
 3. **Movies**: poster grid with status strips; switch to the list view; filters; the bookmark toggles monitoring.
 4. Switch Light / Dark / System in the header: the choice survives a reload.
 5. Narrow the window below 640 px: the search moves to its own row, posters go to three columns, tables become cards.

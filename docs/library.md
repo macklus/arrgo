@@ -24,6 +24,11 @@ The search box in the header is the quickest way to get something:
    Users get **Request** instead (see [users](users-and-api.md)); games without a known platform
    open their add page to choose it. Library items are recognised by their provider ids, so a
    title found under another name is still shown as yours.
+3. While you type, the dropdown under the box shows one group per kind (Movies, TV, Music, Books,
+   Games), up to five titles each. Every group fills in as soon as its providers answer, so a slow
+   provider of one kind does not hold back the others. Kinds that are not set up are left out
+   unless your library has matching items. A tab shows only one kind, with up to ten titles;
+   **See all results** opens the full results page.
 
 ## When arrgo scans
 

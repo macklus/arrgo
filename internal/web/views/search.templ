@@ -38,6 +38,8 @@ type SearchData struct {
 	CSRF    string
 	Results []SearchHit
 	Errors  []string
+	// Groups are the kinds the dropdown shows, each loading its own results.
+	Groups []string
 }
 
 // stateBadge is the badge of a result's state.
@@ -76,6 +78,26 @@ func (h SearchHit) actionLabel() string {
 }
 
 var searchTabs = []struct{ Kind, Label string }{{"", "All"}, {"movie", "Movies"}, {"tv", "TV"}, {"music", "Music"}, {"book", "Books"}, {"game", "Games"}}
+
+// searchTabLabel is the name of a kind in the tabs and in the groups of the dropdown.
+func searchTabLabel(kind string) string {
+	for _, t := range searchTabs {
+		if t.Kind == kind {
+			return t.Label
+		}
+	}
+	return kind
+}
+
+// searchGroupURL is where a group of the dropdown gets its results; only marks the kind's
+// own tab, which lists more of them.
+func searchGroupURL(d SearchData, kind string) string {
+	u := searchURL("/ui/search/group", d.Query, kind)
+	if d.Kind != "" {
+		u += "&only=1"
+	}
+	return u
+}
 
 func searchURL(path, q, kind string) string {
 	v := url.Values{"q": {q}}
@@ -131,14 +153,39 @@ templ searchAction(d SearchData, h SearchHit, primary bool) {
 	}
 }
 
-// SearchDropdown is the live result list under the search box.
+// SearchDropdown is the live result list under the search box: one group per kind, each
+// filled in as soon as that kind's providers answer.
 templ SearchDropdown(d SearchData) {
 	<div class="dd-tabs" role="tablist" aria-label="Filter by type">
 		for _, t := range searchTabs {
 			<button type="button" role="tab" aria-selected={ fmt.Sprint(d.Kind == t.Kind) } hx-get={ searchURL("/ui/search", d.Query, t.Kind) } hx-target="#live-results">{ t.Label }</button>
 		}
 	</div>
-	<div class="dd-group">
+	if len(d.Groups) == 0 {
+		<div class="dd-group">
+			<p class="hint" style="padding: 6px 8px 8px">Nothing found.</p>
+		</div>
+	}
+	for _, k := range d.Groups {
+		<section class="dd-group" aria-label={ searchTabLabel(k) }>
+			<div class="dd-group-h"><span>{ searchTabLabel(k) }</span></div>
+			<div hx-get={ searchGroupURL(d, k) } hx-trigger="load" hx-swap="outerHTML" aria-busy="true">
+				<p class="hint" style="padding: 6px 8px 8px">Searching…</p>
+			</div>
+		</section>
+	}
+	<div class="dd-foot">
+		<a href={ templ.SafeURL(searchURL("/search", d.Query, d.Kind)) } style="font-weight: 600">See all results for “{ d.Query }”</a>
+		<span class="shortcuts" style="display: flex; gap: 12px; align-items: center"><small><kbd>↑</kbd> <kbd>↓</kbd> move</small><small><kbd>↵</kbd> open</small><small><kbd>Esc</kbd> close</small></span>
+	</div>
+}
+
+// SearchGroupRows is the results of one kind in the dropdown.
+templ SearchGroupRows(d SearchData) {
+	<div>
+		for _, e := range d.Errors {
+			<p class="hint" style="padding: 0 8px 6px">{ e }</p>
+		}
 		if len(d.Results) == 0 {
 			<p class="hint" style="padding: 6px 8px 8px">Nothing found.</p>
 		}
@@ -156,10 +203,6 @@ templ SearchDropdown(d SearchData) {
 				}
 			</div>
 		}
-	</div>
-	<div class="dd-foot">
-		<a href={ templ.SafeURL(searchURL("/search", d.Query, d.Kind)) } style="font-weight: 600">See all results for “{ d.Query }”</a>
-		<span class="shortcuts" style="display: flex; gap: 12px; align-items: center"><small><kbd>↑</kbd> <kbd>↓</kbd> move</small><small><kbd>↵</kbd> open</small><small><kbd>Esc</kbd> close</small></span>
 	</div>
 }
 

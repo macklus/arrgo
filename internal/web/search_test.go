@@ -22,18 +22,35 @@ func TestGlobalSearchLibrary(t *testing.T) {
 	b := newBrowser(t, ts.URL)
 	b.login("admin", "admin password")
 
+	// The dropdown answers at once with a group per kind found; each group loads its rows.
 	_, body := b.get("/ui/search?q=dune")
-	for _, want := range []string{"Wanted: waiting for a release", `href="/movies/` + strconvI(mid) + `"`, `href="/books/` + strconvI(bid) + `"`, "Book · 1969 · Frank Herbert", "See all results"} {
+	for _, want := range []string{`hx-get="/ui/search/group?kind=movie&amp;q=dune"`, `hx-get="/ui/search/group?kind=book&amp;q=dune"`, "Searching…", "See all results"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dropdown lacks %q: %s", want, body)
 		}
 	}
-	if strings.Contains(body, "Arrival") {
+	if strings.Contains(body, "/ui/search/group?kind=music") {
+		t.Fatal("a kind without providers nor library matches has no group")
+	}
+	_, body = b.get("/ui/search/group?q=dune&kind=movie")
+	for _, want := range []string{"Wanted: waiting for a release", `href="/movies/` + strconvI(mid) + `"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("movie group lacks %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "Arrival") || strings.Contains(body, "/books/") {
 		t.Fatal("unrelated items listed")
 	}
+	_, body = b.get("/ui/search/group?q=dune&kind=book")
+	if !strings.Contains(body, `href="/books/`+strconvI(bid)+`"`) || !strings.Contains(body, "Book · 1969 · Frank Herbert") {
+		t.Fatalf("book group: %s", body)
+	}
 	_, body = b.get("/ui/search?q=dune&kind=book")
-	if strings.Contains(body, "/movies/"+strconvI(mid)) {
-		t.Fatal("the kind tab filters")
+	if strings.Contains(body, "/ui/search/group?kind=movie") || !strings.Contains(body, "kind=book&amp;q=dune&amp;only=1") {
+		t.Fatalf("the kind tab filters: %s", body)
+	}
+	if resp, _ := b.get("/ui/search/group?q=dune&kind=nope"); resp.StatusCode != 400 {
+		t.Fatalf("unknown kind: %d", resp.StatusCode)
 	}
 	if resp, body := b.get("/search?q=dune"); resp.StatusCode != 200 || !strings.Contains(body, "Results for") {
 		t.Fatalf("results page %d", resp.StatusCode)

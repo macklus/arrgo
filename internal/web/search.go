@@ -32,13 +32,46 @@ func (s *Server) search(c *echo.Context) error {
 	return render(c, http.StatusOK, views.SearchPage(p, d))
 }
 
-// searchLive is the dropdown under the header search box (htmx).
+// searchLive is the dropdown under the header search box (htmx). It answers at once with one
+// group per kind; each group asks for its own results (searchGroup), so the kinds whose
+// providers answer first are shown first instead of all waiting for the slowest one.
 func (s *Server) searchLive(c *echo.Context) error {
-	d := s.searchData(c, 5)
+	d := views.SearchData{Query: strings.TrimSpace(c.QueryParam("q")), Kind: c.QueryParam("kind")}
 	if d.Query == "" {
 		return c.NoContent(http.StatusOK)
 	}
+	var inLibrary map[core.MediaKind]bool
+	for _, k := range searchKinds {
+		if d.Kind != "" && string(k) != d.Kind {
+			continue
+		}
+		if !s.available(k) && !s.metadataFor(k) {
+			if inLibrary == nil { // kinds not set up still show what the library has of them
+				inLibrary = map[core.MediaKind]bool{}
+				ents, _ := s.App.Entities(c.Request().Context(), store.EntityFilter{ParentID: -1, Search: d.Query, Limit: 100})
+				for _, e := range ents {
+					inLibrary[e.Kind] = true
+				}
+			}
+			if !inLibrary[k] {
+				continue
+			}
+		}
+		d.Groups = append(d.Groups, string(k))
+	}
 	return render(c, http.StatusOK, views.SearchDropdown(d))
+}
+
+// searchGroup is the results of one kind in the dropdown under the search box (htmx).
+func (s *Server) searchGroup(c *echo.Context) error {
+	if !core.MediaKind(c.QueryParam("kind")).Valid() {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown kind")
+	}
+	perKind := 5
+	if c.QueryParam("only") == "1" { // the kind's tab: a longer list
+		perKind = 10
+	}
+	return render(c, http.StatusOK, views.SearchGroupRows(s.searchData(c, perKind)))
 }
 
 // searchData resolves the query in the content databases of every kind (or of the kind asked
