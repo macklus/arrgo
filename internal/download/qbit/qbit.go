@@ -83,7 +83,12 @@ func (c *Client) login(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(b)) == "Fails." {
+	// qBittorrent 4.x answers 200 "Ok." or 200 "Fails."; 5.x answers 204 No Content on success
+	// and 401 on bad credentials. 403 means the client IP is banned after too many failures.
+	switch {
+	case resp.StatusCode == http.StatusForbidden:
+		return errors.New("qbittorrent login refused (HTTP 403): this IP is banned after too many failed logins; restart qBittorrent or wait")
+	case resp.StatusCode < 200 || resp.StatusCode > 299 || strings.TrimSpace(string(b)) == "Fails.":
 		return fmt.Errorf("qbittorrent login refused (HTTP %d): check username and password", resp.StatusCode)
 	}
 	c.mu.Lock()

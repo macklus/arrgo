@@ -22,6 +22,7 @@ type fakeQbit struct {
 	state    string
 	progress float64
 	deleted  string
+	v5       bool // answer the login like qBittorrent 5.x: 204 on success, 401 on failure
 }
 
 func (f *fakeQbit) handler(t *testing.T) http.Handler {
@@ -31,10 +32,18 @@ func (f *fakeQbit) handler(t *testing.T) http.Handler {
 		if r.URL.Path == "/api/v2/auth/login" {
 			r.ParseForm()
 			if r.Form.Get("password") != "secret" {
+				if f.v5 {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
 				io.WriteString(w, "Fails.")
 				return
 			}
 			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "s", Path: "/"})
+			if f.v5 {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			io.WriteString(w, "Ok.")
 			return
 		}
@@ -176,5 +185,19 @@ func TestMagnetHashOnlyFromXT(t *testing.T) {
 		if err := c.Remove(context.Background(), ref, true); err == nil || !strings.Contains(err.Error(), "not an info-hash") {
 			t.Errorf("Remove(%q): %v", ref, err)
 		}
+	}
+}
+
+func TestLoginQbittorrent5(t *testing.T) {
+	f := &fakeQbit{v5: true}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, Username: "admin", Password: "secret"}
+	if err := c.Test(context.Background()); err != nil {
+		t.Fatalf("204 on login must count as success: %v", err)
+	}
+	bad := &Client{URL: srv.URL, Username: "admin", Password: "wrong"}
+	if err := bad.Test(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("want a 401 refusal, got %v", err)
 	}
 }

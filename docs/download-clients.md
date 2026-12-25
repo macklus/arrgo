@@ -20,7 +20,7 @@ one with the lowest **Priority** wins. **Test** checks the connection and the cr
 | Field | Meaning |
 | --- | --- |
 | URL | WebUI address, e.g. `http://qbittorrent:8080`. |
-| Username / Password | WebUI credentials (qBittorrent 4.6+ prints a temporary password in its log on first start; set your own in its WebUI). |
+| Username / Password | WebUI credentials (qBittorrent 4.6+ prints a temporary password in its log on first start; set your own in its WebUI). qBittorrent 4.x and 5.x are supported. After too many failed logins qBittorrent bans the address for a while: arrgo then says so (HTTP 403). |
 | Category | Category given to arrgo's torrents (created if missing), default `arrgo`. |
 | Save path | Where qBittorrent saves, **as qBittorrent sees it**. Use `/data/downloads/torrent` when it mounts the same `/data` as arrgo. |
 | Seed ratio limit / Seeding time limit | Passed to qBittorrent per torrent; 0 keeps qBittorrent's defaults. |
