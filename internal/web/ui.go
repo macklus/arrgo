@@ -59,7 +59,7 @@ func (s *Server) indexingNow(ctx context.Context) views.Indexing {
 	x := views.Indexing{Now: nowFunc()}
 	if cs := s.catalogs(); cs != nil {
 		var next []views.Catalog
-		for _, c := range cs.CatalogInfo(ctx).Catalogs {
+		for _, c := range cs.CatalogActivity(ctx) {
 			switch {
 			case c.Waiting:
 				next = append(next, c)

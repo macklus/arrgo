@@ -140,3 +140,32 @@ func TestLikeEscaper(t *testing.T) {
 		}
 	}
 }
+
+func TestEpisodesAiring(t *testing.T) {
+	ctx := context.Background()
+	a := App{openTest(t, "app")}
+	sr, err := a.SaveEntity(ctx, core.Entity{Kind: core.KindTV, Title: "Show"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, d := range []string{"2026-11-30", "2026-12-01", "2026-12-31", "2027-01-01", ""} {
+		ep := core.Entity{Kind: core.KindTV, ParentID: sr, Title: "E", Season: 1, Episode: i + 1, Extra: map[string]string{}}
+		if d != "" {
+			ep.Extra["air_date"] = d
+		}
+		if _, err := a.SaveEntity(ctx, ep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A movie with an air_date-like extra is not an episode.
+	if _, err := a.SaveEntity(ctx, core.Entity{Kind: core.KindMovie, Title: "M", Extra: map[string]string{"air_date": "2026-12-10"}}); err != nil {
+		t.Fatal(err)
+	}
+	eps, err := a.EpisodesAiring(ctx, "2026-12-01", "2026-12-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eps) != 2 || eps[0].Episode != 2 || eps[1].Episode != 3 || eps[0].ParentID != sr {
+		t.Fatalf("episodes airing in December: %+v", eps)
+	}
+}

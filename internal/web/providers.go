@@ -13,6 +13,8 @@ import (
 // CatalogService is what the Metadata providers tab needs: the local catalogs.
 type CatalogService interface {
 	CatalogInfo(ctx context.Context) views.Providers
+	// CatalogActivity lists only the catalogs running or waiting their turn (the home page).
+	CatalogActivity(ctx context.Context) []views.Catalog
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
 	StartCatalog(prov string) error
 	StartCatalogPrebuilt(prov string) error

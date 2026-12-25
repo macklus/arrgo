@@ -166,6 +166,28 @@ func (a App) Entities(ctx context.Context, f EntityFilter) ([]core.Entity, error
 	return out, rows.Err()
 }
 
+// EpisodesAiring lists the episodes of the series in the library whose air date (YYYY-MM-DD)
+// falls between from and to, both included: one query for the calendar instead of one per series.
+func (a App) EpisodesAiring(ctx context.Context, from, to string) ([]core.Entity, error) {
+	rows, err := a.R.QueryContext(ctx, `SELECT `+entityCols+` FROM entities
+		WHERE parent_id IN (SELECT id FROM entities WHERE kind = ? AND parent_id IS NULL)
+		AND json_extract(extra_json, '$.air_date') BETWEEN ? AND ?
+		ORDER BY parent_id, season, episode`, core.KindTV, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []core.Entity
+	for rows.Next() {
+		e, err := scanEntity(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // EntityByProviderID finds a top-level entity of a kind by provider id (e.g. tmdb, 438631).
 func (a App) EntityByProviderID(ctx context.Context, kind core.MediaKind, provider, id string) (core.Entity, error) {
 	e, err := scanEntity(a.R.QueryRowContext(ctx, `SELECT `+entityCols+` FROM entities

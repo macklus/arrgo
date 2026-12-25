@@ -72,17 +72,23 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time, all bool) []v
 		}
 	}
 	series, _ := s.App.Entities(ctx, store.EntityFilter{Kind: core.KindTV, ParentID: -1})
+	byID := make(map[int64]core.Entity, len(series))
 	for _, sr := range series {
+		byID[sr.ID] = sr
 		if id := sr.IDs["tmdb"]; id != "" {
 			have["tv:"+id] = true
 		}
-		eps, _ := s.App.Entities(ctx, store.EntityFilter{ParentID: sr.ID})
-		for _, ep := range eps {
-			if d, ok := in(ep.Extra["air_date"]); ok {
-				out = append(out, views.CalendarEntry{Date: d, Title: views.ChildTitle(sr, ep), What: "airs", URL: entityURL(sr),
-					HasFile: s.App.HasFile(ctx, ep.ID), Monitored: ep.Monitored, UID: fmt.Sprintf("arrgo-%d", ep.ID),
-					Kind: string(sr.Kind), Image: sr.ImageRefs["poster"]})
-			}
+	}
+	eps, _ := s.App.EpisodesAiring(ctx, from.Format("2006-01-02"), to.Format("2006-01-02"))
+	for _, ep := range eps {
+		sr, ok := byID[ep.ParentID]
+		if !ok {
+			continue
+		}
+		if d, ok := in(ep.Extra["air_date"]); ok {
+			out = append(out, views.CalendarEntry{Date: d, Title: views.ChildTitle(sr, ep), What: "airs", URL: entityURL(sr),
+				HasFile: s.App.HasFile(ctx, ep.ID), Monitored: ep.Monitored, UID: fmt.Sprintf("arrgo-%d", ep.ID),
+				Kind: string(sr.Kind), Image: sr.ImageRefs["poster"]})
 		}
 	}
 	if all {

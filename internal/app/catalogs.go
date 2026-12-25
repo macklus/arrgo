@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/catalog/metanode"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/load"
@@ -88,6 +89,7 @@ type catalogRunner struct {
 	phase    map[string]string            // what a running sync is doing, when it says
 	progress map[string]metanode.Progress // how far a running sync went
 	turn     chan struct{}                // held by the catalog indexing now: one at a time
+	counts   map[string]catalogCount      // cached title counts (catalogItems)
 }
 
 // catalogWaiting is the phase of a catalog waiting for another to finish.
@@ -261,6 +263,7 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 		defer func() {
 			a.catalogs.mu.Lock()
 			delete(a.catalogs.running, prov)
+			delete(a.catalogs.counts, prov) // the sync changed what it holds
 			a.catalogs.mu.Unlock()
 			// The library folders a scan postponed for this catalog are scanned now (a
 			// failed first indexing ends the wait too, as in the setup).
@@ -451,77 +454,130 @@ func (a *App) waitCatalogs(ctx context.Context, kind core.MediaKind) bool {
 	return ctx.Err() == nil
 }
 
+// catalogSnapshot is the state of the running syncs, copied under the lock.
+type catalogSnapshot struct {
+	running  map[string]time.Time
+	phase    map[string]string
+	progress map[string]metanode.Progress
+}
+
+func (a *App) catalogSnapshot() catalogSnapshot {
+	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
+	snap := catalogSnapshot{running: map[string]time.Time{}, phase: map[string]string{}, progress: map[string]metanode.Progress{}}
+	for k, v := range a.catalogs.running {
+		snap.running[k] = v
+	}
+	for k, v := range a.catalogs.progress {
+		snap.progress[k] = v
+	}
+	for k, v := range a.catalogs.phase {
+		snap.phase[k] = v
+	}
+	return snap
+}
+
+// catalogCountTTL is how long the title count of a running catalog is reused: counting a big
+// catalog (IMDb, Open Library) reads millions of rows.
+const catalogCountTTL = 30 * time.Second
+
+type catalogCount struct {
+	n        int
+	lastSync string
+	at       time.Time
+}
+
+// catalogItems counts the titles of a catalog. The count of a catalog that is not running
+// only changes with a new sync, so it is reused until last_sync changes; that of a running
+// one for catalogCountTTL.
+func (a *App) catalogItems(ctx context.Context, prov string, db *metadb.DB, lastSync string, running bool) int {
+	a.catalogs.mu.Lock()
+	c, ok := a.catalogs.counts[prov]
+	a.catalogs.mu.Unlock()
+	if ok && c.lastSync == lastSync && (!running || time.Since(c.at) < catalogCountTTL) {
+		return c.n
+	}
+	n := 0
+	for _, k := range db.Count(ctx) {
+		n += k
+	}
+	if ctx.Err() != nil {
+		return n
+	}
+	a.catalogs.mu.Lock()
+	if a.catalogs.counts == nil {
+		a.catalogs.counts = map[string]catalogCount{}
+	}
+	a.catalogs.counts[prov] = catalogCount{n: n, lastSync: lastSync, at: time.Now()}
+	a.catalogs.mu.Unlock()
+	return n
+}
+
+// catalogView describes one catalog for the web pages.
+func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapshot) views.Catalog {
+	c := views.Catalog{Provider: d.Provider, Label: d.Label, About: d.About, Download: d.Download, Disk: d.Disk,
+		NeedsKey: d.NeedsKey, Live: d.Live, Enabled: a.CatalogEnabled(d.Provider), Error: a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "")}
+	var kinds []string
+	for _, k := range d.Kinds {
+		kinds = append(kinds, string(k))
+	}
+	c.Kinds = strings.Join(kinds, ", ")
+	if since, ok := snap.running[d.Provider]; ok {
+		c.Running, c.Since, c.Phase = true, since, snap.phase[d.Provider]
+		c.Waiting = c.Phase == catalogWaiting
+		if why, _ := a.Load.Paused(); why != "" && c.Phase != catalogWaiting {
+			c.Phase = "Paused while the machine is busy (" + why + ")"
+		}
+		if p, ok := snap.progress[d.Provider]; ok {
+			c.Fraction, c.Read = p.Fraction(), p.Done
+			if p.Stages > 1 {
+				c.Stage = fmt.Sprintf("Step %d of %d: %s", p.Stage, p.Stages, p.Label)
+			} else {
+				c.Stage = p.Label
+			}
+		} else {
+			c.Fraction = -1
+		}
+	}
+	if d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
+		c.Prebuilt, c.PrebuiltNote = true, d.PrebuiltNote
+	}
+	if db := a.MetaDBs[d.Provider]; db != nil {
+		lastSync := db.State(ctx, "last_sync")
+		if last, _ := strconv.ParseInt(lastSync, 10, 64); last > 0 {
+			c.LastSync = time.Unix(last, 0)
+		}
+		c.Items = a.catalogItems(ctx, d.Provider, db, lastSync, c.Running)
+		c.Limited = db.State(ctx, metanode.StateLimited) == "true"
+	}
+	if st, err := os.Stat(a.Cfg.MetaPath(d.Provider)); err == nil {
+		c.SizeBytes = st.Size()
+	}
+	switch d.Provider {
+	case "imdb":
+		c.Options = []views.CatalogOption{{Name: "min_votes", Label: "Minimum IMDb votes", Type: "number",
+			Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_votes"), strconv.Itoa(a.Cfg.Catalog.IMDbMinVotes)),
+			Help:  "Titles with fewer votes are left out. 1 keeps almost everything; 1000 only well-known titles."}}
+	case "tmdb":
+		c.Options = []views.CatalogOption{{Name: "min_popularity", Label: "Minimum TMDB popularity", Type: "number",
+			Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_popularity"), fmt.Sprint(a.Cfg.Metanode.TMDB.MinPopularity)),
+			Help:  "Each title costs one API call: a lower value downloads many more titles."}}
+	case "openlibrary":
+		c.Options = []views.CatalogOption{{Name: "require_cover", Label: "Only books with a cover", Type: "checkbox",
+			Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "require_cover"), strconv.FormatBool(a.Cfg.Metanode.OpenLibrary.RequireCover)),
+			Help:  "Open Library has about 40 million works; most without a cover are stubs. Off: much bigger database."}}
+	}
+	return c
+}
+
 // CatalogInfo is the Media providers tab.
 func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 	out := views.Providers{FreeBytes: freeBytes(a.Cfg.ConfigDir), TMDBKeySource: func() string { _, s := a.tmdbKey(); return s }(),
 		TMDBKeySet: a.Repo.Setting(ctx, SettingTMDBKey, "") != ""}
-	a.catalogs.mu.Lock()
-	running, phase, progress := map[string]time.Time{}, map[string]string{}, map[string]metanode.Progress{}
-	for k, v := range a.catalogs.running {
-		running[k] = v
-	}
-	for k, v := range a.catalogs.progress {
-		progress[k] = v
-	}
-	for k, v := range a.catalogs.phase {
-		phase[k] = v
-	}
-	a.catalogs.mu.Unlock()
+	snap := a.catalogSnapshot()
 	var copies []views.Catalog
 	for _, d := range catalogDefs {
-		c := views.Catalog{Provider: d.Provider, Label: d.Label, About: d.About, Download: d.Download, Disk: d.Disk,
-			NeedsKey: d.NeedsKey, Live: d.Live, Enabled: a.CatalogEnabled(d.Provider), Error: a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "")}
-		var kinds []string
-		for _, k := range d.Kinds {
-			kinds = append(kinds, string(k))
-		}
-		c.Kinds = strings.Join(kinds, ", ")
-		if since, ok := running[d.Provider]; ok {
-			c.Running, c.Since, c.Phase = true, since, phase[d.Provider]
-			c.Waiting = c.Phase == catalogWaiting
-			if why, _ := a.Load.Paused(); why != "" && c.Phase != catalogWaiting {
-				c.Phase = "Paused while the machine is busy (" + why + ")"
-			}
-			if p, ok := progress[d.Provider]; ok {
-				c.Fraction, c.Read = p.Fraction(), p.Done
-				if p.Stages > 1 {
-					c.Stage = fmt.Sprintf("Step %d of %d: %s", p.Stage, p.Stages, p.Label)
-				} else {
-					c.Stage = p.Label
-				}
-			} else {
-				c.Fraction = -1
-			}
-		}
-		if d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
-			c.Prebuilt, c.PrebuiltNote = true, d.PrebuiltNote
-		}
-		if db := a.MetaDBs[d.Provider]; db != nil {
-			if last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64); last > 0 {
-				c.LastSync = time.Unix(last, 0)
-			}
-			for _, n := range db.Count(ctx) {
-				c.Items += n
-			}
-			c.Limited = db.State(ctx, metanode.StateLimited) == "true"
-		}
-		if st, err := os.Stat(a.Cfg.MetaPath(d.Provider)); err == nil {
-			c.SizeBytes = st.Size()
-		}
-		switch d.Provider {
-		case "imdb":
-			c.Options = []views.CatalogOption{{Name: "min_votes", Label: "Minimum IMDb votes", Type: "number",
-				Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_votes"), strconv.Itoa(a.Cfg.Catalog.IMDbMinVotes)),
-				Help:  "Titles with fewer votes are left out. 1 keeps almost everything; 1000 only well-known titles."}}
-		case "tmdb":
-			c.Options = []views.CatalogOption{{Name: "min_popularity", Label: "Minimum TMDB popularity", Type: "number",
-				Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_popularity"), fmt.Sprint(a.Cfg.Metanode.TMDB.MinPopularity)),
-				Help:  "Each title costs one API call: a lower value downloads many more titles."}}
-		case "openlibrary":
-			c.Options = []views.CatalogOption{{Name: "require_cover", Label: "Only books with a cover", Type: "checkbox",
-				Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "require_cover"), strconv.FormatBool(a.Cfg.Metanode.OpenLibrary.RequireCover)),
-				Help:  "Open Library has about 40 million works; most without a cover are stubs. Off: much bigger database."}}
-		}
+		c := a.catalogView(ctx, d, snap)
 		if d.Live {
 			copies = append(copies, c) // shown in the live provider's panel
 			continue
@@ -529,6 +585,19 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 		out.Catalogs = append(out.Catalogs, c)
 	}
 	out.Live = a.liveInfo(ctx, copies)
+	return out
+}
+
+// CatalogActivity lists only the catalogs with a sync running or waiting its turn: what the
+// home page shows, without looking at the idle ones.
+func (a *App) CatalogActivity(ctx context.Context) []views.Catalog {
+	snap := a.catalogSnapshot()
+	var out []views.Catalog
+	for _, d := range catalogDefs {
+		if _, ok := snap.running[d.Provider]; ok {
+			out = append(out, a.catalogView(ctx, d, snap))
+		}
+	}
 	return out
 }
 
