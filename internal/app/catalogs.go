@@ -321,17 +321,28 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 					a.finishImport(ctx, prov, from)
 				}
 			}
-			if err != nil {
-				if ctx.Err() == nil {
-					a.Log.Warn("catalog backup not restored", "provider", prov, "err", err)
-					a.setCatalogBackupResult(prov, "Restore failed: "+err.Error())
+			switch {
+			case err != nil && ctx.Err() != nil:
+				return // stopped by a shutdown
+			case err != nil && run.remote != "" && a.indexInsteadOfImport(def):
+				// An enabled catalog with nothing indexed (the setup started nothing else for
+				// it while the import ran) is indexed from the provider, as without the import.
+				a.Log.Warn("catalog not imported from github: indexing it from the provider instead", "provider", prov, "err", err)
+				a.setCatalogBackupResult(prov, "Import from GitHub failed: "+err.Error()+"; indexing from the provider instead.")
+				a.setCatalogPhase(prov, "")
+				prebuilt = def.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" && a.Repo.DebugLimit(ctx) == 0
+				// Remembered so a first indexing cut by a restart starts again the same way.
+				_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "first"), firstMethod(prebuilt))
+			case err != nil:
+				a.Log.Warn("catalog backup not restored", "provider", prov, "err", err)
+				a.setCatalogBackupResult(prov, "Restore failed: "+err.Error())
+				return
+			default:
+				a.setCatalogPhase(prov, "")
+				if why := a.catalogUpdateBlocked(def); why != "" {
+					a.Log.Info("catalog restored; not updated now", "provider", prov, "why", why)
+					return
 				}
-				return
-			}
-			a.setCatalogPhase(prov, "")
-			if why := a.catalogUpdateBlocked(def); why != "" {
-				a.Log.Info("catalog restored; not updated now", "provider", prov, "why", why)
-				return
 			}
 		}
 		if prebuilt {
@@ -365,6 +376,20 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		}
 	}()
 	return nil
+}
+
+// indexInsteadOfImport says a catalog whose import failed is indexed from the provider: it is
+// on, has never been indexed, and can be (its TMDB key, when it needs one).
+func (a *App) indexInsteadOfImport(def catalogDef) bool {
+	if a.MetaDBs[def.Provider].State(context.Background(), "last_sync") != "" || !a.CatalogEnabled(def.Provider) {
+		return false
+	}
+	if def.NeedsKey {
+		if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
+			return false
+		}
+	}
+	return true
 }
 
 func firstMethod(prebuilt bool) string {

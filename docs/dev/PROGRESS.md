@@ -567,6 +567,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Local catalog backups: back up / restore in Settings → Backups, weekly automatic option, restore updates from the backup's sync state; damaged catalog moved aside and restored at start-up (`TestCatalogBackupRestore`)
 - [x] Catalogs as pure metadata: import never changes settings, plain `meta-<provider>.db` files importable (provider stamped and checked), `catalog.dir` for a volume of their own (`TestCatalogBackupRestore`, `TestCatalogDirApart`)
 - [x] Catalog backups in the owner's private GitHub repository as release assets: weekly upload after updates (draft → publish → older deleted, resumable, retries), import from Settings → Backups or the new optional setup step 3 (`TestCatalogGitHub`, `TestReleaseAssets`, `TestParseRepo`)
+- [x] A failed import from GitHub of a catalog that is on and never indexed indexes it from the provider instead (`TestCatalogGitHubImportFails`)
 
 ### How to test (download sources)
 

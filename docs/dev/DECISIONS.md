@@ -860,3 +860,15 @@ Decision:
 - Rejected: plain git with one force-pushed commit per catalog branch (GitHub's repository and push
   limits; the complete Open Library does not fit); Git LFS (paid beyond 1 GB on GitHub); an SSH
   deploy key (releases are an API, the token is what it takes; no git client in the image).
+
+## 2026-12-25 — A failed import from GitHub falls back to indexing (amends the previous entry)
+
+Context: in the setup, a catalog being imported from GitHub (step 3) and ticked in step 4 is not
+started there (it is running); if the import then failed, the catalog stayed on and empty, and
+nothing would index it (no `last_sync`, no `first` method recorded).
+Decision: when a GitHub import fails (not by a shutdown) and the catalog is on, never indexed, and
+indexable (its TMDB key when needed), the same run goes on with the first indexing (prebuilt when
+published, the dumps otherwise) and records `first` so a restart resumes it. The row says
+"Import from GitHub failed: …; indexing from the provider instead". A catalog that is off or
+already indexed keeps what it has. Local imports are left as they were: they are chosen by hand
+from Settings → Backups, not left behind by the setup.

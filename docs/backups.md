@@ -118,6 +118,14 @@ updated to) with **Import**. As with a local backup, only the catalog's titles a
 checking every checksum, your settings do not change, and an enabled catalog updates itself from
 the time of the backup.
 
+When there is nothing to import: with no release of a catalog in the repository (a first
+installation), the catalog shows *Not uploaded yet* and is downloaded from the provider as usual;
+its first upload follows its first indexing. Drafts of cut uploads and releases without a valid
+`manifest.json` are not offered. If an import fails (a damaged part, a release deleted meanwhile),
+the catalog keeps what it had and the row says why; a catalog that is **on and was never indexed**
+(as the setup leaves a catalog it imports) is then indexed from the provider instead, so it is not
+left empty.
+
 ## Restore app.db
 
 1. Stop arrgo.

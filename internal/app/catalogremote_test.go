@@ -223,3 +223,99 @@ func TestCatalogGitHub(t *testing.T) {
 	}
 	_ = tag
 }
+
+// A failed import from GitHub of a catalog that is on and was never indexed (the setup leaves
+// it to the import) indexes it from the provider instead, so it is not left empty; one that
+// is off, or already indexed, keeps what it has.
+func TestCatalogGitHubImportFails(t *testing.T) {
+	dumps := metanodetest.New(t)
+	gh := ghreleasetest.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	conf := func() config.Config {
+		c := testConfig(t)
+		c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+		return c
+	}
+	dumpPath := "/mb/" + dumps.MBDump + "/release-group.tar.xz"
+	open := func() *App {
+		a, err := New(ctx, conf(), log, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { a.Close() })
+		a.ctx, a.githubAPI = ctx, gh.URL
+		if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	a := open()
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, nil)
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	waitUpload(t, a, "musicbrainz")
+	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
+	pub := gh.Published(githubTagPrefix + "musicbrainz-")
+	if len(pub) != 1 {
+		t.Fatalf("%d releases", len(pub))
+	}
+	tag := pub[0].Tag
+	gh.Mu.Lock()
+	for _, as := range pub[0].Assets {
+		if as.Name != "manifest.json" {
+			as.Data[len(as.Data)/2] ^= 0xff // damaged in GitHub
+		}
+	}
+	gh.Mu.Unlock()
+	dumps.Mu.Lock()
+	before := dumps.Calls[dumpPath]
+	dumps.Mu.Unlock()
+
+	// Off: the import fails and nothing else happens.
+	off := open()
+	if err := off.RestoreCatalogFromGitHub("musicbrainz", tag); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, off, "musicbrainz")
+	if got := off.MetaDBs["musicbrainz"].Count(ctx)["music"]; got != 0 ||
+		!strings.Contains(off.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""), "Restore failed") {
+		t.Fatalf("catalog off: %d titles (%s)", got, off.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
+	}
+
+	// On and never indexed, as the setup leaves it: indexed from the provider instead.
+	on := open()
+	_ = on.SaveCatalog(ctx, "musicbrainz", true, nil)
+	if err := on.RestoreCatalogFromGitHub("musicbrainz", tag); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, on, "musicbrainz")
+	db := on.MetaDBs["musicbrainz"]
+	dumps.Mu.Lock()
+	downloads := dumps.Calls[dumpPath] - before
+	dumps.Mu.Unlock()
+	// (The note "indexing from the provider instead" shows while it indexes; the backup and
+	// upload that follow the indexing replace it.)
+	waitUpload(t, on, "musicbrainz")
+	if got := db.Count(ctx)["music"]; got != n || db.State(ctx, "last_sync") == "" || downloads != 1 ||
+		on.Repo.Setting(ctx, catalogKey("musicbrainz", "first"), "") != "index" {
+		t.Fatalf("catalog on: %d titles, dump downloaded %d times (%s)", got, downloads,
+			on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
+	}
+
+	// Already indexed: a failed import keeps its titles and indexes nothing again.
+	if err := on.RestoreCatalogFromGitHub("musicbrainz", tag); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, on, "musicbrainz")
+	dumps.Mu.Lock()
+	again := dumps.Calls[dumpPath] - before
+	dumps.Mu.Unlock()
+	if db.Count(ctx)["music"] != n || again != 1 ||
+		!strings.Contains(on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""), "Restore failed") {
+		t.Fatalf("indexed catalog: dump downloaded %d times (%s)", again, on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
+	}
+}

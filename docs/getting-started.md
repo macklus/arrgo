@@ -53,7 +53,9 @@ be claimed by whoever finds it first:
    its token and **Connect**: the catalogs found are listed with their date, titles and size, all
    ticked. **Import and continue** downloads and checks them in the background, and each one updates
    itself from the time of its backup instead of being downloaded from the provider. Nothing of
-   your settings comes with them. On a first installation, **Skip**.
+   your settings comes with them. On a first installation, **Skip** (an empty repository offers
+   nothing to import; the catalogs are uploaded there after their first indexing). If an import
+   fails, a catalog you tick in the next step is indexed from the provider instead.
 4. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb, MusicBrainz
    and Open Library are ticked by default: no key needed, movies and series, music and books from
    the start; IMDb also lets arrgo use its shared TMDB key). Each shows what it
