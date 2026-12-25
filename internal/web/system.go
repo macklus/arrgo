@@ -25,6 +25,10 @@ func (s *Server) systemRoutes(admin *echo.Group, api *echo.Group) {
 	admin.POST("/backups/catalogs/auto", s.catalogBackupAuto)
 	admin.POST("/backups/catalogs/:prov", s.catalogBackup)
 	admin.POST("/backups/catalogs/:prov/restore", s.catalogRestore)
+	admin.POST("/backups/catalogs/:prov/upload", s.catalogUpload)
+	admin.POST("/backups/catalogs/:prov/github-restore", s.catalogGitHubRestore)
+	admin.POST("/backups/github", s.githubConnect)
+	admin.POST("/backups/github/disconnect", s.githubDisconnect)
 	api.GET("/system/status", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{"version": s.Version, "started_at": started.UTC().Format(time.RFC3339),
 			"uptime_seconds": int(time.Since(started).Seconds())})
@@ -114,6 +118,58 @@ func (s *Server) catalogRestore(c *echo.Context) error {
 	}
 	s.Log.Info("catalog restore asked", "provider", c.Param("prov"), "backup", c.FormValue("name"), "by", currentUser(c).Username)
 	return s.redirect(c, catalogBackupsBack, "Importing in the background; your settings do not change. The home page shows its progress.")
+}
+
+const githubBack = "/settings/backups#catalog-github"
+
+// githubConnect stores the GitHub repository of the catalogs after checking it.
+func (s *Server) githubConnect(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	if err := cs.ConnectGitHub(c.Request().Context(), c.FormValue("repo"), c.FormValue("token")); err != nil {
+		return s.redirect(c, githubBack, "Not connected: "+err.Error()+".")
+	}
+	s.Log.Info("github repository for the catalogs set", "by", currentUser(c).Username)
+	return s.redirect(c, githubBack, "Connected: the catalogs are uploaded after their updates, at most once a week.")
+}
+
+func (s *Server) githubDisconnect(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	if err := cs.DisconnectGitHub(c.Request().Context()); err != nil {
+		return err
+	}
+	return s.redirect(c, githubBack, "Disconnected: what was uploaded stays in GitHub.")
+}
+
+// catalogUpload uploads the newest backup of a catalog to GitHub.
+func (s *Server) catalogUpload(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	if err := cs.UploadCatalog(c.Param("prov")); err != nil {
+		return s.redirect(c, catalogBackupsBack, "Cannot upload: "+err.Error()+".")
+	}
+	s.Log.Info("catalog upload asked", "provider", c.Param("prov"), "by", currentUser(c).Username)
+	return s.redirect(c, catalogBackupsBack, "Uploading to GitHub in the background: the home page shows its progress.")
+}
+
+// catalogGitHubRestore replaces a local catalog with its backup in GitHub.
+func (s *Server) catalogGitHubRestore(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	if err := cs.RestoreCatalogFromGitHub(c.Param("prov"), c.FormValue("name")); err != nil {
+		return s.redirect(c, catalogBackupsBack, "Cannot import: "+err.Error()+".")
+	}
+	s.Log.Info("catalog import from github asked", "provider", c.Param("prov"), "by", currentUser(c).Username)
+	return s.redirect(c, catalogBackupsBack, "Importing from GitHub in the background; your settings do not change. The home page shows its progress.")
 }
 
 func (s *Server) catalogBackupAuto(c *echo.Context) error {

@@ -111,6 +111,8 @@ type App struct {
 	// brokenCatalogs are the meta DBs that did not open at start-up, moved aside (provider →
 	// where); Start restores their newest backup.
 	brokenCatalogs map[string]string
+	// githubAPI is GitHub's API ("" = api.github.com; a fake in tests).
+	githubAPI string
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -446,6 +448,7 @@ func (a *App) Start(ctx context.Context) {
 	a.recoverBrokenCatalogs(ctx)
 	a.resumeCatalogs(ctx)
 	a.ReindexLimitedCatalogs(ctx)
+	a.resumeUploads(ctx)
 	go schedule.Every(ctx, schedule.Cycle, a.updateCatalogs)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)

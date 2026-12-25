@@ -183,6 +183,8 @@ func New(o Options) *Server {
 	ui.POST("/setup", s.setupSubmit, s.localOnly)
 	ui.GET("/setup/language", s.setupLanguageForm, s.localOnly)
 	ui.POST("/setup/language", s.setupLanguageSubmit, s.localOnly)
+	ui.GET("/setup/github", s.setupGitHubForm, s.localOnly)
+	ui.POST("/setup/github", s.setupGitHubSubmit, s.localOnly)
 	ui.GET("/setup/catalogs", s.setupCatalogsForm, s.localOnly)
 	ui.POST("/setup/catalogs", s.setupCatalogsSubmit, s.localOnly)
 	ui.GET("/setup/library", s.setupLibraryForm, s.localOnly)

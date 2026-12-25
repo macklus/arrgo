@@ -9,11 +9,49 @@ import (
 
 // CatalogBackups is the catalogs section of the Backups page.
 type CatalogBackups struct {
-	Dir  string
-	Auto bool // a backup after each update, at most weekly
-	Keep int
-	Rows []CatalogBackupRow
+	Dir    string
+	Auto   bool // a backup after each update, at most weekly
+	Keep   int
+	Rows   []CatalogBackupRow
+	GitHub GitHubCatalogs
 }
+
+// GitHubCatalogs is the owner's GitHub repository holding the catalogs' backups.
+type GitHubCatalogs struct {
+	Repo      string
+	Connected bool
+	Expires   time.Time // when the token expires (zero = never or unknown)
+	Message   string    // the last connection check
+	Error     string    // the repository could not be read now
+	Remote    map[string]RemoteCatalog
+}
+
+// TokenExpiresSoon says the token stops working within two weeks.
+func (g GitHubCatalogs) TokenExpiresSoon(now time.Time) bool {
+	return !g.Expires.IsZero() && g.Expires.Sub(now) < 14*24*time.Hour
+}
+
+// RemoteCatalog is the newest backup of a catalog in GitHub.
+type RemoteCatalog struct {
+	Provider, Label, Tag string
+	At, LastSync         time.Time
+	Items                int
+	Size, Packed         int64
+}
+
+// Providers lists the catalogs found, in the catalogs' order.
+func (f SetupGitHubForm) Providers() []RemoteCatalog {
+	var out []RemoteCatalog
+	for _, p := range CatalogOrder {
+		if c, ok := f.GitHub.Remote[p]; ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// CatalogOrder is the order the catalogs are listed in (set by the app).
+var CatalogOrder []string
 
 // CatalogBackupRow is one catalog with its backups, newest first.
 type CatalogBackupRow struct {
@@ -21,6 +59,8 @@ type CatalogBackupRow struct {
 	Message string // result of the last backup or restore
 	Folder  string // where its backups are, and where database files to import are dropped
 	Backups []CatalogBackup
+	// GitHubMessage is the result of the last upload; Uploading what the upload running does.
+	GitHubMessage, Uploading string
 }
 
 // CatalogBackup is one backup of a catalog.
@@ -114,11 +154,19 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 			</label>
 			<button type="submit">Save</button>
 		</form>
+		@githubCatalogs(p, cb.GitHub)
 		if len(cb.Rows) == 0 {
 			<p class="hint">No local catalog.</p>
 		} else {
 			<table>
-				<thead><tr><th>Catalog</th><th>Updated to</th><th>Backups and files to import</th><th></th></tr></thead>
+				<thead>
+					<tr>
+						<th>Catalog</th><th>Updated to</th><th>Backups and files to import</th><th></th>
+						if cb.GitHub.Connected {
+							<th>GitHub</th>
+						}
+					</tr>
+				</thead>
 				<tbody>
 					for _, r := range cb.Rows {
 						<tr>
@@ -170,10 +218,75 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 									<button type="submit" disabled?={ r.Catalog.Running || !r.Catalog.Indexed() }>Back up now</button>
 								</form>
 							</td>
+							if cb.GitHub.Connected {
+								<td>
+									if rc, ok := cb.GitHub.Remote[r.Catalog.Provider]; ok {
+										<div>
+											{ when(rc.At) } · { humanBytes(rc.Packed) } · { thousands(rc.Items) } titles · updated to { when(rc.LastSync) }
+											<form method="post" action={ templ.SafeURL("/settings/backups/catalogs/" + r.Catalog.Provider + "/github-restore") } style="display: inline"
+												data-confirm={ "Replace the titles of the " + r.Catalog.Label + " catalog with its backup in GitHub? Your settings do not change." }>
+												@csrfField(p)
+												<input type="hidden" name="name" value={ rc.Tag }/>
+												<button type="submit" disabled?={ r.Catalog.Running }>Import</button>
+											</form>
+										</div>
+									} else {
+										<span class="hint">Not uploaded yet</span>
+									}
+									if r.Uploading != "" {
+										<br/><span class="hint" role="status">{ r.Uploading }</span>
+									} else if r.GitHubMessage != "" {
+										<br/><span class="hint" role="status">{ r.GitHubMessage }</span>
+									}
+									<form method="post" action={ templ.SafeURL("/settings/backups/catalogs/" + r.Catalog.Provider + "/upload") }>
+										@csrfField(p)
+										<button type="submit" disabled?={ r.Catalog.Running || !r.Catalog.Indexed() || r.Uploading != "" }>Upload now</button>
+									</form>
+								</td>
+							}
 						</tr>
 					}
 				</tbody>
 			</table>
 		}
 	</section>
+}
+
+// githubCatalogs connects the private GitHub repository the catalogs' backups are uploaded to.
+templ githubCatalogs(p Page, g GitHubCatalogs) {
+	<h3 id="catalog-github">Your GitHub repository</h3>
+	<p>
+		Keep the backups in a private GitHub repository of yours, as release assets (up to 2 GB each, no total quota, free):
+		each catalog is uploaded after its updates, at most once a week, and only its newest backup is kept there.
+		A new installation imports them from there, in the setup or here, instead of downloading the catalogs again.
+	</p>
+	if g.Connected {
+		<p>
+			Connected to <strong>{ g.Repo }</strong>.
+			if g.Message != "" {
+				<span class="hint">{ g.Message }</span>
+			}
+			if !g.Expires.IsZero() {
+				if g.TokenExpiresSoon(time.Now()) {
+					<br/><strong role="alert">The token expires { when(g.Expires) }: create a new one and paste it below, or the uploads stop.</strong>
+				} else {
+					<br/><span class="hint">The token expires { when(g.Expires) }.</span>
+				}
+			}
+		</p>
+		if g.Error != "" {
+			<p role="alert">{ g.Error }</p>
+		}
+	}
+	<form method="post" action="/settings/backups/github">
+		@csrfField(p)
+		@githubFields(g.Repo, g.Connected)
+		<button type="submit">{ ifElse(g.Connected, "Save and check", "Connect") }</button>
+	</form>
+	if g.Connected {
+		<form method="post" action="/settings/backups/github/disconnect" data-confirm="Forget this repository and its token? What was uploaded stays in GitHub.">
+			@csrfField(p)
+			<button type="submit" class="ghost">Disconnect</button>
+		</form>
+	}
 }

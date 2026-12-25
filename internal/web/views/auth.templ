@@ -66,6 +66,7 @@ templ setupSteps(step int) {
 		<span class={ templ.KV("on", step >= 2) }></span>
 		<span class={ templ.KV("on", step >= 3) }></span>
 		<span class={ templ.KV("on", step >= 4) }></span>
+		<span class={ templ.KV("on", step >= 5) }></span>
 	</div>
 }
 
@@ -114,7 +115,7 @@ templ SetupLanguage(p Page, f LanguageForm) {
 	@authLayout(p, true) {
 		@setupSteps(2)
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
-			<small>Step 2 of 4</small>
+			<small>Step 2 of 5</small>
 			<h1>Library language</h1>
 			<small>You can change it later in Settings › General.</small>
 		</div>
@@ -131,7 +132,7 @@ templ SetupAccess(p Page, f SetupAccessForm) {
 	@authLayout(p, false) {
 		@setupSteps(1)
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
-			<small>Step 1 of 4</small>
+			<small>Step 1 of 5</small>
 			<h1>Welcome to arrgo</h1>
 			<small>Choose who can open arrgo. You can change it later in Settings › Users.</small>
 		</div>
@@ -158,9 +159,9 @@ templ SetupAccess(p Page, f SetupAccessForm) {
 
 templ SetupCatalogs(p Page, f SetupCatalogsForm) {
 	@authLayout(p, true) {
-		@setupSteps(3)
+		@setupSteps(4)
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
-			<small>Step 3 of 4</small>
+			<small>Step 4 of 5</small>
 			<h1>Local catalogs</h1>
 			<small>Download the complete catalog of a provider to this server: your library and the releases of your sources are then identified locally, without asking the provider every time. The indexing runs in the background, and your library is scanned against it once it finishes. You can change this later in Settings › Metadata providers.</small>
 		</div>
@@ -216,6 +217,86 @@ templ SetupCatalogs(p Page, f SetupCatalogsForm) {
 	}
 }
 
+// SetupGitHubForm is the setup step that imports the catalogs kept in the owner's GitHub.
+type SetupGitHubForm struct {
+	Repo    string
+	GitHub  GitHubCatalogs // after connecting: what the repository holds
+	Pick    map[string]bool
+	Error   string
+	Catalog map[string]Catalog // the local catalogs, by provider
+}
+
+templ SetupGitHub(p Page, f SetupGitHubForm) {
+	@authLayout(p, true) {
+		@setupSteps(3)
+		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
+			<small>Step 3 of 5 · optional</small>
+			<h1>Your catalogs on GitHub</h1>
+			<small>If you keep the backups of your local catalogs in a private GitHub repository, import them now instead of downloading them from the providers again: each catalog then updates itself from the time of its backup. Nothing of your settings is in them. Skip this step on a first installation.</small>
+		</div>
+		if f.Error != "" {
+			<p role="alert">{ f.Error }</p>
+		}
+		if !f.GitHub.Connected {
+			<form method="post" action="/setup/github">
+				@csrfField(p)
+				@githubFields(f.Repo, false)
+				<div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
+					<button type="submit" name="skip" value="1" class="ghost" formnovalidate>Skip</button>
+					<button type="submit" name="connect" value="1" class="primary">Connect</button>
+				</div>
+			</form>
+		} else {
+			<form method="post" action="/setup/github">
+				@csrfField(p)
+				<p>Connected to <strong>{ f.GitHub.Repo }</strong>.</p>
+				if f.GitHub.Error != "" {
+					<p role="alert">{ f.GitHub.Error }</p>
+				} else if len(f.GitHub.Remote) == 0 {
+					<p class="hint">No catalog has been uploaded to this repository yet. Your catalogs will be uploaded there after their updates, at most once a week.</p>
+				}
+				<div>
+					for _, c := range f.Providers() {
+						<div class="frow">
+							<label>
+								<input type="checkbox" name={ "import_" + c.Provider } checked?={ f.Pick[c.Provider] }/>
+								<span>
+									<strong>{ c.Label }</strong>
+									<br/>
+									<small>Backed up { when(c.At) }: { thousands(c.Items) } titles, { humanBytes(c.Packed) } to download; updated to { when(c.LastSync) }.</small>
+									if l, ok := f.Catalog[c.Provider]; ok && l.Indexed() {
+										<br/><small class="hint">This server already has { thousands(l.Items) } titles of it: importing replaces them.</small>
+									}
+								</span>
+							</label>
+						</div>
+					}
+				</div>
+				<div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
+					<button type="submit" name="skip" value="1" class="ghost" formnovalidate>Continue without importing</button>
+					if len(f.GitHub.Remote) > 0 {
+						<button type="submit" name="import" value="1" class="primary">Import and continue</button>
+					}
+				</div>
+			</form>
+		}
+	}
+}
+
+// githubFields are the repository and the token of the catalogs' GitHub repository.
+templ githubFields(repo string, connected bool) {
+	<label>
+		Repository
+		<input type="text" name="repo" value={ repo } placeholder="me/arrgo-catalogs" autocomplete="off" required/>
+		<span class="hint">A <strong>private</strong> repository of yours with at least one commit (create it with a README).</span>
+	</label>
+	<label>
+		Token
+		<input type="password" name="token" autocomplete="off" placeholder={ ifElse(connected, "stored: leave empty to keep it", "github_pat_…") } required?={ !connected }/>
+		<span class="hint">A fine-grained token with access to that repository only and <strong>Contents: Read and write</strong> (GitHub › Settings › Developer settings › Personal access tokens › Fine-grained tokens).</span>
+	</label>
+}
+
 // debugField is the debug mode switch (setup and Settings → General).
 templ debugField(on bool) {
 	<label>
@@ -226,9 +307,9 @@ templ debugField(on bool) {
 
 templ SetupLibrary(p Page, f SetupLibraryForm) {
 	@authLayout(p, true) {
-		@setupSteps(4)
+		@setupSteps(5)
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
-			<small>Step 4 of 4</small>
+			<small>Step 5 of 5</small>
 			<h1>Your current library</h1>
 			<small>Point arrgo at the folders you already have. It scans and matches what is there; nothing is moved or renamed. Leave a folder empty to skip that kind.</small>
 		</div>

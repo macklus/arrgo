@@ -17,7 +17,7 @@ import (
 // Access modes and setup steps, kept in the settings table.
 const (
 	SettingAuthMode  = "auth.mode"  // users | open
-	SettingSetupStep = "setup.step" // access | language | catalogs | library | done
+	SettingSetupStep = "setup.step" // access | language | github | catalogs | library | done
 
 	// SettingLanguage is the library language (TMDB code, e.g. es-ES; "" = provider default).
 	SettingLanguage = "metadata.language"
@@ -29,6 +29,7 @@ const (
 
 	stepAccess   = "access"
 	stepLanguage = "language"
+	stepGitHub   = "github"
 	stepCatalogs = "catalogs"
 	stepLibrary  = "library"
 	stepDone     = "done"
@@ -66,6 +67,8 @@ func setupPath(step string) string {
 		return "/setup"
 	case stepLanguage:
 		return "/setup/language"
+	case stepGitHub:
+		return "/setup/github"
 	case stepCatalogs:
 		return "/setup/catalogs"
 	case stepLibrary:
@@ -152,7 +155,85 @@ func (s *Server) setupLanguageSubmit(c *echo.Context) error {
 	if err := s.App.SetSetting(ctx, SettingForceLanguage, views.ForceNew); err != nil {
 		return err
 	}
-	if err := s.App.SetSetting(ctx, SettingSetupStep, stepCatalogs); err != nil {
+	next := stepGitHub
+	if s.catalogs() == nil {
+		next = stepCatalogs // nothing to import into
+	}
+	if err := s.App.SetSetting(ctx, SettingSetupStep, next); err != nil {
+		return err
+	}
+	return c.Redirect(http.StatusSeeOther, setupPath(next))
+}
+
+// --- step 3: the catalogs kept in the owner's GitHub (optional) ---
+
+func (s *Server) setupGitHubForm(c *echo.Context) error {
+	if ok, err := s.setupAdmin(c, stepGitHub); !ok {
+		return err
+	}
+	cs := s.catalogs()
+	if cs == nil {
+		return s.setupGitHubDone(c)
+	}
+	return render(c, http.StatusOK, views.SetupGitHub(s.page(c, "Your catalogs on GitHub"), s.setupGitHubData(c.Request().Context(), cs, "")))
+}
+
+// setupGitHubData is the step's page: the form, or what the connected repository holds.
+func (s *Server) setupGitHubData(ctx context.Context, cs CatalogService, repo string) views.SetupGitHubForm {
+	f := views.SetupGitHubForm{Repo: repo, Pick: map[string]bool{}, Catalog: map[string]views.Catalog{}}
+	f.GitHub = cs.GitHubCatalogs(ctx)
+	if f.Repo == "" {
+		f.Repo = f.GitHub.Repo
+	}
+	for p := range f.GitHub.Remote {
+		f.Pick[p] = true
+	}
+	info := cs.CatalogInfo(ctx)
+	for _, cat := range info.Catalogs {
+		f.Catalog[cat.Provider] = cat
+	}
+	for _, l := range info.Live {
+		if l.Catalog != nil {
+			f.Catalog[l.Catalog.Provider] = *l.Catalog
+		}
+	}
+	return f
+}
+
+func (s *Server) setupGitHubSubmit(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if ok, err := s.setupAdmin(c, stepGitHub); !ok {
+		return err
+	}
+	cs := s.catalogs()
+	if cs == nil || c.FormValue("skip") != "" {
+		return s.setupGitHubDone(c)
+	}
+	if c.FormValue("connect") != "" {
+		if err := cs.ConnectGitHub(ctx, c.FormValue("repo"), c.FormValue("token")); err != nil {
+			f := s.setupGitHubData(ctx, cs, c.FormValue("repo"))
+			f.GitHub.Connected = false
+			f.Error = "Not connected: " + err.Error() + "."
+			return render(c, http.StatusUnprocessableEntity, views.SetupGitHub(s.page(c, "Your catalogs on GitHub"), f))
+		}
+		s.Log.Info("setup: github repository for the catalogs connected")
+		return c.Redirect(http.StatusSeeOther, setupPath(stepGitHub))
+	}
+	for p, rc := range cs.GitHubCatalogs(ctx).Remote {
+		if !formBool(c, "import_"+p) {
+			continue
+		}
+		if err := cs.RestoreCatalogFromGitHub(p, rc.Tag); err != nil {
+			s.Log.Warn("setup: catalog not imported from github", "provider", p, "err", err)
+			continue
+		}
+		s.Log.Info("setup: catalog importing from github", "provider", p)
+	}
+	return s.setupGitHubDone(c)
+}
+
+func (s *Server) setupGitHubDone(c *echo.Context) error {
+	if err := s.App.SetSetting(c.Request().Context(), SettingSetupStep, stepCatalogs); err != nil {
 		return err
 	}
 	return c.Redirect(http.StatusSeeOther, setupPath(stepCatalogs))
@@ -184,7 +265,7 @@ func (s *Server) saveLanguage(c *echo.Context) error {
 	return s.App.SetSetting(ctx, SettingForceLanguage, force)
 }
 
-// --- step 3: local catalogs ---
+// --- step 4: local catalogs ---
 
 // setupCatalogsForm offers the local catalogs before the library folders, so the first scan
 // identifies the library against them. Without catalogs (tests) the step is skipped.
@@ -204,8 +285,9 @@ func (s *Server) setupCatalogsForm(c *echo.Context) error {
 		Debug: s.App.DebugLimit(c.Request().Context()) > 0}
 	any := false
 	for _, cat := range d.Catalogs {
-		f.Pick[cat.Provider], f.Prebuilt[cat.Provider] = cat.Enabled, cat.Prebuilt
-		any = any || cat.Enabled
+		// One imported (or importing) in the step before is ticked: it only needs turning on.
+		f.Pick[cat.Provider], f.Prebuilt[cat.Provider] = cat.Enabled || cat.Indexed() || cat.Running, cat.Prebuilt
+		any = any || f.Pick[cat.Provider]
 	}
 	if !any {
 		// Movies and series, music and books out of the box: no key needed, and IMDb also
@@ -297,7 +379,7 @@ func (s *Server) catalogsIndexing(ctx context.Context) []string {
 	return out
 }
 
-// --- step 4: library folders ---
+// --- step 5: library folders ---
 
 var setupKinds = []struct {
 	Kind  core.MediaKind

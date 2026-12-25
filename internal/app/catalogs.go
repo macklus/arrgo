@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,6 +91,7 @@ type catalogRunner struct {
 	progress map[string]metanode.Progress // how far a running sync went
 	turn     chan struct{}                // held by the catalog indexing now: one at a time
 	counts   map[string]catalogCount      // cached title counts (catalogItems)
+	uploads  map[string]catalogUpload     // uploads to GitHub in progress
 }
 
 // catalogWaiting is the phase of a catalog waiting for another to finish.
@@ -226,7 +228,9 @@ func (a *App) StartCatalogPrebuilt(prov string) error {
 type catalogRun struct {
 	prebuilt bool   // install the prebuilt catalog first
 	restore  string // install this local backup first (its folder name)
+	remote   string // install this GitHub release first (its tag)
 	backup   bool   // only write a backup, no sync
+	upload   bool   // with backup: upload it to GitHub afterwards
 }
 
 func (a *App) startCatalog(prov string, run catalogRun) error {
@@ -240,12 +244,13 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		if a.MetaDBs[prov].State(context.Background(), "last_sync") == "" {
 			return errors.New("the catalog has not finished its first indexing: there is nothing to back up yet")
 		}
-	case run.restore != "":
-		// Restoring enables the catalog; its update afterwards needs the key, checked then.
+	case run.restore != "" || run.remote != "":
+		// Importing does not need the catalog on; its update afterwards needs the key, checked then.
 	case !a.CatalogEnabled(prov):
 		return errors.New("enable the catalog first")
 	}
-	if def.NeedsKey && !run.backup && run.restore == "" {
+	importing := run.restore != "" || run.remote != ""
+	if def.NeedsKey && !run.backup && !importing {
 		if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
 			return errors.New("the TMDB catalog needs your own TMDB key (the shared key is not for bulk downloads)")
 		}
@@ -260,7 +265,7 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 	}
 	a.catalogs.running[prov] = time.Now()
 	a.catalogs.mu.Unlock()
-	if db := a.MetaDBs[prov]; !run.backup && run.restore == "" && db.State(context.Background(), "last_sync") == "" {
+	if db := a.MetaDBs[prov]; !run.backup && !importing && db.State(context.Background(), "last_sync") == "" {
 		// Remembered so a first indexing cut by a restart starts again the same way.
 		_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "first"), firstMethod(prebuilt))
 	}
@@ -294,14 +299,28 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		}
 		defer release()
 		if run.backup {
-			if _, err := a.backUpCatalog(ctx, def); err != nil && ctx.Err() == nil {
+			final, err := a.backUpCatalog(ctx, def)
+			if err != nil && ctx.Err() == nil {
 				a.Log.Warn("catalog backup failed", "provider", prov, "err", err)
 				a.setCatalogBackupResult(prov, "Backup failed: "+err.Error())
 			}
+			if err == nil && run.upload {
+				if err := a.startUpload(prov, filepath.Base(final)); err != nil {
+					a.setCatalogGitHubResult(prov, "Not uploaded: "+err.Error())
+				}
+			}
 			return
 		}
-		if run.restore != "" {
-			err := a.restoreCatalog(ctx, def, run.restore)
+		if importing {
+			var err error
+			if run.restore != "" {
+				err = a.restoreCatalog(ctx, def, run.restore)
+			} else {
+				var from string
+				if from, err = a.restoreRemoteCatalog(ctx, def, run.remote); err == nil {
+					a.finishImport(ctx, prov, from)
+				}
+			}
 			if err != nil {
 				if ctx.Err() == nil {
 					a.Log.Warn("catalog backup not restored", "provider", prov, "err", err)
@@ -342,6 +361,7 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), msg)
 		if err == nil {
 			a.autoBackUpCatalog(ctx, def)
+			a.autoUploadCatalog(ctx, def)
 		}
 	}()
 	return nil
@@ -634,9 +654,24 @@ func (a *App) CatalogInfo(ctx context.Context) views.Providers {
 func (a *App) CatalogActivity(ctx context.Context) []views.Catalog {
 	snap := a.catalogSnapshot()
 	var out []views.Catalog
+	a.catalogs.mu.Lock()
+	uploads := map[string]catalogUpload{}
+	for k, v := range a.catalogs.uploads {
+		uploads[k] = v
+	}
+	a.catalogs.mu.Unlock()
 	for _, d := range catalogDefs {
 		if _, ok := snap.running[d.Provider]; ok {
 			out = append(out, a.catalogView(ctx, d, snap))
+			continue
+		}
+		if u, ok := uploads[d.Provider]; ok { // shown as running on the home page
+			c := a.catalogView(ctx, d, snap)
+			c.Running, c.Since, c.Phase, c.Fraction = true, u.since, u.phase, -1
+			if u.total > 0 {
+				c.Fraction = float64(u.done) / float64(u.total)
+			}
+			out = append(out, c)
 		}
 	}
 	return out

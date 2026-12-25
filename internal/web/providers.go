@@ -20,6 +20,12 @@ type CatalogService interface {
 	BackUpCatalog(prov string) error
 	RestoreCatalog(prov, name string) error
 	SetCatalogBackupAuto(ctx context.Context, on bool) error
+	// The owner's GitHub repository holding the catalogs' backups.
+	ConnectGitHub(ctx context.Context, repo, token string) error
+	DisconnectGitHub(ctx context.Context) error
+	GitHubCatalogs(ctx context.Context) views.GitHubCatalogs
+	UploadCatalog(prov string) error
+	RestoreCatalogFromGitHub(prov, tag string) error
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
 	StartCatalog(prov string) error
 	StartCatalogPrebuilt(prov string) error

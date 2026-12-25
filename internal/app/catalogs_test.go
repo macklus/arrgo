@@ -136,6 +136,7 @@ func TestSetupCatalogs(t *testing.T) {
 	}{
 		{"/setup", url.Values{"username": {"admin"}}}, // open access
 		{"/setup/language", url.Values{"language": {""}, "force_language": {"new"}}},
+		{"/setup/github", url.Values{"skip": {"1"}}},
 	} {
 		step.form.Set("_csrf", tok)
 		resp, err := w.c.PostForm(srv.URL+step.path, step.form)
@@ -151,7 +152,7 @@ func TestSetupCatalogs(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	page := string(b)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Step 3 of 4") || !strings.Contains(page, `name="cat_imdb" checked`) ||
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Step 4 of 5") || !strings.Contains(page, `name="cat_imdb" checked`) ||
 		!strings.Contains(page, `name="cat_musicbrainz" checked`) || !strings.Contains(page, `name="cat_openlibrary" checked`) ||
 		strings.Contains(page, `name="cat_tmdb" checked`) || !strings.Contains(page, `name="tmdb_api_key"`) {
 		t.Fatalf("catalogs step: %d %s", resp.StatusCode, page)

@@ -26,7 +26,7 @@ arrgo listens on port 7890. Every setting can also be given as an `ARRGO_*` vari
 
 ## First run: the setup
 
-On the first start every page leads to the setup, four steps (the catalogs step also offers the
+On the first start every page leads to the setup, five steps (the third is optional) (the catalogs step also offers the
 **debug mode**: each catalog and each source indexes only 20 items, to try arrgo in minutes; turn
 it off later in Settings → General, and every catalog it cut is indexed again in full, in the
 background; until then its tile reads "(debug mode)"). The setup only answers browsers on
@@ -48,14 +48,21 @@ be claimed by whoever finds it first:
    times. See [library language](library.md#library-language). The country of the language
    (Spain for *Español (España)*, the United States without a language) is also the country whose
    movie release dates the calendar shows; more countries can be ticked later in **Settings → General**.
-3. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb, MusicBrainz
+3. **Your catalogs on GitHub** (optional). If you keep the backups of your catalogs in a private
+   GitHub repository (see [backups](backups.md#your-catalogs-on-github)), enter the repository and
+   its token and **Connect**: the catalogs found are listed with their date, titles and size, all
+   ticked. **Import and continue** downloads and checks them in the background, and each one updates
+   itself from the time of its backup instead of being downloaded from the provider. Nothing of
+   your settings comes with them. On a first installation, **Skip**.
+4. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb, MusicBrainz
    and Open Library are ticked by default: no key needed, movies and series, music and books from
    the start; IMDb also lets arrgo use its shared TMDB key). Each shows what it
    downloads, its database size and its filter; the free space where `/config` lives is shown below.
    TMDB asks for your own key. **Continue** starts the first indexing of the ticked catalogs in the
    background; **Skip for now** leaves them off (Settings → Metadata providers later). See
-   [local catalogs](catalogs.md).
-4. **Your current library.** The folders of your existing movies, series, music, books and games, as
+   [local catalogs](catalogs.md). The catalogs imported in the step before are ticked and shown as
+   already indexed: ticking them only turns them on.
+5. **Your current library.** The folders of your existing movies, series, music, books and games, as
    arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
    writable; leave one empty to skip that kind. **Browse** opens a list of the folders inside the
    typed path (`/data` when empty): click a folder to open it and use it, `..` to go up, **Done** to

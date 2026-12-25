@@ -1,0 +1,225 @@
+package app
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
+	"github.com/macklus/arrgo/internal/kit/config"
+	"github.com/macklus/arrgo/internal/kit/ghrelease/ghreleasetest"
+)
+
+func waitUpload(t *testing.T, a *App, prov string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for a.uploadRunning(prov) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s still uploading", prov)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The catalogs' backups go to the owner's private GitHub repository as releases: uploaded
+// after an update (at most weekly) as a draft, published once complete, the older release
+// deleted; a cut upload goes on from the parts already there. A new installation imports them
+// in the setup, without touching its settings or downloading the provider's dump again.
+func TestCatalogGitHub(t *testing.T) {
+	dumps := metanodetest.New(t)
+	gh := ghreleasetest.New(t)
+	old := catalogPushRetryWait
+	catalogPushRetryWait = 10 * time.Millisecond
+	defer func() { catalogPushRetryWait = old }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	conf := func() config.Config {
+		c := testConfig(t)
+		c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+		return c
+	}
+	dumpPath := "/mb/" + dumps.MBDump + "/release-group.tar.xz"
+	const prefix = githubTagPrefix + "musicbrainz-"
+
+	a, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx, a.githubAPI = ctx, gh.URL
+
+	// Connecting checks the repository and the token.
+	gh.Private = false
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err == nil || !strings.Contains(err.Error(), "public") {
+		t.Fatalf("public repository: %v", err)
+	}
+	gh.Private, gh.Empty = true, true
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err == nil || !strings.Contains(err.Error(), "README") {
+		t.Fatalf("empty repository: %v", err)
+	}
+	gh.Empty, gh.ReadOnly = false, true
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err == nil {
+		t.Fatal("a read-only token connected")
+	}
+	gh.ReadOnly = false
+	gh.Expires = time.Now().Add(72 * time.Hour).UTC().Format("2006-01-02 15:04:05 MST")
+	if err := a.ConnectGitHub(ctx, "https://github.com/me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
+	if a.Repo.Setting(ctx, SettingGitHubRepo, "") != "me/catalogs" || a.GitHubCatalogs(ctx).Expires.IsZero() {
+		t.Fatal("repository not stored")
+	}
+
+	// Indexed, then uploaded by itself (the first part fails once and is sent again).
+	failed := false
+	gh.FailUpload = func(name string) bool {
+		if strings.HasSuffix(name, ".000") && !failed {
+			failed = true
+			return true
+		}
+		return false
+	}
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, nil)
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	waitUpload(t, a, "musicbrainz")
+	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
+	pub := gh.Published(prefix)
+	if !failed || len(pub) != 1 || len(pub[0].Assets) < 2 || gh.Drafts() != 0 {
+		t.Fatalf("upload: failed once %v, published %d, drafts %d (%s)", failed, len(pub), gh.Drafts(),
+			a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
+	}
+	first := pub[0].Tag
+	// The next update, within a week, uploads nothing.
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	waitUpload(t, a, "musicbrainz")
+	if pub := gh.Published(prefix); len(pub) != 1 || pub[0].Tag != first {
+		t.Fatal("uploaded again within a week")
+	}
+
+	// From the Backups page: the repository, the token's expiry and the catalog in GitHub.
+	srv := httptest.NewServer(a.Web)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	w.setup()
+	if _, _, p := w.get("/settings/backups"); !strings.Contains(p, "Connected to <strong>me/catalogs</strong>") ||
+		!strings.Contains(p, "The token expires") || !strings.Contains(p, `name="name" value="`+first+`"`) || strings.Contains(p, gh.Token) {
+		t.Fatalf("backups page: %s", p)
+	}
+	// A new backup uploaded by hand replaces the release.
+	if err := a.BackUpCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	w.post("/settings/backups/catalogs/musicbrainz/upload", url.Values{})
+	waitUpload(t, a, "musicbrainz")
+	pub = gh.Published(prefix)
+	if len(pub) != 1 || pub[0].Tag == first || gh.Tags[first] {
+		t.Fatalf("the older release must be deleted: %d published", len(pub))
+	}
+	second := pub[0].Tag
+
+	// A cut upload leaves a draft; the published release stays the whole one. The next try
+	// sends only what is missing.
+	gh.FailUpload = func(name string) bool { return name == "manifest.json" }
+	if err := a.BackUpCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	if err := a.UploadCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitUpload(t, a, "musicbrainz")
+	if pub := gh.Published(prefix); len(pub) != 1 || pub[0].Tag != second || gh.Drafts() != 1 ||
+		!strings.Contains(a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""), "Upload failed") {
+		t.Fatalf("cut upload: drafts %d", gh.Drafts())
+	}
+	gh.FailUpload = nil
+	gh.Mu.Lock()
+	before := gh.Uploads
+	gh.Mu.Unlock()
+	// As at a restart: the pending upload goes on.
+	_ = a.Repo.SetSetting(ctx, catalogKey("musicbrainz", "github_pending"), a.localBackups("musicbrainz")[0].Name)
+	a.resumeUploads(ctx)
+	waitUpload(t, a, "musicbrainz")
+	gh.Mu.Lock()
+	sent := gh.Uploads - before
+	gh.Mu.Unlock()
+	if pub := gh.Published(prefix); len(pub) != 1 || pub[0].Tag == second || gh.Drafts() != 0 || sent != 1 {
+		t.Fatalf("resumed upload: sent %d files again, drafts %d", sent, gh.Drafts())
+	}
+	tag := gh.Published(prefix)[0].Tag
+
+	// A new installation imports it in the setup: titles and sync state, nothing of the app.
+	b, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.ctx, b.githubAPI = ctx, gh.URL
+	srv2 := httptest.NewServer(b.Web)
+	defer srv2.Close()
+	jar2, _ := cookiejar.New(nil)
+	w2 := &webClient{t: t, base: srv2.URL, c: &http.Client{Jar: jar2, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	tok := w2.csrf("/setup")
+	postSetup := func(path string, form url.Values) string {
+		form.Set("_csrf", tok)
+		resp, err := w2.c.PostForm(srv2.URL+path, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.Header.Get("Location")
+	}
+	postSetup("/setup", url.Values{"username": {"admin"}})
+	if loc := postSetup("/setup/language", url.Values{"language": {""}, "force_language": {"new"}}); loc != "/setup/github" {
+		t.Fatalf("after the language: %q", loc)
+	}
+	if _, _, p := w2.get("/setup/github"); !strings.Contains(p, "Your catalogs on GitHub") || !strings.Contains(p, `name="token"`) {
+		t.Fatalf("github step: %s", p)
+	}
+	if loc := postSetup("/setup/github", url.Values{"connect": {"1"}, "repo": {"me/catalogs"}, "token": {gh.Token}}); loc != "/setup/github" {
+		t.Fatalf("connect: %q", loc)
+	}
+	if _, _, p := w2.get("/setup/github"); !strings.Contains(p, `name="import_musicbrainz" checked`) {
+		t.Fatalf("catalogs found: %s", p)
+	}
+	if loc := postSetup("/setup/github", url.Values{"import": {"1"}, "import_musicbrainz": {"on"}}); loc != "/setup/catalogs" {
+		t.Fatalf("import: %q", loc)
+	}
+	waitCatalog(t, b, "musicbrainz")
+	db := b.MetaDBs["musicbrainz"]
+	if got := db.Count(ctx)["music"]; got != n || db.State(ctx, "dump") != dumps.MBDump {
+		t.Fatalf("imported %d titles, want %d (%s)", got, n, b.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
+	}
+	if b.CatalogEnabled("musicbrainz") {
+		t.Fatal("importing turned the catalog on")
+	}
+	if _, _, p := w2.get("/setup/catalogs"); !strings.Contains(p, `name="cat_musicbrainz" checked`) || !strings.Contains(p, "Already indexed") {
+		t.Fatalf("catalogs step after the import: %s", p)
+	}
+	dumps.Mu.Lock()
+	downloads := dumps.Calls[dumpPath]
+	dumps.Mu.Unlock()
+	if downloads != 1 {
+		t.Fatalf("the dump was downloaded %d times", downloads)
+	}
+	if err := b.RestoreCatalogFromGitHub("musicbrainz", "arrgo-catalog-imdb-x"); err == nil {
+		t.Fatal("a release of another catalog imported")
+	}
+	_ = tag
+}

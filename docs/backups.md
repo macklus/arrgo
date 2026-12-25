@@ -68,6 +68,56 @@ backup or file that can be imported is imported by itself. Without one, the cata
 and waits: it is not downloaded again until you import one or start it in Media providers. Delete
 the `.broken` file once you no longer need it.
 
+## Your catalogs on GitHub
+
+The catalogs' backups can also go to a **private GitHub repository of yours**, as assets of its
+releases: up to 2 GB per file, no total quota for releases, and downloading them is free. A new
+installation then imports them instead of downloading the catalogs again. Only the catalogs go
+there, never `app.db`.
+
+### Prepare it on GitHub (once)
+
+1. **https://github.com/new**: a name (e.g. `arrgo-catalogs`), **Private**, tick **Add a README
+   file** (a release needs a commit), **Create repository**.
+2. Avatar → **Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+   Generate new token**:
+   - **Repository access**: **Only select repositories**, that repository.
+   - **Repository permissions → Contents**: **Read and write** (Metadata: Read-only is added by
+     itself). Nothing else.
+   - **Expiration**: the longest offered. arrgo shows when it expires, and warns two weeks before.
+3. **Generate token** and copy it (`github_pat_…`): GitHub shows it only once.
+
+### Connect it in arrgo
+
+**Settings → Backups → Your GitHub repository** (or step 3 of the setup): the repository
+(`me/arrgo-catalogs` or its address) and the token, **Connect**. arrgo checks that the repository
+exists, is **private** (a public one is refused), has a commit, and that the token can write
+releases (it creates a draft release and deletes it). **Disconnect** forgets the repository and the
+token; what was uploaded stays there.
+
+### What is uploaded, and when
+
+- After an update of a catalog, at most **once a week** per catalog (IMDb included), its backup
+  is uploaded: the newest local backup when it is current, a new one otherwise (whether or not
+  automatic local backups are on). **Upload now** in the catalog's row does it at once.
+- Each catalog is a release `arrgo-catalog-<provider>-<time>`: its parts (at most 1 GB each) and
+  `manifest.json` with their checksums. The release is uploaded as a **draft** and published once
+  every file is there, then the older releases of that catalog are deleted: only the newest is
+  kept, and the published one is always complete.
+- A part that fails is sent again (three times). An upload cut by a restart or a network failure
+  goes on from the files already in the draft. The progress is on the home page; the result is in
+  the catalog's row.
+- Plan for the time: uploading at 50 Mbit/s takes about 3 minutes per GB (the complete Open
+  Library, 5 to 8 GB compressed, about 15 to 25 minutes; at 10 Mbit/s five times that). Uploads do
+  not hold up the catalogs' updates.
+
+### Import from GitHub
+
+In the catalog's row, the GitHub column shows the backup there (date, size, titles, the time it is
+updated to) with **Import**. As with a local backup, only the catalog's titles are replaced, after
+checking every checksum, your settings do not change, and an enabled catalog updates itself from
+the time of the backup.
+
 ## Restore app.db
 
 1. Stop arrgo.

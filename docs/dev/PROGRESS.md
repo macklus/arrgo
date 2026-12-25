@@ -566,6 +566,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Add every indexer of Prowlarr, as in Prowlarr (Torznab/Newznab, enabled state) or as RSS feeds (`TestProwlarrImport`, `TestProwlarrIndexers`)
 - [x] Local catalog backups: back up / restore in Settings → Backups, weekly automatic option, restore updates from the backup's sync state; damaged catalog moved aside and restored at start-up (`TestCatalogBackupRestore`)
 - [x] Catalogs as pure metadata: import never changes settings, plain `meta-<provider>.db` files importable (provider stamped and checked), `catalog.dir` for a volume of their own (`TestCatalogBackupRestore`, `TestCatalogDirApart`)
+- [x] Catalog backups in the owner's private GitHub repository as release assets: weekly upload after updates (draft → publish → older deleted, resumable, retries), import from Settings → Backups or the new optional setup step 3 (`TestCatalogGitHub`, `TestReleaseAssets`, `TestParseRepo`)
 
 ### How to test (download sources)
 
@@ -582,6 +583,12 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
    not download the dump again. Copy a `meta-<provider>.db` from another installation into the
    provider's folder shown there: it is listed and imports; one of another provider is refused. Stop arrgo, overwrite `/config/meta/meta-<provider>.db` with garbage, start it: it starts,
    the file is kept as `.broken-…` and the backup is restored.
+8. Catalogs on GitHub: create the private repository and the fine-grained token as in
+   `docs/backups.md`; Settings → Backups → **Connect** (try a public repository first: refused).
+   **Upload now** on an indexed catalog: a draft release appears in GitHub, then it is published.
+   Upload again after a new backup: the older release and its tag are gone. On a new installation
+   (empty `/config`), setup step 3 → **Connect** → **Import and continue**: the catalog arrives
+   without downloading the provider's dump, and step 4 shows it ticked and already indexed.
 
 ## Status
 

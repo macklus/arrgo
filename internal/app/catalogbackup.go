@@ -38,6 +38,10 @@ const SettingCatalogBackupAuto = "catalog.backup_auto"
 // catalogAutoBackupEvery is the least time between two automatic backups of a catalog.
 const catalogAutoBackupEvery = 7 * 24 * time.Hour
 
+// catalogBackupPartSize is the size of a backup's parts: below GitHub's 2 GiB per asset, and
+// small enough that a cut upload sends little again.
+const catalogBackupPartSize int64 = 1 << 30
+
 // backupStamp names a backup folder; sorting the names sorts them by time.
 const backupStamp = "20060102-150405.000"
 
@@ -53,10 +57,16 @@ func (a *App) CatalogBackups(ctx context.Context) views.CatalogBackups {
 			all = append(all, *l.Catalog)
 		}
 	}
+	out.GitHub = a.GitHubCatalogs(ctx)
 	for _, c := range all {
 		row := views.CatalogBackupRow{Catalog: c, Message: a.Repo.Setting(ctx, catalogKey(c.Provider, "backup_result"), ""),
-			Folder: filepath.Join(out.Dir, c.Provider)}
+			Folder: filepath.Join(out.Dir, c.Provider), GitHubMessage: a.Repo.Setting(ctx, catalogKey(c.Provider, "github_result"), "")}
 		row.Backups = a.catalogBackups(c.Provider)
+		a.catalogs.mu.Lock()
+		if u, ok := a.catalogs.uploads[c.Provider]; ok {
+			row.Uploading = u.phase
+		}
+		a.catalogs.mu.Unlock()
 		out.Rows = append(out.Rows, row)
 	}
 	return out
@@ -250,7 +260,7 @@ func (a *App) backUpCatalog(ctx context.Context, def catalogDef) (string, error)
 	}
 	m, err := prebuilt.PackWith(copyPath, work, "meta-"+prov+".db.zst.", prebuilt.Manifest{Provider: prov,
 		Schema: migrations[len(migrations)-1], BuiltAt: now, LastSync: lastSync, Items: items},
-		prebuilt.PackOptions{Progress: func(done, total int64) {
+		prebuilt.PackOptions{PartSize: catalogBackupPartSize, Progress: func(done, total int64) {
 			a.setCatalogPhase(prov, "Backing up: compressing "+views.HumanSize(done)+" of "+views.HumanSize(total))
 			a.setCatalogProgress(prov, metanode.Progress{Stage: 1, Stages: 1, Label: "backup", Done: done, Total: total})
 		}})
@@ -285,6 +295,8 @@ func (a *App) pruneCatalogBackups(prov string) {
 		case !e.IsDir():
 		case strings.HasSuffix(e.Name(), ".partial"):
 			_ = os.RemoveAll(filepath.Join(root, e.Name()))
+		case e.Name() == a.uploadingBackup(prov):
+			// being uploaded to GitHub: pruned after the upload
 		default:
 			if _, err := readManifest(filepath.Join(root, e.Name())); err == nil {
 				names = append(names, e.Name())
@@ -340,53 +352,24 @@ func (a *App) restoreCatalog(ctx context.Context, def catalogDef, name string) e
 		}
 		from = name
 	} else {
-		m, err := prebuilt.FetchManifest(ctx, prebuilt.LocalClient(src), prebuilt.LocalBase)
-		if err != nil {
+		var err error
+		if from, err = a.restoreFromParts(ctx, def, prebuilt.LocalClient(src), prebuilt.LocalBase, name, "Importing: reading the backup"); err != nil {
 			return err
 		}
-		if m.Provider != prov {
-			return fmt.Errorf("the backup is of %q", m.Provider)
-		}
-		migrations, err := store.MigrationFiles("meta")
-		if err != nil {
-			return err
-		}
-		if !slices.Contains(migrations, m.Schema) {
-			return fmt.Errorf("the backup was written by a newer arrgo (schema %s): update arrgo", m.Schema)
-		}
-		// The decompressed copy, then the restore's write-ahead log, each take about its size.
-		if free := freeBytes(a.Cfg.MetaDir()); free > 0 && free < 2*m.Size+(256<<20) {
-			return fmt.Errorf("not enough free space: restoring needs about %s free (%s now)",
-				views.HumanSize(2*m.Size), views.HumanSize(free))
-		}
-		a.Log.Info("catalog restore started", "provider", prov, "backup", name)
-		tmp := a.Cfg.MetaPath(prov) + ".restore"
-		defer func() {
-			for _, f := range []string{tmp, tmp + "-wal", tmp + "-shm"} {
-				_ = os.Remove(f)
-			}
-		}()
-		err = prebuilt.Download(ctx, prebuilt.LocalClient(src), prebuilt.LocalBase, m, tmp, func(done, total int64) {
-			a.setCatalogPhase(prov, "Importing: reading the backup "+views.HumanSize(done)+" of "+views.HumanSize(total))
-			a.setCatalogProgress(prov, metanode.Progress{Stage: 1, Stages: 1, Label: "restore", Done: done, Total: total})
-		})
-		if err != nil {
-			return err
-		}
-		if err := a.installCatalogDB(ctx, prov, tmp); err != nil {
-			return err
-		}
-		from = "the backup of " + m.BuiltAt.Local().Format("2 Jan 2006 15:04")
 	}
-	// The catalog's last error was about its old content.
+	a.finishImport(ctx, prov, from)
+	return nil
+}
+
+// finishImport records an import: the catalog's last error was about its old content.
+func (a *App) finishImport(ctx context.Context, prov, from string) {
 	_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), "")
-	a.Log.Info("catalog imported", "provider", prov, "from", name)
+	a.Log.Info("catalog imported", "provider", prov, "from", from)
 	msg := "Imported " + from + "; updating from there."
 	if !a.CatalogEnabled(prov) {
 		msg = "Imported " + from + ". The catalog is off: its titles are used, and it updates itself from there once you turn it on in Media providers."
 	}
 	a.setCatalogBackupResult(prov, msg)
-	return nil
 }
 
 // installCatalogDB replaces the content of a catalog's open meta DB with the database file src.

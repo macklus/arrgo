@@ -825,3 +825,38 @@ Decision:
 - At start-up a damaged catalog imports the newest backup or file that can be imported.
 - Prebuilt catalogs (Media providers, setup) still apply their published options: that is installing
   a published catalog by choice, not importing a database.
+
+## 2026-12-25 — Catalog backups in the owner's GitHub repository, as release assets
+
+Context: the catalogs are only for the owner; they want them in a repository of their own, uploaded
+after the updates, and a new installation (setup) importing them, without extra cost or problems.
+Git itself does not carry multi-GB binaries well (100 MB per file, ~2 GB per push, history that
+grows with each full copy), so the owner chose release assets of a private GitHub repository.
+Decision:
+- `internal/kit/ghrelease`: a small client of the REST API (repository check, releases, upload to
+  the `upload_url` GitHub names, publish, delete release + tag, delete asset) and a download client
+  for `prebuilt.Download`: `<base>/<name>` maps to the asset's API address with the token; GitHub's
+  redirect to its storage is followed without it (Go drops Authorization across hosts). Fake for
+  tests in `ghreleasetest`.
+- Credentials: a fine-grained token with Contents: Read and write on that repository only, kept in
+  settings like the other credentials (`catalog.github.*`), never shown or logged. Connecting
+  refuses a public or empty repository and proves the write permission with a draft release that
+  is deleted at once. The token's expiry (`GitHub-Authentication-Token-Expiration`) is stored and
+  warned about two weeks ahead.
+- One release per catalog backup, tag `arrgo-catalog-<provider>-<backup folder>`, its parts plus
+  `manifest.json` (the local backup format; parts now 1 GiB, below the 2 GiB asset limit and small
+  enough to resend). Uploaded as a draft, published when complete, then every other release of
+  that catalog deleted (keep 1, owner's choice): the published release is always whole.
+- When: after a successful update, at most weekly per catalog (`catalog.<prov>.github_pushed`), IMDb
+  included (owner's choice); the newest local backup when current, otherwise a new backup in the
+  catalog's turn. Uploads run outside the catalogs' turn (they only read the backup and take hours);
+  the backup being uploaded is not pruned. A cut upload resumes at start-up
+  (`catalog.<prov>.github_pending`) from the assets already in the draft; each asset is tried three
+  times.
+- Import: `catalogRun.remote` (a tag) downloads and checks the release like a local backup folder
+  (shared `restoreFromParts`) and, like any import, changes no setting. New optional setup step 3
+  (access, language, GitHub, catalogs, library): connect, tick the catalogs found, import in the
+  background; the catalogs step then shows them ticked and indexed, so ticking only turns them on.
+- Rejected: plain git with one force-pushed commit per catalog branch (GitHub's repository and push
+  limits; the complete Open Library does not fit); Git LFS (paid beyond 1 GB on GitHub); an SSH
+  deploy key (releases are an API, the token is what it takes; no git client in the image).
