@@ -41,6 +41,7 @@ Only features that work today are listed here.
 
 ### Sources
 - Every indexer of Jackett at once: its address and API key, then one Torznab indexer (read and searched) or one RSS feed (new releases only) per configured indexer; already added indexers are skipped, so it can be run again. Jackett's single "all" address is refused; an existing one is disabled by the import.
+- Every indexer of Prowlarr at once: as it is in Prowlarr (torrent indexers as Torznab, usenet ones as Newznab, disabled ones disabled) or as RSS feeds; each is then edited, disabled or deleted on its own.
 - Enable or disable any download source from its table, without opening it.
 - Torznab (Jackett, Prowlarr) and Newznab indexers, generic RSS feeds.
 - Web sites read with CSS selectors (custom connectors without code): latest releases, search, release pages, Load all; the site's address is one field, so a site that moves is fixed by changing it.

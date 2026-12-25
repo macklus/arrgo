@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,59 @@ func (s *Server) sourceRoutes(g *echo.Group) {
 		g.GET("/sources/"+k.Type, func(c *echo.Context) error { return s.sourceKindPage(c, k) })
 	}
 	g.POST("/sources/jackett", s.jackettImport)
+	g.POST("/sources/prowlarr", s.prowlarrImport)
+}
+
+// importedSource is one indexer of Jackett or Prowlarr about to become a source.
+type importedSource struct {
+	Title string
+	Tag   string // added to the name when another source has it: "Jackett", "RSS"…
+	Comp  store.Component
+}
+
+// saveImported saves the sources of an import, giving each a name no other source has.
+// failed names the one that could not be saved, with err.
+func (s *Server) saveImported(ctx context.Context, comps []store.Component, list []importedSource) (added int, failed string, err error) {
+	names := map[string]bool{}
+	for _, comp := range comps {
+		names[comp.Name] = true
+	}
+	for _, it := range list {
+		name := it.Title
+		for i := 1; names[name]; i++ {
+			name = fmt.Sprintf("%s (%s)", it.Title, it.Tag)
+			if i > 1 {
+				name = fmt.Sprintf("%s (%s %d)", it.Title, it.Tag, i)
+			}
+		}
+		comp := it.Comp
+		comp.Name = name
+		if comp.Interval == 0 {
+			comp.Interval = int(schedule.Cycle.Seconds())
+		}
+		if _, err := s.App.SaveComponent(ctx, store.TableSources, comp); err != nil {
+			return added, it.Title, err
+		}
+		names[name] = true
+		added++
+	}
+	return added, "", nil
+}
+
+// importCategories are the categories asked in an import form ("2000,5000" when none).
+func importCategories(c *echo.Context) string {
+	cats := strings.Join(strings.Fields(strings.ReplaceAll(c.FormValue("categories"), ",", " ")), ",")
+	if cats == "" {
+		cats = "2000,5000"
+	}
+	return cats
+}
+
+func (s *Server) fetcher() core.Fetcher {
+	if s.B != nil && s.B.Registry != nil {
+		return s.B.Registry.Fetch
+	}
+	return nil
 }
 
 // jackettImport adds every indexer configured in Jackett as a source of its own: a Torznab
@@ -57,16 +111,9 @@ func (s *Server) jackettImport(c *echo.Context) error {
 	if key == "" {
 		return s.redirect(c, back, "Enter the API key of Jackett (top right of its dashboard).")
 	}
-	cats := strings.Join(strings.Fields(strings.ReplaceAll(c.FormValue("categories"), ",", " ")), ",")
-	if cats == "" {
-		cats = "2000,5000"
-	}
-	var f core.Fetcher
-	if s.B != nil && s.B.Registry != nil {
-		f = s.B.Registry.Fetch
-	}
+	cats := importCategories(c)
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	indexers, err := torznab.JackettIndexers(lctx, f, base, key)
+	indexers, err := torznab.JackettIndexers(lctx, s.fetcher(), base, key)
 	cancel()
 	if err != nil {
 		return s.redirect(c, back, err.Error())
@@ -74,10 +121,9 @@ func (s *Server) jackettImport(c *echo.Context) error {
 	if len(indexers) == 0 {
 		return s.redirect(c, back, "Jackett has no indexer configured yet: add them in Jackett first.")
 	}
-	names, have := map[string]bool{}, map[string]bool{}
+	have := map[string]bool{}
 	var all []store.Component // Jackett's "all" address added as a Torznab source
 	for _, comp := range comps {
-		names[comp.Name] = true
 		if !strings.HasPrefix(comp.Get("url"), base+"/") {
 			continue
 		}
@@ -90,21 +136,14 @@ func (s *Server) jackettImport(c *echo.Context) error {
 			have[id] = true
 		}
 	}
-	added, skipped := 0, 0
+	skipped := 0
+	var list []importedSource
 	for _, ix := range indexers {
 		if have[ix.ID] {
 			skipped++
 			continue
 		}
-		tag := ifText(mode == "rss", "RSS", "Jackett")
-		name := ix.Title
-		for i := 1; names[name]; i++ {
-			name = fmt.Sprintf("%s (%s)", ix.Title, tag)
-			if i > 1 {
-				name = fmt.Sprintf("%s (%s %d)", ix.Title, tag, i)
-			}
-		}
-		comp := store.Component{Name: name, Type: mode, Enabled: true, Interval: int(schedule.Cycle.Seconds()), Config: map[string]string{}}
+		comp := store.Component{Type: mode, Enabled: true, Config: map[string]string{}}
 		if mode == "rss" {
 			comp.Config["url"] = torznab.JackettRSSURL(base, ix.ID, key, intList(cats))
 			comp.Config["usenet"] = "false"
@@ -113,11 +152,14 @@ func (s *Server) jackettImport(c *echo.Context) error {
 			comp.Config["api_key"] = key
 			comp.Config["categories"] = cats
 		}
-		if _, err := s.App.SaveComponent(ctx, store.TableSources, comp); err != nil {
-			return s.redirect(c, back, fmt.Sprintf("Added %d indexers; %s failed: %v", added, ix.Title, err))
+		list = append(list, importedSource{Title: ix.Title, Tag: ifText(mode == "rss", "RSS", "Jackett"), Comp: comp})
+	}
+	added, failed, err := s.saveImported(ctx, comps, list)
+	if err != nil {
+		if added > 0 {
+			s.componentsChanged(ctx, store.TableSources)
 		}
-		names[name] = true
-		added++
+		return s.redirect(c, back, fmt.Sprintf("Added %d indexers; %s failed: %v", added, failed, err))
 	}
 	// Every indexer is now a source of its own: the aggregate would read them all a second time.
 	disabled := 0
@@ -143,6 +185,128 @@ func (s *Server) jackettImport(c *echo.Context) error {
 		msg += " Jackett's “all” address is also a source: delete it, or every indexer is read twice."
 	}
 	return s.redirect(c, back, msg)
+}
+
+// prowlarrImport adds every indexer configured in Prowlarr as a source of its own, either as
+// it is in Prowlarr (torrent indexers as Torznab, usenet ones as Newznab, disabled ones
+// disabled) or as RSS feeds. Indexers already added that way are skipped.
+func (s *Server) prowlarrImport(c *echo.Context) error {
+	ctx := c.Request().Context()
+	rss := c.FormValue("mode") == "rss"
+	back := sourcesBack(c, ifText(rss, "rss", "torznab"))
+	base, err := torznab.ProwlarrBase(c.FormValue("url"))
+	if err != nil {
+		return s.redirect(c, back, capitalizeFirst(err.Error())+".")
+	}
+	comps, err := s.App.Components(ctx, store.TableSources)
+	if err != nil {
+		return err
+	}
+	key := strings.TrimSpace(c.FormValue("api_key"))
+	if key == "" {
+		key = prowlarrKey(comps, base)
+	}
+	if key == "" {
+		return s.redirect(c, back, "Enter the API key of Prowlarr (Settings → General → Security in Prowlarr).")
+	}
+	cats := importCategories(c)
+	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	indexers, err := torznab.ProwlarrIndexers(lctx, s.fetcher(), base, key)
+	cancel()
+	if err != nil {
+		return s.redirect(c, back, err.Error())
+	}
+	if len(indexers) == 0 {
+		return s.redirect(c, back, "Prowlarr has no indexer configured yet: add them in Prowlarr first.")
+	}
+	have := map[string]bool{} // "<type>:<id>"
+	for _, comp := range comps {
+		if id := torznab.ProwlarrIndexerOf(base, comp.Get("url")); id > 0 {
+			have[comp.Type+":"+strconv.Itoa(id)] = true
+		}
+	}
+	skipped, torrents, usenets, disabled := 0, 0, 0, 0
+	var list []importedSource
+	for _, ix := range indexers {
+		typ := "rss"
+		if !rss {
+			typ = ifText(ix.Usenet, "newznab", "torznab")
+		}
+		if have[typ+":"+strconv.Itoa(ix.ID)] {
+			skipped++
+			continue
+		}
+		comp := store.Component{Type: typ, Enabled: ix.Enabled, Config: map[string]string{}}
+		if rss {
+			comp.Config["url"] = torznab.ProwlarrRSSURL(base, ix.ID, key, intList(cats))
+			comp.Config["usenet"] = strconv.FormatBool(ix.Usenet)
+		} else {
+			comp.Config["url"] = torznab.ProwlarrTorznabURL(base, ix.ID)
+			comp.Config["api_key"] = key
+			comp.Config["categories"] = cats
+		}
+		if ix.Usenet {
+			usenets++
+		} else {
+			torrents++
+		}
+		if !ix.Enabled {
+			disabled++
+		}
+		list = append(list, importedSource{Title: ix.Name, Tag: ifText(rss, "RSS", "Prowlarr"), Comp: comp})
+	}
+	added, failed, err := s.saveImported(ctx, comps, list)
+	if added > 0 {
+		s.componentsChanged(ctx, store.TableSources)
+		s.Log.Info("prowlarr indexers added", "count", added, "as", ifText(rss, "rss", "origin"), "by", currentUser(c).Username)
+	}
+	if err != nil {
+		return s.redirect(c, back, fmt.Sprintf("Added %d indexers; %s failed: %v", added, failed, err))
+	}
+	var msg string
+	if rss {
+		msg = fmt.Sprintf("Added %d of the %d indexers of Prowlarr as RSS feeds.", added, len(indexers))
+	} else {
+		msg = fmt.Sprintf("Added %d of the %d indexers of Prowlarr: %d torrent indexers as Torznab, %d usenet indexers as Newznab.", added, len(indexers), torrents, usenets)
+	}
+	if disabled > 0 {
+		msg += fmt.Sprintf(" %d are disabled, as they are in Prowlarr: enable them in the tables when you want them read.", disabled)
+	}
+	if skipped > 0 {
+		msg += fmt.Sprintf(" %d were already added.", skipped)
+	}
+	return s.redirect(c, back, msg)
+}
+
+// prowlarrKey is the API key of a source already reading this Prowlarr.
+func prowlarrKey(comps []store.Component, base string) string {
+	for _, c := range comps {
+		if torznab.ProwlarrIndexerOf(base, c.Get("url")) == 0 {
+			continue
+		}
+		if k := c.Get("api_key"); k != "" {
+			return k
+		}
+		if u, err := url.Parse(c.Get("url")); err == nil && u.Query().Get("apikey") != "" {
+			return u.Query().Get("apikey")
+		}
+	}
+	return ""
+}
+
+// prowlarrAddress is the Prowlarr that existing sources read, offered to the import form.
+func prowlarrAddress(comps []store.Component) (base string, hasKey bool) {
+	for _, c := range comps {
+		if c.Type != "torznab" && c.Type != "newznab" && c.Type != "rss" {
+			continue
+		}
+		b, err := torznab.ProwlarrBase(c.Get("url"))
+		if err != nil || torznab.ProwlarrIndexerOf(b, c.Get("url")) == 0 {
+			continue
+		}
+		return b, prowlarrKey(comps, b) != ""
+	}
+	return "", false
 }
 
 // jackettAllRefused is why a Torznab source cannot read Jackett's "all" address.
@@ -257,9 +421,10 @@ func (s *Server) sourceKindPage(c *echo.Context, k views.SourceKind) error {
 		return err
 	}
 	d.Notes = s.sourceNotes(ctx, k.Type)
-	if k.Type == "torznab" || k.Type == "rss" {
+	if k.Type == "torznab" || k.Type == "newznab" || k.Type == "rss" {
 		all, _ := s.App.Components(ctx, store.TableSources)
 		d.JackettURL, d.JackettKey = jackettAddress(all)
+		d.ProwlarrURL, d.ProwlarrKey = prowlarrAddress(all)
 	}
 	return render(c, http.StatusOK, views.SourceTypePage(s.settingsPage(c, "Download sources"), k, d))
 }

@@ -23,7 +23,7 @@ type SourceKind struct {
 // SourceKinds are the kinds of download source, in the order of the tiles.
 var SourceKinds = []SourceKind{
 	{Type: "torznab", Label: "Torznab", Sub: "Jackett, Prowlarr", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
-		About: "Torrent indexers reached through Jackett or Prowlarr. Import every indexer of Jackett at once: each one becomes a source of its own, that you can disable or delete. Prowlarr indexers are added one by one with their Torznab address and API key."},
+		About: "Torrent indexers reached through Jackett or Prowlarr. Import every indexer of Jackett or Prowlarr at once: each one becomes a source of its own, that you can edit, disable or delete."},
 	{Type: "newznab", Label: "Newznab", Sub: "Usenet indexers", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
 		About: "Usenet indexers, with their API address and key. Their releases are NZB files: they are downloaded with SABnzbd or NZBGet."},
 	{Type: "rss", Label: "RSS feed", Sub: "Any feed of releases", AddLabel: "Add feed", Noun: "feed", Nouns: "feeds",
@@ -66,6 +66,9 @@ type Sources struct {
 	// The Jackett that existing sources read, and whether its API key is stored.
 	JackettURL string
 	JackettKey bool
+	// The same for Prowlarr.
+	ProwlarrURL string
+	ProwlarrKey bool
 }
 
 func (d Sources) ofType(typ string) []store.Component {
@@ -173,6 +176,9 @@ templ SourceTypePage(p Page, k SourceKind, d Sources) {
 		}
 		if k.Type == "torznab" || k.Type == "rss" {
 			@jackettImport(p, k, d)
+		}
+		if k.Type == "torznab" || k.Type == "newznab" || k.Type == "rss" {
+			@prowlarrImport(p, k, d)
 		}
 		<section>
 			<div class="toolbar">
@@ -594,6 +600,47 @@ templ jackettImport(p Page, k SourceKind, d Sources) {
 				<span class="hint">Newznab categories read: 2000 movies, 5000 TV, 3000 audio, 7000 books, 1000 consoles, 4000 PC.</span>
 			</label>
 			<p><button type="submit" class="primary">Add every indexer</button> <span class="hint">Indexers already added are skipped: run it again after adding indexers to Jackett.</span></p>
+		</form>
+	</details>
+}
+
+// prowlarrImport adds every indexer of a Prowlarr at once, as they are in Prowlarr (Torznab for
+// torrents, Newznab for usenet) or as RSS feeds.
+templ prowlarrImport(p Page, k SourceKind, d Sources) {
+	<details class="box ppanel jackett" open?={ len(d.Sources) == 0 && k.Type == "newznab" }>
+		<summary><strong>Add every indexer of Prowlarr</strong> <span class="hint">— one source per indexer configured in Prowlarr</span></summary>
+		<form method="post" action="/settings/sources/prowlarr">
+			@csrfField(p)
+			<input type="hidden" name="back" value={ "/settings/sources/" + k.Type }/>
+			<div class="row2">
+				<label>
+					Prowlarr address
+					<input name="url" value={ d.ProwlarrURL } placeholder="http://prowlarr:9696" required/>
+					<span class="hint">Its address, or the Torznab address of one of its indexers.</span>
+				</label>
+				<label>
+					API key
+					<input type="password" name="api_key" autocomplete="off" required?={ !d.ProwlarrKey } placeholder={ ifElse(d.ProwlarrKey, "stored (leave empty to keep)", "") }/>
+					<span class="hint">Settings → General → Security in Prowlarr.</span>
+				</label>
+			</div>
+			<fieldset>
+				<legend>Add each indexer as</legend>
+				<label>
+					<input type="radio" name="mode" value="origin" checked?={ k.Type != "rss" }/>
+					<strong>As in Prowlarr</strong> <span class="hint">— torrent indexers as Torznab, usenet ones as Newznab; disabled ones stay disabled. Read and searched (recommended)</span>
+				</label>
+				<label>
+					<input type="radio" name="mode" value="rss" checked?={ k.Type == "rss" }/>
+					<strong>RSS feed</strong> <span class="hint">— only its new releases are read; it is never searched, so older releases are not found</span>
+				</label>
+			</fieldset>
+			<label>
+				Categories
+				<input name="categories" value="2000,5000"/>
+				<span class="hint">Newznab categories read: 2000 movies, 5000 TV, 3000 audio, 7000 books, 1000 consoles, 4000 PC.</span>
+			</label>
+			<p><button type="submit" class="primary">Add every indexer</button> <span class="hint">Indexers already added are skipped: run it again after adding indexers to Prowlarr.</span></p>
 		</form>
 	</details>
 }

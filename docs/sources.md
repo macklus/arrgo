@@ -79,7 +79,7 @@ limited to its type (a movie is looked up among movies only).
 
 | Field | Meaning |
 | --- | --- |
-| URL | The Torznab/Newznab endpoint. arrgo appends `api` when the URL does not end in `/api`. Jackett: `http://jackett:9117/api/v2.0/indexers/<id or all>/results/torznab/`. Prowlarr: `http://prowlarr:9696/<id>/api`. |
+| URL | The Torznab/Newznab endpoint. arrgo appends `api` when the URL does not end in `/api`. Jackett: `http://jackett:9117/api/v2.0/indexers/<id or all>/results/torznab/`. Prowlarr: `http://prowlarr:9696/<id>/api` (or import them all, see below). |
 | API key | The indexer's (or Jackett's/Prowlarr's) API key. |
 | Categories | Comma separated categories polled: `2000` movies, `5000` TV, `3000` audio, `7000` books (sub-categories like `2040` also work). |
 | Media kind | Forces the kind of every item; empty guesses it from the category and the title. |
@@ -111,6 +111,23 @@ Jackett source exists, its address and key are remembered (leave the key empty).
 Jackett's `all` address cannot be added as a Torznab source: it reads every indexer as one source,
 which cannot be disabled or deleted indexer by indexer. A source that already reads it is disabled
 by the import (Torznab mode), so nothing is read twice; delete it when you no longer need it.
+
+### Every indexer of Prowlarr at once
+
+The Torznab, Newznab and RSS pages have **Add every indexer of Prowlarr**: enter the address of
+Prowlarr (`http://prowlarr:9696`, with its URL base if it has one, or the Torznab address of any of
+its indexers) and its API key (Settings → General → Security in Prowlarr), and choose:
+
+- **As in Prowlarr** (recommended): each torrent indexer becomes a **Torznab** source and each usenet
+  indexer a **Newznab** source, at `http://prowlarr:9696/<id>/api`, read and searched. Indexers
+  disabled in Prowlarr are added disabled.
+- **RSS feed**: one feed per indexer (an empty search of its newest releases in the categories
+  given, with the key in the address); usenet feeds are marked as NZB.
+
+arrgo lists the indexers with Prowlarr's API (`/api/v1/indexer`). Indexers already added the same
+way are skipped, so run it again after adding indexers to Prowlarr; a name another source already
+has gets "(Prowlarr)" or "(RSS)". Once one Prowlarr source exists, its address and key are
+remembered (leave the key empty).
 
 Each source in the table of its kind has **Disable** / **Enable**: a disabled source is no longer
 read nor searched, and what it indexed stays. **Delete** removes it with what it indexed.
@@ -171,7 +188,8 @@ Any RSS feed whose items link to `.torrent` files, magnets or NZBs. RSS feeds ca
 they only feed the index on every poll. Tick **Items are NZB files** for usenet feeds.
 
 The RSS page also has **Add every indexer of Jackett** (see above), with **RSS feed** chosen: one
-feed per Jackett indexer, the same address as Jackett's **Copy RSS Feed**.
+feed per Jackett indexer, the same address as Jackett's **Copy RSS Feed**. **Add every indexer of
+Prowlarr** does the same for Prowlarr.
 
 ## Polling, errors and back-off
 

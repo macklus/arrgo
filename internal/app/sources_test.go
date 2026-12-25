@@ -183,3 +183,90 @@ func TestJackettImport(t *testing.T) {
 		t.Fatalf("rss feeds %+v", feeds)
 	}
 }
+
+// Every indexer of a Prowlarr is added at once, as it is in Prowlarr (torrent → Torznab,
+// usenet → Newznab, disabled stays disabled) or as RSS feeds; running it again adds only what
+// is new.
+func TestProwlarrImport(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	prowlarr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/indexer" {
+			if r.Header.Get("X-Api-Key") != "pk" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			io.WriteString(w, `[{"id":1,"name":"1337x","enable":true,"protocol":"torrent","privacy":"public"},`+
+				`{"id":2,"name":"NZBgeek","enable":true,"protocol":"usenet","privacy":"private"},`+
+				`{"id":3,"name":"Old tracker","enable":false,"protocol":"torrent","privacy":"public"}]`)
+			return
+		}
+		io.WriteString(w, `<?xml version="1.0"?><rss version="2.0"><channel></channel></rss>`)
+	}))
+	defer prowlarr.Close()
+	a, err := New(ctx, testConfig(t), slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.Start(ctx)
+	srv := httptest.NewServer(a.Web)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	w.setup()
+
+	for _, page := range []string{"torznab", "newznab", "rss"} {
+		if _, _, p := w.get("/settings/sources/" + page); !strings.Contains(p, "Add every indexer of Prowlarr") {
+			t.Fatalf("no Prowlarr import on the %s page: %s", page, p)
+		}
+	}
+	w.post("/settings/sources/prowlarr", url.Values{"url": {prowlarr.URL}, "api_key": {"bad"}, "mode": {"origin"}})
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "Prowlarr refused the API key") {
+		t.Fatalf("bad key: %s", p)
+	}
+	if _, loc, _ := w.post("/settings/sources/prowlarr", url.Values{"url": {prowlarr.URL + "/indexers"}, "api_key": {"pk"}, "mode": {"origin"},
+		"back": {"/settings/sources/newznab"}}); loc != "/settings/sources/newznab" {
+		t.Fatalf("import goes to %q", loc)
+	}
+	_, _, p := w.get("/settings/sources/newznab")
+	if !strings.Contains(p, "Added 3 of the 3 indexers of Prowlarr: 2 torrent indexers as Torznab, 1 usenet indexers as Newznab.") ||
+		!strings.Contains(p, "1 are disabled, as they are in Prowlarr") || !strings.Contains(p, "NZBgeek") {
+		t.Fatalf("after import: %s", p)
+	}
+	byName := map[string]store.Component{}
+	comps, _ := a.Repo.Components(ctx, store.TableSources)
+	for _, c := range comps {
+		byName[c.Name] = c
+	}
+	if c := byName["1337x"]; c.Type != "torznab" || !c.Enabled || c.Get("url") != prowlarr.URL+"/1/api" || c.Get("api_key") != "pk" {
+		t.Fatalf("1337x %+v", c)
+	}
+	if c := byName["NZBgeek"]; c.Type != "newznab" || c.Get("url") != prowlarr.URL+"/2/api" {
+		t.Fatalf("NZBgeek %+v", c)
+	}
+	if c := byName["Old tracker"]; c.Type != "torznab" || c.Enabled {
+		t.Fatalf("a disabled indexer must be imported disabled: %+v", c)
+	}
+	// The stored address and key are offered again, and a second run adds nothing.
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, `value="`+prowlarr.URL+`"`) || !strings.Contains(p, "stored (leave empty to keep)") {
+		t.Fatalf("stored Prowlarr not offered: %s", p)
+	}
+	w.post("/settings/sources/prowlarr", url.Values{"url": {prowlarr.URL}, "mode": {"origin"}})
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "Added 0 of the 3") || !strings.Contains(p, "3 were already added") {
+		t.Fatalf("second import: %s", p)
+	}
+	// As RSS feeds: names already taken get "(RSS)", usenet feeds are marked as NZB.
+	w.post("/settings/sources/prowlarr", url.Values{"url": {prowlarr.URL}, "mode": {"rss"}})
+	comps, _ = a.Repo.Components(ctx, store.TableSources)
+	feeds := map[string]store.Component{}
+	for _, c := range comps {
+		if c.Type == "rss" {
+			feeds[c.Name] = c
+		}
+	}
+	if len(feeds) != 3 || !strings.Contains(feeds["1337x (RSS)"].Get("url"), "apikey=pk") || feeds["NZBgeek (RSS)"].Get("usenet") != "true" ||
+		feeds["1337x (RSS)"].Get("usenet") != "false" {
+		t.Fatalf("rss feeds %+v", feeds)
+	}
+}

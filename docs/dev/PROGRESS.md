@@ -561,6 +561,9 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Calendar releases only of the chosen countries (series by origin), saved as they come (`TestCalendarReleases`, `TestCalendarCountriesKept`)
 - [x] Update button on the calendar and the home page: the period shown, without cache, with its progress on the home page (`TestReleaseDatesByCountry`)
 - [x] Debug mode off: the catalogs it cut are indexed again from scratch; their tiles say "(debug mode)" (`TestDebugModeStopsCatalogs`)
+- [x] Faster home page: running catalogs only (`CatalogActivity`), cached title counts, calendar episodes in one query (`TestEpisodesAiring`)
+- [x] qBittorrent 5 login (204 No Content) accepted; 403 explained as a ban (`TestLoginQbittorrent5`)
+- [x] Add every indexer of Prowlarr, as in Prowlarr (Torznab/Newznab, enabled state) or as RSS feeds (`TestProwlarrImport`, `TestProwlarrIndexers`)
 
 ### How to test (download sources)
 
@@ -568,6 +571,10 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 2. **+ Add account** with the application and phone, enter the code (and the two-step password).
 3. **+ Add channel**: choose the account, paste the channel; the channels table shows the account.
 4. Add a second account and try to delete the first one: refused while it reads channels.
+5. Torznab page → **Add every indexer of Prowlarr**: `http://prowlarr:9696` and its API key, *As in
+   Prowlarr* → torrent indexers appear on the Torznab page, usenet ones on the Newznab page, the ones
+   disabled in Prowlarr disabled. Run it again: "already added". Then with *RSS feed* on the RSS page.
+6. qBittorrent 5: Settings → Download clients → qBittorrent → **Test** with the right password passes.
 
 ## Status
 

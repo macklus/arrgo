@@ -729,3 +729,42 @@ shown first. A group is shown for a kind that is enabled or has metadata provide
 neither, has library items matching the query. Five titles per group; a kind's tab asks for ten
 (`only=1`). When a new query replaces the dropdown, groups still loading are dropped by htmx
 (their element is gone). The full results page (`/search`) is unchanged.
+
+## 2026-12-25 — Faster home page
+
+Context: the home page took long to load.
+Decision:
+- The *Indexing* section (refreshed every 5 s) and the dashboard used `CatalogInfo`, the whole
+  Media providers tab, only to find the running catalogs; that counted the titles of every meta DB
+  (`SELECT kind, count(*) … GROUP BY kind`, millions of rows in IMDb and Open Library) on every
+  request. They now use `CatalogActivity`, which describes only the catalogs running or waiting.
+- Title counts are cached per catalog (`catalogRunner.counts`): an idle catalog's count is reused
+  until its `last_sync` changes, a running one's for 30 s; the end of a sync drops it. The Media
+  providers tab benefits too.
+- The calendar read every episode of every series (one query per series); `App.EpisodesAiring`
+  reads only the episodes airing in the period, in one query.
+- A running local copy of a live provider (TVmaze, AniList…) is now listed in *Indexing* too.
+
+## 2026-12-25 — qBittorrent 5 login
+
+qBittorrent 5.x answers a good login with `204 No Content` (and a bad one with `401`), where 4.x
+answered `200 Ok.` / `200 Fails.`; arrgo only accepted 200, so correct credentials were "refused".
+Any 2xx without `Fails.` is now a success; 403 on login says the address is banned after too many
+failures (qBittorrent's own protection), not that the password is wrong.
+
+## 2026-12-25 — Every indexer of Prowlarr at once
+
+Context: the owner wants each feed of Jackett or Prowlarr imported as an RSS feed or as it is at the
+origin, then edited, enabled and disabled where each kind is managed.
+Decision: **Add every indexer of Prowlarr** on the Torznab, Newznab and RSS pages
+(`POST /settings/sources/prowlarr`). Prowlarr's `/api/v1/indexer` takes the API key (unlike
+Jackett's JSON API) and gives each indexer's id, name, protocol and enabled state. *As in Prowlarr*
+adds torrent indexers as Torznab and usenet ones as Newznab at `<base>/<id>/api`, disabled ones
+disabled; *RSS feed* adds `<base>/<id>/api?t=search&cat=…&apikey=…`, usenet feeds marked as NZB.
+An indexer is skipped when a source of the target type already points at `<base>/<id>/`; taken names
+get "(Prowlarr)" / "(RSS)". The address and key of an existing Prowlarr source are offered again
+(the key also from an RSS address). The naming and saving is shared with the Jackett import
+(`saveImported`). Jackett keeps its own form: its indexers have no enabled state to copy and are all
+torrent indexers.
+Rejected: detecting Jackett or Prowlarr from one address field (two requests per import and
+confusing errors when neither answers).

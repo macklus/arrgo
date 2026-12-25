@@ -105,7 +105,8 @@ You need three things configured once (all in **Settings**, admin only):
    alternative titles or runtimes. See [media providers](catalogs.md).
 2. **Download sources → Torznab.** Open **Add every indexer of Jackett**, enter `http://jackett:9117`
    and Jackett's API key: each indexer of Jackett becomes a source of its own, that you can disable or
-   delete. See [sources](sources.md).
+   delete. With Prowlarr, use **Add every indexer of Prowlarr** (`http://prowlarr:9696` and its API
+   key) the same way. See [sources](sources.md).
 3. **Download clients → qBittorrent.** URL, username and password of the WebUI, and the save path
    *as qBittorrent sees it* (`/data/downloads/torrent` when it mounts `/data` like arrgo). See
    [download clients](download-clients.md).
