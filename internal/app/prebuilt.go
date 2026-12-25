@@ -53,7 +53,7 @@ func (a *App) installPrebuilt(ctx context.Context, def catalogDef) error {
 		return fmt.Errorf("the prebuilt catalog was built by a newer arrgo (schema %s): update arrgo", m.Schema)
 	}
 	// The download, then the restore's write-ahead log, each take about the database's size.
-	if free := freeBytes(a.Cfg.ConfigDir); free > 0 && free < 2*m.Size+(256<<20) {
+	if free := freeBytes(a.Cfg.MetaDir()); free > 0 && free < 2*m.Size+(256<<20) {
 		return fmt.Errorf("not enough free space: the prebuilt catalog needs about %s free (%s now)",
 			views.HumanSize(2*m.Size), views.HumanSize(free))
 	}

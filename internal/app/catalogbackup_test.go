@@ -15,6 +15,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
 	"github.com/macklus/arrgo/internal/kit/config"
+	"github.com/macklus/arrgo/internal/store"
 )
 
 // A catalog is backed up apart from app.db and restored into an instance that lost its
@@ -84,15 +85,22 @@ func TestCatalogBackupRestore(t *testing.T) {
 		t.Fatal("automatic backups not saved")
 	}
 
-	// A new /config (app.db and catalogs lost), the same backup folder.
+	// A new /config (app.db and catalogs lost), the same backup folder. Importing changes only
+	// the catalog's titles: it stays off, with its own options, and is not updated.
 	b, err := New(ctx, conf(), log, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
 	b.ctx = ctx
-	if rows := b.CatalogBackups(ctx).Rows; len(rows) != 1 || rows[0].Catalog.Indexed() || len(rows[0].Backups) != 1 {
-		t.Fatalf("backups seen by the new instance %+v", rows)
+	var row *struct{ backups int }
+	for _, r := range b.CatalogBackups(ctx).Rows {
+		if r.Catalog.Provider == "musicbrainz" {
+			row = &struct{ backups int }{len(r.Backups)}
+		}
+	}
+	if row == nil || row.backups != 1 {
+		t.Fatalf("backups seen by the new instance: %+v", row)
 	}
 	if err := b.RestoreCatalog("musicbrainz", "nope"); err == nil {
 		t.Fatal("unknown backup restored")
@@ -105,17 +113,64 @@ func TestCatalogBackupRestore(t *testing.T) {
 	if got := db.Count(ctx)["music"]; got != n {
 		t.Fatalf("restored %d titles, want %d (%s)", got, n, b.Repo.Setting(ctx, "catalog.musicbrainz.backup_result", ""))
 	}
-	if !b.CatalogEnabled("musicbrainz") || b.Repo.Setting(ctx, "catalog.musicbrainz.albums_only", "") != "true" {
-		t.Fatal("catalog options not restored")
+	if b.CatalogEnabled("musicbrainz") || b.Repo.Setting(ctx, "catalog.musicbrainz.albums_only", "") != "" {
+		t.Fatal("importing a catalog changed the app's settings")
 	}
-	if db.State(ctx, "dump") != dumps.MBDump || db.State(ctx, "last_sync") < lastSync {
+	if db.State(ctx, "dump") != dumps.MBDump || db.State(ctx, "last_sync") != lastSync {
 		t.Fatal("sync state not restored")
 	}
 	dumps.Mu.Lock()
 	downloads, asked := dumps.Calls[dumpPath], dumps.Calls["/mb/LATEST"]
 	dumps.Mu.Unlock()
-	if downloads != 1 || asked < 2 {
-		t.Fatalf("after the restore the catalog must update from the backup: dump downloaded %d times, LATEST asked %d", downloads, asked)
+	if downloads != 1 || asked != 1 {
+		t.Fatalf("a catalog that is off must not be updated: dump %d, LATEST %d", downloads, asked)
+	}
+	// Turned on by the owner, it updates from the backup instead of downloading the dump again.
+	_ = b.SaveCatalog(ctx, "musicbrainz", true, nil)
+	if err := b.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, b, "musicbrainz")
+	dumps.Mu.Lock()
+	downloads, asked = dumps.Calls[dumpPath], dumps.Calls["/mb/LATEST"]
+	dumps.Mu.Unlock()
+	if downloads != 1 || asked != 2 || db.Count(ctx)["music"] != n {
+		t.Fatalf("the update must go on from the backup: dump downloaded %d times, LATEST asked %d", downloads, asked)
+	}
+
+	// A plain database file of the provider, dropped in its folder, is imported too; one of
+	// another provider is refused.
+	mbDir := filepath.Join(backups, "musicbrainz")
+	if err := store.Backup(ctx, a.MetaDBs["musicbrainz"].R, filepath.Join(mbDir, "meta-musicbrainz.db")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Backup(ctx, a.MetaDBs["imdb"].R, filepath.Join(mbDir, "wrong.db")); err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	e.ctx = ctx
+	files := map[string]string{}
+	for _, f := range e.catalogBackups("musicbrainz") {
+		if f.File {
+			files[f.Name] = f.Problem
+		}
+	}
+	if len(files) != 2 || files["meta-musicbrainz.db"] != "" || files["wrong.db"] != "a database of imdb" {
+		t.Fatalf("database files %v", files)
+	}
+	if err := e.RestoreCatalog("musicbrainz", "wrong.db"); err == nil {
+		t.Fatal("an IMDb database imported as MusicBrainz")
+	}
+	if err := e.RestoreCatalog("musicbrainz", "meta-musicbrainz.db"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, e, "musicbrainz")
+	if got := e.MetaDBs["musicbrainz"].Count(ctx)["music"]; got != n || e.MetaDBs["musicbrainz"].State(ctx, "dump") != dumps.MBDump {
+		t.Fatalf("database file imported %d titles (%s)", got, e.Repo.Setting(ctx, "catalog.musicbrainz.backup_result", ""))
 	}
 
 	// A damaged catalog database: arrgo starts, moves it aside and restores the backup.

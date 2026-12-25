@@ -38,8 +38,19 @@ func Open(ctx context.Context, path, provider string, kinds []core.MediaKind) (*
 	if err != nil {
 		return nil, err
 	}
-	return &DB{DB: db, Provider: provider, Kinds_: kinds}, nil
+	d := &DB{DB: db, Provider: provider, Kinds_: kinds}
+	// The provider is written inside, so a database file imported later can be checked.
+	if d.State(ctx, StateProvider) == "" {
+		if err := d.SetState(ctx, StateProvider, provider); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	return d, nil
 }
+
+// StateProvider is the state key holding the provider a catalog database belongs to.
+const StateProvider = "provider"
 
 // Record is one line of a metadata pack.
 type Record struct {

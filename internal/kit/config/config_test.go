@@ -65,3 +65,15 @@ func TestEnsureDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCatalogDirApart(t *testing.T) {
+	c := Defaults()
+	c.ConfigDir = "/config"
+	if c.MetaPath("imdb") != "/config/meta/meta-imdb.db" || c.CatalogBackupDir() != "/config/backups/catalogs" {
+		t.Fatalf("defaults %s %s", c.MetaPath("imdb"), c.CatalogBackupDir())
+	}
+	c.Catalog.Dir, c.Backup.CatalogDir = "/catalogs", "/backup/catalogs"
+	if c.MetaPath("imdb") != "/catalogs/meta-imdb.db" || c.CatalogBackupDir() != "/backup/catalogs" {
+		t.Fatalf("apart %s %s", c.MetaPath("imdb"), c.CatalogBackupDir())
+	}
+}

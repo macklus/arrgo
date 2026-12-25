@@ -613,7 +613,7 @@ func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapsho
 
 // CatalogInfo is the Media providers tab.
 func (a *App) CatalogInfo(ctx context.Context) views.Providers {
-	out := views.Providers{FreeBytes: freeBytes(a.Cfg.ConfigDir), TMDBKeySource: func() string { _, s := a.tmdbKey(); return s }(),
+	out := views.Providers{FreeBytes: freeBytes(a.Cfg.MetaDir()), TMDBKeySource: func() string { _, s := a.tmdbKey(); return s }(),
 		TMDBKeySet: a.Repo.Setting(ctx, SettingTMDBKey, "") != ""}
 	snap := a.catalogSnapshot()
 	var copies []views.Catalog

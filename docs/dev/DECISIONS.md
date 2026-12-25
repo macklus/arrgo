@@ -803,3 +803,25 @@ Decision:
 - Rejected: a plain file copy (needs arrgo stopped or risks a torn copy under WAL); the SQLite backup
   API to a file (same speed, but the copy keeps the free pages); moving the catalogs to another
   volume by default (they already are apart from app.db; the backups are what must survive a disk).
+
+## 2026-12-25 — Catalogs as pure metadata: importing never touches the app (amends the previous entry)
+
+Context: the owner wants to import a provider's database without importing anything of their
+configuration: a clean split between "my app" and "metadata databases".
+Decision:
+- A backup carries no setting (the manifest's `filters` stay empty for backups); importing replaces
+  only the meta DB's content and clears the catalog's last error (status about the old content).
+  It no longer sets the options nor enables the catalog. An enabled catalog syncs right after
+  (incremental from the imported state); one that is off stays off: its titles are used by the
+  lookups as with any meta DB, and it updates from there once turned on.
+- Plain database files: a `*.db` dropped in `<backup.catalog_dir>/<provider>/` is listed and can be
+  imported (`prebuilt.Restore` straight from it). It is checked read-only first: meta schema,
+  `entities` table, a known migration, `last_sync` set, and the provider. Each meta DB now stamps its
+  provider in `meta_state` (`metadb.StateProvider`) when opened, so a file of another provider is
+  refused; files older than the stamp are accepted (the folder names the provider) and stamped on
+  import.
+- `catalog.dir` (default `/config/meta`) puts the catalogs on a volume of their own; free space
+  for prebuilt installs and imports is measured there. Existing installs keep `/config/meta`.
+- At start-up a damaged catalog imports the newest backup or file that can be imported.
+- Prebuilt catalogs (Media providers, setup) still apply their published options: that is installing
+  a published catalog by choice, not importing a database.

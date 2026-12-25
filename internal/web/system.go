@@ -110,10 +110,10 @@ func (s *Server) catalogRestore(c *echo.Context) error {
 		return echo.ErrNotFound
 	}
 	if err := cs.RestoreCatalog(c.Param("prov"), c.FormValue("name")); err != nil {
-		return s.redirect(c, catalogBackupsBack, "Cannot restore: "+err.Error()+".")
+		return s.redirect(c, catalogBackupsBack, "Cannot import: "+err.Error()+".")
 	}
 	s.Log.Info("catalog restore asked", "provider", c.Param("prov"), "backup", c.FormValue("name"), "by", currentUser(c).Username)
-	return s.redirect(c, catalogBackupsBack, "Restoring in the background; the catalog then updates itself from the time of the backup.")
+	return s.redirect(c, catalogBackupsBack, "Importing in the background; your settings do not change. The home page shows its progress.")
 }
 
 func (s *Server) catalogBackupAuto(c *echo.Context) error {

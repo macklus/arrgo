@@ -19,6 +19,7 @@ type CatalogBackups struct {
 type CatalogBackupRow struct {
 	Catalog Catalog
 	Message string // result of the last backup or restore
+	Folder  string // where its backups are, and where database files to import are dropped
 	Backups []CatalogBackup
 }
 
@@ -30,6 +31,8 @@ type CatalogBackup struct {
 	Items    int
 	Size     int64 // database bytes
 	Packed   int64 // bytes on disk
+	File     bool   // a database file dropped in the folder, not a backup
+	Problem  string // why it cannot be imported ("" = it can)
 }
 
 // BackupRow is one backup file.
@@ -95,9 +98,13 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 	<section id="catalog-backups">
 		<h2>Local catalogs</h2>
 		<p>
-			The local catalogs of Media providers are databases of their own, apart from app.db, and take hours to download again.
-			A backup keeps a catalog with the point it was updated to: restored, it updates itself from there.
+			The local catalogs of Media providers are metadata databases of their own, apart from app.db, and take hours to download again.
+			A backup holds only the catalog's titles and the point it was updated to, nothing of your settings; importing one replaces only the catalog's content,
+			and an enabled catalog then updates itself from there.
+		</p>
+		<p>
 			Backups are written to <code>{ cb.Dir }</code> ({ fmt.Sprint(cb.Keep) } per catalog); point <code>backup.catalog_dir</code> at another disk to survive the loss of this one.
+			To import a catalog from elsewhere, copy its backup folder or its <code>meta-&lt;provider&gt;.db</code> file into that catalog's folder below.
 		</p>
 		<form method="post" action="/settings/backups/catalogs/auto">
 			@csrfField(p)
@@ -108,15 +115,16 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 			<button type="submit">Save</button>
 		</form>
 		if len(cb.Rows) == 0 {
-			<p class="hint">No catalog is indexed yet.</p>
+			<p class="hint">No local catalog.</p>
 		} else {
 			<table>
-				<thead><tr><th>Catalog</th><th>Updated to</th><th>Backups</th><th></th></tr></thead>
+				<thead><tr><th>Catalog</th><th>Updated to</th><th>Backups and files to import</th><th></th></tr></thead>
 				<tbody>
 					for _, r := range cb.Rows {
 						<tr>
 							<td>
 								<strong>{ r.Catalog.Label }</strong>
+								<br/><small class="hint"><code>{ r.Folder }</code></small>
 								if r.Catalog.Running {
 									<br/><span class="hint">{ ifElse(r.Catalog.Phase != "", r.Catalog.Phase, "Running") }</span>
 								}
@@ -137,13 +145,22 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 								}
 								for _, b := range r.Backups {
 									<div>
-										{ when(b.At) } · { humanBytes(b.Packed) } · { thousands(b.Items) } titles
-										<form method="post" action={ templ.SafeURL("/settings/backups/catalogs/" + r.Catalog.Provider + "/restore") } style="display: inline"
-											data-confirm={ "Replace the " + r.Catalog.Label + " catalog with this backup? It then updates itself from " + when(b.LastSync) + "." }>
-											@csrfField(p)
-											<input type="hidden" name="name" value={ b.Name }/>
-											<button type="submit" disabled?={ r.Catalog.Running }>Restore</button>
-										</form>
+										if b.File {
+											<code>{ b.Name }</code> · { humanBytes(b.Size) }
+										} else {
+											{ when(b.At) } · { humanBytes(b.Packed) } · { thousands(b.Items) } titles
+										}
+										if b.Problem != "" {
+											· <span class="hint">cannot be imported: { b.Problem }</span>
+										} else {
+											· updated to { when(b.LastSync) }
+											<form method="post" action={ templ.SafeURL("/settings/backups/catalogs/" + r.Catalog.Provider + "/restore") } style="display: inline"
+												data-confirm={ "Replace the titles of the " + r.Catalog.Label + " catalog with " + ifElse(b.File, b.Name, "this backup") + "? Your settings do not change." }>
+												@csrfField(p)
+												<input type="hidden" name="name" value={ b.Name }/>
+												<button type="submit" disabled?={ r.Catalog.Running }>Import</button>
+											</form>
+										}
 									</div>
 								}
 							</td>

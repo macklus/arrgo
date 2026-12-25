@@ -176,7 +176,10 @@ type Config struct {
 		MusicBrainzTypes        string  `yaml:"musicbrainz_types"`         // release group types kept, comma separated ("" = all)
 		OpenLibraryRequireCover bool    `yaml:"openlibrary_require_cover"` // only works with a cover
 		PrebuiltURL             string  `yaml:"prebuilt_url"`              // releases holding the prebuilt catalogs ("" = off)
-		Autostart               string  `yaml:"autostart"`                 // catalogs enabled and indexed at start-up, comma separated (prebuilt when published)
+		// Dir holds the local catalogs (meta-<provider>.db), apart from the app's own state:
+		// they can live on a volume of their own ("" = /config/meta).
+		Dir       string `yaml:"dir"`
+		Autostart string `yaml:"autostart"` // catalogs enabled and indexed at start-up, comma separated (prebuilt when published)
 		// LiveProviders connects the live providers that need no key from the first start,
 		// and their local copies index by themselves (false: connect them by hand).
 		LiveProviders bool `yaml:"live_providers"`
@@ -399,9 +402,17 @@ func (c Config) CatalogBackupDir() string {
 	return filepath.Join(c.ConfigDir, "backups", "catalogs")
 }
 
-// MetaPath is the path of a metadata pack database.
+// MetaDir is the folder of the local catalogs.
+func (c Config) MetaDir() string {
+	if c.Catalog.Dir != "" {
+		return c.Catalog.Dir
+	}
+	return filepath.Join(c.ConfigDir, "meta")
+}
+
+// MetaPath is the path of a local catalog's database.
 func (c Config) MetaPath(name string) string {
-	return filepath.Join(c.ConfigDir, "meta", "meta-"+name+".db")
+	return filepath.Join(c.MetaDir(), "meta-"+name+".db")
 }
 
 // EnsureDirs creates the /config and /data layout.
@@ -410,6 +421,9 @@ func (c Config) EnsureDirs() error {
 		if err := os.MkdirAll(filepath.Join(c.ConfigDir, d), 0o750); err != nil {
 			return fmt.Errorf("create %s: %w", d, err)
 		}
+	}
+	if err := os.MkdirAll(c.MetaDir(), 0o750); err != nil {
+		return fmt.Errorf("create %s: %w", c.MetaDir(), err)
 	}
 	for _, d := range []string{"downloads/torrent", "downloads/usenet", "downloads/telegram", "downloads/http",
 		"media/movies", "media/tv", "media/music", "media/books", ".tmp/unpack", ".recycle"} {

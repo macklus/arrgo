@@ -53,6 +53,7 @@ images:
 backup:
   keep: 7                # daily app.db backups kept in /config/backups
   catalog_dir: ""        # backups of the local catalogs ("" = /config/backups/catalogs; another disk is safer)
+                         # (the catalogs themselves: catalog.dir, "" = /config/meta)
   catalog_keep: 1        # backups kept per catalog (each is about a third of the catalog's size)
 
 login:

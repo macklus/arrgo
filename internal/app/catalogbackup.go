@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/catalog/metanode"
 	"github.com/macklus/arrgo/internal/catalog/prebuilt"
 	"github.com/macklus/arrgo/internal/store"
@@ -23,16 +25,18 @@ import (
 // with zstd into <catalog_dir>/<provider>/<time>/ with a manifest, in the prebuilt catalogs'
 // format. The sync state (last_sync, the dump or dataset read, the changes day) lives inside
 // the meta DB, so a restored catalog updates itself from the moment it was backed up instead
-// of downloading everything again. The catalog options travel in the manifest.
+// of downloading everything again.
+//
+// A catalog database is only metadata: a backup carries nothing of the app (no settings, no
+// options), and importing one (a backup, or a plain meta-<provider>.db dropped in the
+// provider's folder) only replaces the catalog's content. Whether the catalog is enabled and
+// its options stay as the owner set them.
 
 // SettingCatalogBackupAuto turns on a backup of each catalog after its updates, at most weekly.
 const SettingCatalogBackupAuto = "catalog.backup_auto"
 
 // catalogAutoBackupEvery is the least time between two automatic backups of a catalog.
 const catalogAutoBackupEvery = 7 * 24 * time.Hour
-
-// catalogOptionNames are the catalog options kept in app.db that a backup carries.
-var catalogOptionNames = []string{"min_votes", "min_popularity", "albums_only", "require_cover"}
 
 // backupStamp names a backup folder; sorting the names sorts them by time.
 const backupStamp = "20060102-150405.000"
@@ -50,22 +54,25 @@ func (a *App) CatalogBackups(ctx context.Context) views.CatalogBackups {
 		}
 	}
 	for _, c := range all {
-		row := views.CatalogBackupRow{Catalog: c, Message: a.Repo.Setting(ctx, catalogKey(c.Provider, "backup_result"), "")}
+		row := views.CatalogBackupRow{Catalog: c, Message: a.Repo.Setting(ctx, catalogKey(c.Provider, "backup_result"), ""),
+			Folder: filepath.Join(out.Dir, c.Provider)}
 		row.Backups = a.catalogBackups(c.Provider)
-		if !c.Indexed() && len(row.Backups) == 0 {
-			continue
-		}
 		out.Rows = append(out.Rows, row)
 	}
 	return out
 }
 
-// catalogBackups lists the complete backups of a catalog, newest first.
+// catalogBackups lists what can be imported into a catalog, newest first: its complete
+// backups and the database files dropped in its folder.
 func (a *App) catalogBackups(prov string) []views.CatalogBackup {
 	dir := filepath.Join(a.Cfg.CatalogBackupDir(), prov)
 	entries, _ := os.ReadDir(dir)
 	var out []views.CatalogBackup
 	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".db") {
+			out = append(out, a.catalogFile(prov, filepath.Join(dir, e.Name())))
+			continue
+		}
 		if !e.IsDir() || strings.HasSuffix(e.Name(), ".partial") {
 			continue
 		}
@@ -85,8 +92,68 @@ func (a *App) catalogBackups(prov string) []views.CatalogBackup {
 		}
 		out = append(out, b)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
+	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out
+}
+
+// catalogFile describes a database file dropped in a catalog's folder, and why it cannot be
+// imported (Problem) when it is not a database of that provider this arrgo can read.
+func (a *App) catalogFile(prov, path string) views.CatalogBackup {
+	b := views.CatalogBackup{Name: filepath.Base(path), File: true}
+	if st, err := os.Stat(path); err == nil {
+		b.At, b.Size, b.Packed = st.ModTime(), st.Size(), st.Size()
+	}
+	f, err := inspectCatalogFile(path)
+	switch {
+	case err != nil:
+		b.Problem = "not a catalog database"
+	case f.provider != "" && f.provider != prov:
+		b.Problem = "a database of " + f.provider
+	case !f.schemaKnown:
+		b.Problem = "written by a newer arrgo: update arrgo"
+	case f.lastSync == 0:
+		b.Problem = "its first indexing never finished"
+	default:
+		b.LastSync = time.Unix(f.lastSync, 0)
+	}
+	return b
+}
+
+type catalogFileInfo struct {
+	provider    string // "" in databases older than the provider stamp
+	lastSync    int64
+	schemaKnown bool
+}
+
+// inspectCatalogFile reads, without changing it, what a catalog database file says of itself.
+func inspectCatalogFile(path string) (catalogFileInfo, error) {
+	var f catalogFileInfo
+	db, err := sql.Open(store.Driver, "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return f, err
+	}
+	defer db.Close()
+	var schema string
+	if err := db.QueryRow(`SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1`).Scan(&schema); err != nil {
+		return f, err
+	}
+	var one int
+	if err := db.QueryRow(`SELECT 1 FROM entities LIMIT 1`).Scan(&one); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return f, err
+	}
+	state := func(key string) string {
+		var v string
+		db.QueryRow(`SELECT value FROM meta_state WHERE key = ?`, key).Scan(&v)
+		return v
+	}
+	f.provider = state(metadb.StateProvider)
+	f.lastSync, _ = strconv.ParseInt(state("last_sync"), 10, 64)
+	migrations, err := store.MigrationFiles("meta")
+	if err != nil {
+		return f, err
+	}
+	f.schemaKnown = slices.Contains(migrations, schema)
+	return f, nil
 }
 
 func readManifest(dir string) (prebuilt.Manifest, error) {
@@ -110,11 +177,15 @@ func (a *App) BackUpCatalog(prov string) error {
 	return a.startCatalog(prov, catalogRun{backup: true})
 }
 
-// RestoreCatalog replaces a catalog with one of its backups in the background, then updates it
-// from the moment it was backed up.
+// RestoreCatalog replaces a catalog's content with one of its backups or database files in the
+// background; an enabled catalog then updates itself from the moment it was backed up.
 func (a *App) RestoreCatalog(prov, name string) error {
-	if !slices.ContainsFunc(a.catalogBackups(prov), func(b views.CatalogBackup) bool { return b.Name == name }) {
+	i := slices.IndexFunc(a.catalogBackups(prov), func(b views.CatalogBackup) bool { return b.Name == name })
+	if i < 0 {
 		return errors.New("no such backup")
+	}
+	if p := a.catalogBackups(prov)[i].Problem; p != "" {
+		return errors.New("it cannot be imported: " + p)
 	}
 	a.setCatalogBackupResult(prov, "")
 	return a.startCatalog(prov, catalogRun{restore: name})
@@ -173,18 +244,12 @@ func (a *App) backUpCatalog(ctx context.Context, def catalogDef) (string, error)
 	for k, n := range db.Count(ctx) {
 		items[string(k)] = n
 	}
-	opts := map[string]string{}
-	for _, name := range catalogOptionNames {
-		if v := a.Repo.Setting(ctx, catalogKey(prov, name), ""); v != "" {
-			opts[name] = v
-		}
-	}
 	migrations, err := store.MigrationFiles("meta")
 	if err != nil || len(migrations) == 0 {
 		return "", fmt.Errorf("meta migrations: %v", err)
 	}
 	m, err := prebuilt.PackWith(copyPath, work, "meta-"+prov+".db.zst.", prebuilt.Manifest{Provider: prov,
-		Schema: migrations[len(migrations)-1], BuiltAt: now, LastSync: lastSync, Items: items, Filters: opts},
+		Schema: migrations[len(migrations)-1], BuiltAt: now, LastSync: lastSync, Items: items},
 		prebuilt.PackOptions{Progress: func(done, total int64) {
 			a.setCatalogPhase(prov, "Backing up: compressing "+views.HumanSize(done)+" of "+views.HumanSize(total))
 			a.setCatalogProgress(prov, metanode.Progress{Stage: 1, Stages: 1, Label: "backup", Done: done, Total: total})
@@ -252,71 +317,100 @@ func (a *App) autoBackUpCatalog(ctx context.Context, def catalogDef) {
 	}
 }
 
-// restoreCatalog checks a backup and replaces the content of the catalog's meta DB with it
-// (readers keep the old content until it commits), then restores its options and enables it.
+// restoreCatalog checks a backup (or a database file) and replaces the content of the catalog's
+// meta DB with it; readers keep the old content until it commits. Nothing of the app changes:
+// the catalog stays enabled or not, with its options.
 func (a *App) restoreCatalog(ctx context.Context, def catalogDef, name string) error {
 	prov := def.Provider
-	dir := filepath.Join(a.Cfg.CatalogBackupDir(), prov, name)
-	a.setCatalogPhase(prov, "Restoring: checking the backup…")
-	m, err := prebuilt.FetchManifest(ctx, prebuilt.LocalClient(dir), prebuilt.LocalBase)
-	if err != nil {
-		return err
-	}
-	if m.Provider != prov {
-		return fmt.Errorf("the backup is of %q", m.Provider)
-	}
-	migrations, err := store.MigrationFiles("meta")
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(migrations, m.Schema) {
-		return fmt.Errorf("the backup was written by a newer arrgo (schema %s): update arrgo", m.Schema)
-	}
-	// The decompressed copy, then the restore's write-ahead log, each take about its size.
-	if free := freeBytes(a.Cfg.ConfigDir); free > 0 && free < 2*m.Size+(256<<20) {
-		return fmt.Errorf("not enough free space: restoring needs about %s free (%s now)",
-			views.HumanSize(2*m.Size), views.HumanSize(free))
-	}
-	a.Log.Info("catalog restore started", "provider", prov, "backup", name)
-	tmp := a.Cfg.MetaPath(prov) + ".restore"
-	defer func() {
-		for _, f := range []string{tmp, tmp + "-wal", tmp + "-shm"} {
-			_ = os.Remove(f)
+	src := filepath.Join(a.Cfg.CatalogBackupDir(), prov, name)
+	a.setCatalogPhase(prov, "Importing: checking "+name+"…")
+	var from string // what the message says was imported
+	if strings.HasSuffix(name, ".db") {
+		b := a.catalogFile(prov, src)
+		if b.Problem != "" {
+			return errors.New(name + " cannot be imported: " + b.Problem)
 		}
-	}()
-	err = prebuilt.Download(ctx, prebuilt.LocalClient(dir), prebuilt.LocalBase, m, tmp, func(done, total int64) {
-		a.setCatalogPhase(prov, "Restoring: reading the backup "+views.HumanSize(done)+" of "+views.HumanSize(total))
-		a.setCatalogProgress(prov, metanode.Progress{Stage: 1, Stages: 1, Label: "restore", Done: done, Total: total})
-	})
-	if err != nil {
-		return err
+		// The restore's write-ahead log takes about the database's size.
+		if free := freeBytes(a.Cfg.MetaDir()); free > 0 && free < b.Size+(256<<20) {
+			return fmt.Errorf("not enough free space: importing needs about %s free (%s now)", views.HumanSize(b.Size), views.HumanSize(free))
+		}
+		a.Log.Info("catalog import started", "provider", prov, "file", name)
+		if err := a.installCatalogDB(ctx, prov, src); err != nil {
+			return err
+		}
+		from = name
+	} else {
+		m, err := prebuilt.FetchManifest(ctx, prebuilt.LocalClient(src), prebuilt.LocalBase)
+		if err != nil {
+			return err
+		}
+		if m.Provider != prov {
+			return fmt.Errorf("the backup is of %q", m.Provider)
+		}
+		migrations, err := store.MigrationFiles("meta")
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(migrations, m.Schema) {
+			return fmt.Errorf("the backup was written by a newer arrgo (schema %s): update arrgo", m.Schema)
+		}
+		// The decompressed copy, then the restore's write-ahead log, each take about its size.
+		if free := freeBytes(a.Cfg.MetaDir()); free > 0 && free < 2*m.Size+(256<<20) {
+			return fmt.Errorf("not enough free space: restoring needs about %s free (%s now)",
+				views.HumanSize(2*m.Size), views.HumanSize(free))
+		}
+		a.Log.Info("catalog restore started", "provider", prov, "backup", name)
+		tmp := a.Cfg.MetaPath(prov) + ".restore"
+		defer func() {
+			for _, f := range []string{tmp, tmp + "-wal", tmp + "-shm"} {
+				_ = os.Remove(f)
+			}
+		}()
+		err = prebuilt.Download(ctx, prebuilt.LocalClient(src), prebuilt.LocalBase, m, tmp, func(done, total int64) {
+			a.setCatalogPhase(prov, "Importing: reading the backup "+views.HumanSize(done)+" of "+views.HumanSize(total))
+			a.setCatalogProgress(prov, metanode.Progress{Stage: 1, Stages: 1, Label: "restore", Done: done, Total: total})
+		})
+		if err != nil {
+			return err
+		}
+		if err := a.installCatalogDB(ctx, prov, tmp); err != nil {
+			return err
+		}
+		from = "the backup of " + m.BuiltAt.Local().Format("2 Jan 2006 15:04")
 	}
-	a.setCatalogPhase(prov, "Restoring: installing the backup…")
+	// The catalog's last error was about its old content.
+	_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), "")
+	a.Log.Info("catalog imported", "provider", prov, "from", name)
+	msg := "Imported " + from + "; updating from there."
+	if !a.CatalogEnabled(prov) {
+		msg = "Imported " + from + ". The catalog is off: its titles are used, and it updates itself from there once you turn it on in Media providers."
+	}
+	a.setCatalogBackupResult(prov, msg)
+	return nil
+}
+
+// installCatalogDB replaces the content of a catalog's open meta DB with the database file src.
+func (a *App) installCatalogDB(ctx context.Context, prov, src string) error {
+	a.setCatalogPhase(prov, "Importing: installing…")
 	db := a.MetaDBs[prov]
-	if err := prebuilt.Restore(ctx, db.W, tmp); err != nil {
+	if err := prebuilt.Restore(ctx, db.W, src); err != nil {
 		return fmt.Errorf("install: %w", err)
 	}
 	if err := store.Migrate(ctx, db.W, "meta"); err != nil {
 		return err
 	}
+	if db.State(ctx, metadb.StateProvider) == "" { // older than the provider stamp
+		_ = db.SetState(ctx, metadb.StateProvider, prov)
+	}
 	_, _ = db.W.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
-	ctx = context.WithoutCancel(ctx) // the catalog is installed: its settings follow
-	for k, v := range m.Filters {
-		if slices.Contains(catalogOptionNames, k) {
-			_ = a.Repo.SetSetting(ctx, catalogKey(prov, k), v)
-		}
-	}
-	_ = a.Repo.SetSetting(ctx, catalogKey(prov, "error"), "")
-	if err := a.Repo.SetSetting(ctx, catalogKey(prov, "enabled"), "true"); err != nil {
-		return err
-	}
-	a.Log.Info("catalog restored", "provider", prov, "backup", name, "items", m.Items)
-	a.setCatalogBackupResult(prov, "Restored the backup of "+m.BuiltAt.Local().Format("2 Jan 2006 15:04")+"; updating from there.")
 	return nil
 }
 
 // catalogUpdateBlocked says why a restored catalog is not updated at once ("" = it is).
 func (a *App) catalogUpdateBlocked(def catalogDef) string {
+	if !a.CatalogEnabled(def.Provider) {
+		return "turned off"
+	}
 	if a.Repo.DebugLimit(context.Background()) > 0 {
 		return "debug mode"
 	}
@@ -344,15 +438,17 @@ func moveAsideBroken(path string) (string, error) {
 }
 
 // recoverBrokenCatalogs runs at start-up for the catalogs moved aside because they did not
-// open: the newest backup is restored, and the catalog updates itself from there. Without a
+// open: the newest backup (or database file) that can be imported is, and an enabled catalog
+// updates itself from there. Without a
 // backup the catalog gets an error, so it is not downloaded again until an admin asks.
 func (a *App) recoverBrokenCatalogs(ctx context.Context) {
 	for prov, moved := range a.brokenCatalogs {
-		if bs := a.catalogBackups(prov); len(bs) > 0 {
+		bs := a.catalogBackups(prov)
+		if i := slices.IndexFunc(bs, func(b views.CatalogBackup) bool { return b.Problem == "" }); i >= 0 {
 			_ = a.Repo.SetSetting(ctx, catalogKey(prov, "error"), "")
-			err := a.RestoreCatalog(prov, bs[0].Name)
+			err := a.RestoreCatalog(prov, bs[i].Name)
 			if err == nil {
-				a.Log.Warn("damaged catalog: restoring its newest backup", "provider", prov, "backup", bs[0].Name)
+				a.Log.Warn("damaged catalog: restoring its newest backup", "provider", prov, "backup", bs[i].Name)
 				continue
 			}
 			a.Log.Error("damaged catalog: its backup could not be restored", "provider", prov, "err", err)
