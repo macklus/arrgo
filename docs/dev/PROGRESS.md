@@ -564,6 +564,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Faster home page: running catalogs only (`CatalogActivity`), cached title counts, calendar episodes in one query (`TestEpisodesAiring`)
 - [x] qBittorrent 5 login (204 No Content) accepted; 403 explained as a ban (`TestLoginQbittorrent5`)
 - [x] Add every indexer of Prowlarr, as in Prowlarr (Torznab/Newznab, enabled state) or as RSS feeds (`TestProwlarrImport`, `TestProwlarrIndexers`)
+- [x] Local catalog backups: back up / restore in Settings → Backups, weekly automatic option, restore updates from the backup's sync state; damaged catalog moved aside and restored at start-up (`TestCatalogBackupRestore`)
 
 ### How to test (download sources)
 
@@ -575,6 +576,10 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
    Prowlarr* → torrent indexers appear on the Torznab page, usenet ones on the Newznab page, the ones
    disabled in Prowlarr disabled. Run it again: "already added". Then with *RSS feed* on the RSS page.
 6. qBittorrent 5: Settings → Download clients → qBittorrent → **Test** with the right password passes.
+7. Catalog backups: with a catalog indexed, Settings → Backups → **Back up now** (progress on the
+   home page), then **Restore**: same titles, and the update that follows does not download the dump
+   again. Stop arrgo, overwrite `/config/meta/meta-<provider>.db` with garbage, start it: it starts,
+   the file is kept as `.broken-…` and the backup is restored.
 
 ## Status
 

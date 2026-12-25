@@ -42,9 +42,12 @@ type Manifest struct {
 	BuiltAt  time.Time         `json:"built_at"`
 	Items    map[string]int    `json:"items"`   // kind → records
 	Filters  map[string]string `json:"filters"` // catalog options the database was built with
-	Size     int64             `json:"size"`    // database bytes
-	SHA256   string            `json:"sha256"`  // of the database
-	Parts    []Part            `json:"parts"`   // the zstd stream of the database, in order
+	// LastSync is the catalog's last_sync (unix seconds) when it is a local backup: the
+	// catalog updates itself from there once restored.
+	LastSync int64  `json:"last_sync,omitempty"`
+	Size     int64  `json:"size"`   // database bytes
+	SHA256   string `json:"sha256"` // of the database
+	Parts    []Part `json:"parts"`  // the zstd stream of the database, in order
 }
 
 // Part is one file of the compressed database.
@@ -59,8 +62,24 @@ type Part struct {
 // prefix unique to the build, so publishing a new build never changes the parts an older
 // manifest lists while someone downloads them.
 func Pack(dbPath, dir, prefix string, m Manifest, partSize int64) (Manifest, error) {
+	return PackWith(dbPath, dir, prefix, m, PackOptions{PartSize: partSize, Level: zstd.SpeedBetterCompression})
+}
+
+// PackOptions tune PackWith.
+type PackOptions struct {
+	PartSize int64             // 0 = PartSize
+	Level    zstd.EncoderLevel // 0 = zstd.SpeedDefault (fast, for local backups)
+	Progress Progress          // database bytes read of its size
+}
+
+// PackWith is Pack with a compression level and progress.
+func PackWith(dbPath, dir, prefix string, m Manifest, o PackOptions) (Manifest, error) {
+	partSize := o.PartSize
 	if partSize <= 0 {
 		partSize = PartSize
+	}
+	if o.Level == 0 {
+		o.Level = zstd.SpeedDefault
 	}
 	in, err := os.Open(dbPath)
 	if err != nil {
@@ -71,12 +90,21 @@ func Pack(dbPath, dir, prefix string, m Manifest, partSize int64) (Manifest, err
 		return m, err
 	}
 	pw := &partWriter{dir: dir, prefix: prefix, max: partSize}
-	enc, err := zstd.NewWriter(pw, zstd.WithEncoderLevel(zstd.SpeedBetterCompression))
+	enc, err := zstd.NewWriter(pw, zstd.WithEncoderLevel(o.Level))
 	if err != nil {
 		return m, err
 	}
 	sum := sha256.New()
-	n, err := io.Copy(enc, io.TeeReader(in, sum))
+	var src io.Reader = io.TeeReader(in, sum)
+	if o.Progress != nil {
+		total := int64(0)
+		if st, err := in.Stat(); err == nil {
+			total = st.Size()
+		}
+		var done int64
+		src = io.TeeReader(src, countWriter(func(n int64) { done += n; o.Progress(done, total) }))
+	}
+	n, err := io.Copy(enc, src)
 	if err != nil {
 		enc.Close()
 		pw.close()
@@ -323,3 +351,14 @@ func Restore(ctx context.Context, w *sql.DB, src string) error {
 		return b.Finish()
 	})
 }
+
+// LocalClient reads a manifest and its parts from a folder on disk, so a local backup is
+// checked and installed like a published catalog: use it with the base LocalBase.
+func LocalClient(dir string) *http.Client {
+	t := &http.Transport{}
+	t.RegisterProtocol("file", http.NewFileTransport(http.Dir(dir)))
+	return &http.Client{Transport: t}
+}
+
+// LocalBase is the base address to use with LocalClient.
+const LocalBase = "file://local"

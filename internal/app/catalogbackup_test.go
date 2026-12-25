@@ -1,0 +1,159 @@
+package app
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
+	"github.com/macklus/arrgo/internal/kit/config"
+)
+
+// A catalog is backed up apart from app.db and restored into an instance that lost its
+// /config: same titles, same options, and its update goes on from the backup instead of
+// downloading the dump again. A catalog database that does not open is moved aside at
+// start-up and its backup restored; without a backup it waits for an admin.
+func TestCatalogBackupRestore(t *testing.T) {
+	dumps := metanodetest.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	backups := t.TempDir() // another disk
+	conf := func() config.Config {
+		c := testConfig(t)
+		c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+		c.Backup.CatalogDir = backups
+		return c
+	}
+	dumpPath := "/mb/" + dumps.MBDump + "/release-group.tar.xz"
+
+	a, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx = ctx
+	if err := a.BackUpCatalog("musicbrainz"); err == nil {
+		t.Fatal("a catalog never indexed was backed up")
+	}
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, map[string]string{"albums_only": "true"})
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
+	lastSync := a.MetaDBs["musicbrainz"].State(ctx, "last_sync")
+	if n == 0 || lastSync == "" {
+		t.Fatalf("not indexed: %d", n)
+	}
+
+	// From the Backups page.
+	a.Start(ctx)
+	srv := httptest.NewServer(a.Web)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	w.setup()
+	if _, _, p := w.get("/settings/backups"); !strings.Contains(p, "Local catalogs") || !strings.Contains(p, `action="/settings/backups/catalogs/musicbrainz"`) {
+		t.Fatalf("backups page: %s", p)
+	}
+	w.post("/settings/backups/catalogs/musicbrainz", url.Values{})
+	waitCatalog(t, a, "musicbrainz")
+	// A second backup replaces the first one (backup.catalog_keep: 1).
+	if err := a.BackUpCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	bs := a.catalogBackups("musicbrainz")
+	if len(bs) != 1 || bs[0].Items != n || bs[0].LastSync.IsZero() {
+		t.Fatalf("backups %+v (%s)", bs, a.Repo.Setting(ctx, "catalog.musicbrainz.backup_result", ""))
+	}
+	if _, _, p := w.get("/settings/backups"); !strings.Contains(p, "Restore") || !strings.Contains(p, "Backed up") {
+		t.Fatalf("backups page after backup: %s", p)
+	}
+	w.post("/settings/backups/catalogs/auto", url.Values{"auto": {"on"}})
+	if a.Repo.Setting(ctx, SettingCatalogBackupAuto, "") != "true" {
+		t.Fatal("automatic backups not saved")
+	}
+
+	// A new /config (app.db and catalogs lost), the same backup folder.
+	b, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.ctx = ctx
+	if rows := b.CatalogBackups(ctx).Rows; len(rows) != 1 || rows[0].Catalog.Indexed() || len(rows[0].Backups) != 1 {
+		t.Fatalf("backups seen by the new instance %+v", rows)
+	}
+	if err := b.RestoreCatalog("musicbrainz", "nope"); err == nil {
+		t.Fatal("unknown backup restored")
+	}
+	if err := b.RestoreCatalog("musicbrainz", bs[0].Name); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, b, "musicbrainz")
+	db := b.MetaDBs["musicbrainz"]
+	if got := db.Count(ctx)["music"]; got != n {
+		t.Fatalf("restored %d titles, want %d (%s)", got, n, b.Repo.Setting(ctx, "catalog.musicbrainz.backup_result", ""))
+	}
+	if !b.CatalogEnabled("musicbrainz") || b.Repo.Setting(ctx, "catalog.musicbrainz.albums_only", "") != "true" {
+		t.Fatal("catalog options not restored")
+	}
+	if db.State(ctx, "dump") != dumps.MBDump || db.State(ctx, "last_sync") < lastSync {
+		t.Fatal("sync state not restored")
+	}
+	dumps.Mu.Lock()
+	downloads, asked := dumps.Calls[dumpPath], dumps.Calls["/mb/LATEST"]
+	dumps.Mu.Unlock()
+	if downloads != 1 || asked < 2 {
+		t.Fatalf("after the restore the catalog must update from the backup: dump downloaded %d times, LATEST asked %d", downloads, asked)
+	}
+
+	// A damaged catalog database: arrgo starts, moves it aside and restores the backup.
+	cfg := conf()
+	os.MkdirAll(filepath.Join(cfg.ConfigDir, "meta"), 0o750)
+	os.WriteFile(cfg.MetaPath("musicbrainz"), []byte("this is not a database, it is long enough to be read as one"), 0o600)
+	c, err := New(ctx, cfg, log, "test")
+	if err != nil {
+		t.Fatalf("a damaged catalog keeps arrgo from starting: %v", err)
+	}
+	defer c.Close()
+	c.ctx = ctx
+	_ = c.SaveCatalog(ctx, "musicbrainz", true, nil)
+	c.recoverBrokenCatalogs(ctx)
+	waitCatalog(t, c, "musicbrainz")
+	if got := c.MetaDBs["musicbrainz"].Count(ctx)["music"]; got != n {
+		t.Fatalf("damaged catalog not restored: %d titles", got)
+	}
+	if moved, _ := filepath.Glob(cfg.MetaPath("musicbrainz") + ".broken-*"); len(moved) != 1 {
+		t.Fatalf("damaged file not kept aside: %v", moved)
+	}
+
+	// Without a backup it is not downloaded again by itself.
+	cfg = conf()
+	cfg.Backup.CatalogDir = t.TempDir()
+	os.MkdirAll(filepath.Join(cfg.ConfigDir, "meta"), 0o750)
+	os.WriteFile(cfg.MetaPath("musicbrainz"), []byte("this is not a database, it is long enough to be read as one"), 0o600)
+	d, err := New(ctx, cfg, log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.ctx = ctx
+	_ = d.SaveCatalog(ctx, "musicbrainz", true, nil)
+	_ = d.Repo.SetSetting(ctx, "catalog.musicbrainz.first", "index")
+	d.recoverBrokenCatalogs(ctx)
+	d.resumeCatalogs(ctx)
+	if d.catalogRunning("musicbrainz") || !strings.Contains(d.Repo.Setting(ctx, "catalog.musicbrainz.error", ""), "damaged") {
+		t.Fatal("a damaged catalog without backup must wait for an admin")
+	}
+}

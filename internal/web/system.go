@@ -22,6 +22,9 @@ func (s *Server) systemRoutes(admin *echo.Group, api *echo.Group) {
 	admin.POST("/health", s.healthRun)
 	admin.GET("/backups", s.backupsPage)
 	admin.GET("/backups/:name", s.backupDownload)
+	admin.POST("/backups/catalogs/auto", s.catalogBackupAuto)
+	admin.POST("/backups/catalogs/:prov", s.catalogBackup)
+	admin.POST("/backups/catalogs/:prov/restore", s.catalogRestore)
 	api.GET("/system/status", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{"version": s.Version, "started_at": started.UTC().Format(time.RFC3339),
 			"uptime_seconds": int(time.Since(started).Seconds())})
@@ -78,7 +81,51 @@ func (s *Server) backupsPage(c *echo.Context) error {
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name > rows[j].Name })
-	return render(c, http.StatusOK, views.BackupsPage(s.settingsPage(c, "Backups"), s.B.BackupDir, rows))
+	var cb views.CatalogBackups
+	if cs := s.catalogs(); cs != nil {
+		cb = cs.CatalogBackups(c.Request().Context())
+	}
+	return render(c, http.StatusOK, views.BackupsPage(s.settingsPage(c, "Backups"), s.B.BackupDir, rows, cb))
+}
+
+const catalogBackupsBack = "/settings/backups#catalog-backups"
+
+// catalogBackup starts a backup of a local catalog.
+func (s *Server) catalogBackup(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	if err := cs.BackUpCatalog(c.Param("prov")); err != nil {
+		return s.redirect(c, catalogBackupsBack, "Cannot back up: "+err.Error()+".")
+	}
+	s.Log.Info("catalog backup asked", "provider", c.Param("prov"), "by", currentUser(c).Username)
+	return s.redirect(c, catalogBackupsBack, "Backing up in the background: the home page shows its progress.")
+}
+
+// catalogRestore replaces a local catalog with one of its backups.
+func (s *Server) catalogRestore(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	if err := cs.RestoreCatalog(c.Param("prov"), c.FormValue("name")); err != nil {
+		return s.redirect(c, catalogBackupsBack, "Cannot restore: "+err.Error()+".")
+	}
+	s.Log.Info("catalog restore asked", "provider", c.Param("prov"), "backup", c.FormValue("name"), "by", currentUser(c).Username)
+	return s.redirect(c, catalogBackupsBack, "Restoring in the background; the catalog then updates itself from the time of the backup.")
+}
+
+func (s *Server) catalogBackupAuto(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	on := formBool(c, "auto")
+	if err := cs.SetCatalogBackupAuto(c.Request().Context(), on); err != nil {
+		return err
+	}
+	return s.redirect(c, catalogBackupsBack, ifText(on, "Catalogs are backed up after their updates, at most once a week.", "Automatic catalog backups are off."))
 }
 
 func (s *Server) backupDownload(c *echo.Context) error {

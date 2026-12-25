@@ -7,6 +7,31 @@ import (
 	"github.com/macklus/arrgo/internal/kit/health"
 )
 
+// CatalogBackups is the catalogs section of the Backups page.
+type CatalogBackups struct {
+	Dir  string
+	Auto bool // a backup after each update, at most weekly
+	Keep int
+	Rows []CatalogBackupRow
+}
+
+// CatalogBackupRow is one catalog with its backups, newest first.
+type CatalogBackupRow struct {
+	Catalog Catalog
+	Message string // result of the last backup or restore
+	Backups []CatalogBackup
+}
+
+// CatalogBackup is one backup of a catalog.
+type CatalogBackup struct {
+	Name     string
+	At       time.Time
+	LastSync time.Time // the catalog was up to date to here: it updates itself from there
+	Items    int
+	Size     int64 // database bytes
+	Packed   int64 // bytes on disk
+}
+
 // BackupRow is one backup file.
 type BackupRow struct {
 	Name string
@@ -37,7 +62,7 @@ templ HealthPage(p Page, res []health.Check, at time.Time) {
 	}
 }
 
-templ BackupsPage(p Page, dir string, rows []BackupRow) {
+templ BackupsPage(p Page, dir string, rows []BackupRow, cb CatalogBackups) {
 	@layout(p) {
 		@backToSettings()
 		<p>Backups of app.db are written every day to <code>{ dir }</code>. See the documentation to restore one.</p>
@@ -61,5 +86,77 @@ templ BackupsPage(p Page, dir string, rows []BackupRow) {
 			<p>No backups yet.</p>
 		}
 		<p><small>{ fmt.Sprint(len(rows)) } backups kept.</small></p>
+		@catalogBackups(p, cb)
 	}
+}
+
+// catalogBackups backs up and restores the local catalogs, which live apart from app.db.
+templ catalogBackups(p Page, cb CatalogBackups) {
+	<section id="catalog-backups">
+		<h2>Local catalogs</h2>
+		<p>
+			The local catalogs of Media providers are databases of their own, apart from app.db, and take hours to download again.
+			A backup keeps a catalog with the point it was updated to: restored, it updates itself from there.
+			Backups are written to <code>{ cb.Dir }</code> ({ fmt.Sprint(cb.Keep) } per catalog); point <code>backup.catalog_dir</code> at another disk to survive the loss of this one.
+		</p>
+		<form method="post" action="/settings/backups/catalogs/auto">
+			@csrfField(p)
+			<label>
+				<input type="checkbox" name="auto" checked?={ cb.Auto }/>
+				Back up each catalog after its updates, at most once a week
+			</label>
+			<button type="submit">Save</button>
+		</form>
+		if len(cb.Rows) == 0 {
+			<p class="hint">No catalog is indexed yet.</p>
+		} else {
+			<table>
+				<thead><tr><th>Catalog</th><th>Updated to</th><th>Backups</th><th></th></tr></thead>
+				<tbody>
+					for _, r := range cb.Rows {
+						<tr>
+							<td>
+								<strong>{ r.Catalog.Label }</strong>
+								if r.Catalog.Running {
+									<br/><span class="hint">{ ifElse(r.Catalog.Phase != "", r.Catalog.Phase, "Running") }</span>
+								}
+								if r.Message != "" {
+									<br/><span class="hint" role="status">{ r.Message }</span>
+								}
+							</td>
+							<td>
+								if r.Catalog.Indexed() {
+									{ when(r.Catalog.LastSync) }
+								} else {
+									<span class="hint">Not indexed</span>
+								}
+							</td>
+							<td>
+								if len(r.Backups) == 0 {
+									<span class="hint">None yet</span>
+								}
+								for _, b := range r.Backups {
+									<div>
+										{ when(b.At) } · { humanBytes(b.Packed) } · { thousands(b.Items) } titles
+										<form method="post" action={ templ.SafeURL("/settings/backups/catalogs/" + r.Catalog.Provider + "/restore") } style="display: inline"
+											data-confirm={ "Replace the " + r.Catalog.Label + " catalog with this backup? It then updates itself from " + when(b.LastSync) + "." }>
+											@csrfField(p)
+											<input type="hidden" name="name" value={ b.Name }/>
+											<button type="submit" disabled?={ r.Catalog.Running }>Restore</button>
+										</form>
+									</div>
+								}
+							</td>
+							<td>
+								<form method="post" action={ templ.SafeURL("/settings/backups/catalogs/" + r.Catalog.Provider) }>
+									@csrfField(p)
+									<button type="submit" disabled?={ r.Catalog.Running || !r.Catalog.Indexed() }>Back up now</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</section>
 }

@@ -52,6 +52,8 @@ images:
 
 backup:
   keep: 7                # daily app.db backups kept in /config/backups
+  catalog_dir: ""        # backups of the local catalogs ("" = /config/backups/catalogs; another disk is safer)
+  catalog_keep: 1        # backups kept per catalog (each is about a third of the catalog's size)
 
 login:
   max_attempts: 10       # failed logins per IP and window

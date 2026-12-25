@@ -108,6 +108,9 @@ type App struct {
 	Load     *load.Guard
 	catalogs catalogRunner
 	liveErrs liveErrors
+	// brokenCatalogs are the meta DBs that did not open at start-up, moved aside (provider →
+	// where); Start restores their newest backup.
+	brokenCatalogs map[string]string
 }
 
 // New opens the databases and builds every component. Close releases them.
@@ -172,8 +175,22 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		"musicbrainz": {core.KindMusic}, "openlibrary": {core.KindBook},
 		"tvmaze": {core.KindTV}, "anilist": {core.KindTV, core.KindMovie}, "libretro": {core.KindGame}} {
 		if a.MetaDBs[prov], err = metadb.Open(ctx, cfg.MetaPath(prov), prov, kinds); err != nil {
-			a.Close()
-			return nil, err
+			// A damaged catalog must not keep arrgo from starting: it is moved aside and an
+			// empty one takes its place, restored from its backup by Start.
+			moved, merr := moveAsideBroken(cfg.MetaPath(prov))
+			if merr != nil {
+				a.Close()
+				return nil, fmt.Errorf("catalog %s: %w (and it could not be moved aside: %v)", prov, err, merr)
+			}
+			log.Error("catalog database damaged: moved aside", "provider", prov, "err", err, "moved_to", moved)
+			if a.MetaDBs[prov], err = metadb.Open(ctx, cfg.MetaPath(prov), prov, kinds); err != nil {
+				a.Close()
+				return nil, err
+			}
+			if a.brokenCatalogs == nil {
+				a.brokenCatalogs = map[string]string{}
+			}
+			a.brokenCatalogs[prov] = moved
 		}
 	}
 	a.MetaTMDB = a.MetaDBs["tmdb"]
@@ -426,6 +443,7 @@ func (a *App) Start(ctx context.Context) {
 		a.Feeds.Run(ctx, time.Duration(a.Cfg.Metadata.FeedSyncMin)*time.Minute)
 	})
 	schedule.Go(ctx, a.Log, "import lists", func(ctx context.Context) { a.Lists.Run(ctx, schedule.Cycle) })
+	a.recoverBrokenCatalogs(ctx)
 	a.resumeCatalogs(ctx)
 	a.ReindexLimitedCatalogs(ctx)
 	go schedule.Every(ctx, schedule.Cycle, a.updateCatalogs)

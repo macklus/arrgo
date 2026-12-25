@@ -209,7 +209,7 @@ func (a *App) catalogSource(prov string) metanode.Source {
 
 // StartCatalog runs a sync of a provider's catalog in the background: the first full
 // indexing, or an update. It fails when one is already running or the catalog is off.
-func (a *App) StartCatalog(prov string) error { return a.startCatalog(prov, false) }
+func (a *App) StartCatalog(prov string) error { return a.startCatalog(prov, catalogRun{}) }
 
 // StartCatalogPrebuilt downloads the provider's prebuilt catalog in the background and
 // installs it, then the catalog updates itself as usual. When the download fails the
@@ -218,18 +218,34 @@ func (a *App) StartCatalogPrebuilt(prov string) error {
 	if d, ok := catalogDefOf(prov); !ok || d.Prebuilt == nil || a.Cfg.Catalog.PrebuiltURL == "" {
 		return errors.New("no prebuilt catalog is published for this provider")
 	}
-	return a.startCatalog(prov, true)
+	return a.startCatalog(prov, catalogRun{prebuilt: true})
 }
 
-func (a *App) startCatalog(prov string, prebuilt bool) error {
+// catalogRun is what a catalog run does: a sync (the default), first installing the prebuilt
+// catalog or a local backup, or only a backup.
+type catalogRun struct {
+	prebuilt bool   // install the prebuilt catalog first
+	restore  string // install this local backup first (its folder name)
+	backup   bool   // only write a backup, no sync
+}
+
+func (a *App) startCatalog(prov string, run catalogRun) error {
 	def, ok := catalogDefOf(prov)
 	if !ok || a.MetaDBs[prov] == nil {
 		return fmt.Errorf("unknown provider %q", prov)
 	}
-	if !a.CatalogEnabled(prov) {
+	prebuilt := run.prebuilt
+	switch {
+	case run.backup:
+		if a.MetaDBs[prov].State(context.Background(), "last_sync") == "" {
+			return errors.New("the catalog has not finished its first indexing: there is nothing to back up yet")
+		}
+	case run.restore != "":
+		// Restoring enables the catalog; its update afterwards needs the key, checked then.
+	case !a.CatalogEnabled(prov):
 		return errors.New("enable the catalog first")
 	}
-	if def.NeedsKey {
+	if def.NeedsKey && !run.backup && run.restore == "" {
 		if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
 			return errors.New("the TMDB catalog needs your own TMDB key (the shared key is not for bulk downloads)")
 		}
@@ -244,7 +260,7 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 	}
 	a.catalogs.running[prov] = time.Now()
 	a.catalogs.mu.Unlock()
-	if db := a.MetaDBs[prov]; db.State(context.Background(), "last_sync") == "" {
+	if db := a.MetaDBs[prov]; !run.backup && run.restore == "" && db.State(context.Background(), "last_sync") == "" {
 		// Remembered so a first indexing cut by a restart starts again the same way.
 		_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "first"), firstMethod(prebuilt))
 	}
@@ -277,6 +293,28 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 			return // stopped by a shutdown: it starts again with arrgo
 		}
 		defer release()
+		if run.backup {
+			if _, err := a.backUpCatalog(ctx, def); err != nil && ctx.Err() == nil {
+				a.Log.Warn("catalog backup failed", "provider", prov, "err", err)
+				a.setCatalogBackupResult(prov, "Backup failed: "+err.Error())
+			}
+			return
+		}
+		if run.restore != "" {
+			err := a.restoreCatalog(ctx, def, run.restore)
+			if err != nil {
+				if ctx.Err() == nil {
+					a.Log.Warn("catalog backup not restored", "provider", prov, "err", err)
+					a.setCatalogBackupResult(prov, "Restore failed: "+err.Error())
+				}
+				return
+			}
+			a.setCatalogPhase(prov, "")
+			if why := a.catalogUpdateBlocked(def); why != "" {
+				a.Log.Info("catalog restored; not updated now", "provider", prov, "why", why)
+				return
+			}
+		}
 		if prebuilt {
 			err := a.installPrebuilt(ctx, def)
 			if err == nil {
@@ -302,6 +340,9 @@ func (a *App) startCatalog(prov string, prebuilt bool) error {
 			a.Log.Warn("catalog sync failed", "provider", prov, "err", err)
 		}
 		_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), msg)
+		if err == nil {
+			a.autoBackUpCatalog(ctx, def)
+		}
 	}()
 	return nil
 }
@@ -341,7 +382,7 @@ func (a *App) resumeCatalogs(ctx context.Context) {
 		db := a.MetaDBs[d.Provider]
 		first := a.Repo.Setting(ctx, catalogKey(d.Provider, "first"), "")
 		if db == nil || first == "" || !a.CatalogEnabled(d.Provider) || db.State(ctx, "last_sync") != "" ||
-			a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") != "" {
+			a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") != "" || a.catalogRunning(d.Provider) {
 			continue
 		}
 		start := a.StartCatalog

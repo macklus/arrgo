@@ -15,6 +15,11 @@ type CatalogService interface {
 	CatalogInfo(ctx context.Context) views.Providers
 	// CatalogActivity lists only the catalogs running or waiting their turn (the home page).
 	CatalogActivity(ctx context.Context) []views.Catalog
+	// Backups of the local catalogs (Settings → Backups).
+	CatalogBackups(ctx context.Context) views.CatalogBackups
+	BackUpCatalog(prov string) error
+	RestoreCatalog(prov, name string) error
+	SetCatalogBackupAuto(ctx context.Context, on bool) error
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
 	StartCatalog(prov string) error
 	StartCatalogPrebuilt(prov string) error

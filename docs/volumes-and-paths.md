@@ -13,6 +13,7 @@ arrgo uses two volumes.
 ├── keys/ed25519                 signing key for packs (your publisher identity)
 ├── packs/{incoming,outgoing}    index and metadata packs (outgoing/meta on a metanode)
 ├── backups/                     daily app.db copies
+│   └── catalogs/<provider>/     local catalog backups (backup.catalog_dir)
 └── logs/
 ```
 
@@ -21,7 +22,7 @@ arrgo uses two volumes.
 | `app.db` | users, sessions, settings, library, profiles, jobs, history, blocklist, requests | critical |
 | `index.db` | items from every source + full-text index | regenerable |
 | `cache.db` | API responses, fetch sessions | disposable |
-| `meta/meta-tmdb.db` | metadata from packs | regenerable (sync the feeds again) |
+| `meta/meta-<provider>.db` | local catalogs (IMDb, TMDB, MusicBrainz, Open Library…), each with its own sync state | regenerable, but hours to download: **Settings → Backups → Local catalogs** |
 
 ## `/data` — downloads and media
 

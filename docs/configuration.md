@@ -67,6 +67,8 @@ Booleans accept `true/false/1/0`.
 | `index.identify.retry_days` | `7` | Titles nobody identified are tried again after this many days. |
 | `recycle.days` | `7` | Recycle bin folders older than this are deleted daily (0 = keep). |
 | `backup.keep` | `7` | Daily `app.db` backups kept in `/config/backups`. |
+| `backup.catalog_dir` | `""` | Folder of the local catalog backups (`""` = `/config/backups/catalogs`). Another disk is safer. |
+| `backup.catalog_keep` | `1` | Backups kept per local catalog. |
 | `login.max_attempts` | `10` | Failed logins allowed per IP in the window. |
 | `login.window_minutes` | `15` | Window of the login limiter. |
 | `metanode.providers` | `tmdb` | Providers maintained in metanode mode, comma separated: `tmdb`, `musicbrainz`, `openlibrary`, `imdb`. See [packs](packs.md#running-a-metanode). |

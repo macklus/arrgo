@@ -768,3 +768,38 @@ get "(Prowlarr)" / "(RSS)". The address and key of an existing Prowlarr source a
 torrent indexers.
 Rejected: detecting Jackett or Prowlarr from one address field (two requests per import and
 confusing errors when neither answers).
+
+## 2026-12-25 — Local catalog backups apart from app.db
+
+Context: the owner fears losing the big catalogs (hours to download) when a database fails, and
+wants them apart from the rest, exported and imported fast, the indexer going on from the last
+update before the backup.
+Decision:
+- The catalogs already are separate files (`/config/meta/meta-<provider>.db`) and keep their whole
+  sync state inside (`last_sync`, `dataset`, `dump`, `changes_day`), so a copy of the file resumes
+  where it was. Only their options and enabled state live in app.db; the backup carries the options.
+- **Format**: the prebuilt catalogs' (manifest + zstd parts with SHA-256), so restoring reuses
+  `prebuilt.Download` (read from disk through `prebuilt.LocalClient`, an `http.FileTransport`) and
+  `prebuilt.Restore` (online, readers keep the old content until it commits). The manifest gains
+  `last_sync`. `PackWith` compresses at `zstd.SpeedDefault` (fast) with progress; the published
+  catalogs keep `SpeedBetterCompression`.
+- **Copy**: `VACUUM INTO` on the read pool into `<dir>.partial/`, compressed, the copy removed and
+  the folder renamed: a backup cut halfway is never listed (leftovers are pruned). Folder names are
+  the UTC time with milliseconds; `backup.catalog_keep` (1) per catalog.
+- **Where**: `backup.catalog_dir` (default `/config/backups/catalogs`), meant for another disk;
+  backups copied into it from elsewhere are listed, so this also moves catalogs between machines.
+- **Runs** go through `startCatalog` (`catalogRun{backup}` / `{restore}`): one catalog job at a time,
+  shown on the home page, refused while the catalog runs. A restore enables the catalog, restores its
+  options and then syncs at once (incremental), except in debug mode (its cut would sweep the
+  restored titles) or for TMDB without the user's own key.
+- **Automatic**: off by default (`catalog.backup_auto`, a checkbox on Settings → Backups); when on,
+  after a successful sync, if the newest backup is older than a week.
+- **Damaged catalog**: a meta DB that fails to open used to stop arrgo from starting. It is now moved
+  aside (`.broken-<time>`, with its -wal/-shm), an empty one created, and at start-up
+  (`recoverBrokenCatalogs`, before `resumeCatalogs`) its newest backup restored. Without a backup it
+  gets a catalog error, so `resumeCatalogs`/`updateCatalogs` do not download it again by themselves.
+  Corruption that only shows in queries is not detected at start-up (`PRAGMA quick_check` reads the
+  whole file, too slow for multi-GB catalogs at every start).
+- Rejected: a plain file copy (needs arrgo stopped or risks a torn copy under WAL); the SQLite backup
+  API to a file (same speed, but the copy keeps the free pages); moving the catalogs to another
+  volume by default (they already are apart from app.db; the backups are what must survive a disk).

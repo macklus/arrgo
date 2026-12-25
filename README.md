@@ -107,6 +107,7 @@ Only features that work today are listed here.
 - Quiet when idle, for NAS use: all background work aligned to one two-hour cycle (sources read every two hours by default), download tracking only while something downloads, no writes when a read brings nothing new, no Docker healthcheck. See [Running on a NAS](docs/nas.md).
 - SQLite only (app, index, cache) with embedded migrations, WAL and a single writer.
 - Daily hot backup of `app.db` with retention, manual backup and download from Settings → Backups.
+- Local catalog backups, apart from `app.db`: back up each catalog now or weekly after its updates (compressed, with checksums, to a folder that can be on another disk); restoring one updates it from the time of the backup instead of downloading it again. A catalog database that does not open is moved aside at start-up and its newest backup restored, instead of keeping arrgo from starting.
 
 ### Sharing
 - Metanode mode: one instance mirrors TMDB (daily ID exports, details, `/changes`), MusicBrainz (JSON dumps), Open Library (monthly dumps + recent changes) and/or IMDb (TSV datasets with TMDB ids from Wikidata), and publishes signed full and delta metadata packs (changes and removals only); friends subscribe to one feed URL and resolve movies, series, albums and books locally, without API keys.

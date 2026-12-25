@@ -120,6 +120,10 @@ type Config struct {
 
 	Backup struct {
 		Keep int `yaml:"keep"` // daily backups kept
+		// CatalogDir holds the backups of the local catalogs (meta DBs), big files: point it
+		// at another disk to survive the loss of /config ("" = /config/backups/catalogs).
+		CatalogDir  string `yaml:"catalog_dir"`
+		CatalogKeep int    `yaml:"catalog_keep"` // backups kept per catalog
 	} `yaml:"backup"`
 
 	Login struct {
@@ -226,6 +230,7 @@ func Defaults() Config {
 	c.Index.Identify.LivePerMinute = 20
 	c.Index.Identify.RetryDays = 7
 	c.Backup.Keep = 7
+	c.Backup.CatalogKeep = 1
 	c.Recycle.Days = 7
 	c.Login.MaxAttempts = 10
 	c.Login.WindowMin = 15
@@ -385,6 +390,14 @@ func (c Config) MetanodeProviders() []string {
 
 // DBPath is the path of one of the SQLite databases.
 func (c Config) DBPath(name string) string { return filepath.Join(c.ConfigDir, "db", name+".db") }
+
+// CatalogBackupDir is the folder of the local catalogs' backups.
+func (c Config) CatalogBackupDir() string {
+	if c.Backup.CatalogDir != "" {
+		return c.Backup.CatalogDir
+	}
+	return filepath.Join(c.ConfigDir, "backups", "catalogs")
+}
 
 // MetaPath is the path of a metadata pack database.
 func (c Config) MetaPath(name string) string {
