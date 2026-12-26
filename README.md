@@ -35,7 +35,7 @@ Only features that work today are listed here.
 - TV: series with seasons and episodes from TMDB, monitoring options (all, future, missing, first or last season, none), per episode and per season monitoring, standard, daily and anime series, season packs imported per episode, multi-episode files, daily refresh of new episodes.
 - Library pages per kind with filters (missing, downloaded, unmonitored), item page with files, downloads and history.
 - Folder and file names per kind from a pattern with variables (`{year}/{title}`, `{title}/Season {season}/{episode:00} - {episode_title}`, `{author}/{series}/{title}`…), set in the setup and in Settings → Root folders with the list of variables and a live preview of where a new item goes; by default `Title (Year) {tmdb-ID}/Title (Year) [Quality].ext` for movies and `Title (Year)/Season 01/Title - S01E01 - Episode title.ext` for series. Scans read libraries laid out by the pattern.
-- Incremental library scan (start-up, interval, optional fsnotify watch): imports an existing library, detects moved and deleted files, never touches files.
+- Incremental library scan (start-up, interval, optional fsnotify watch): imports an existing library, detects moved and deleted files, never touches files; follows symbolic links, refuses an unmounted or unreachable root folder instead of marking everything gone, leaves unreadable folders as they were and keeps the item of a file that changes, comes back or was assigned by hand. Upgrades leave a movie's extras (trailers, featurettes) in place.
 - Views of what you have, what is missing, what is upgradable and unmapped files; assign unmapped files by hand.
 - Manual import from any folder and **Organize** (rename to the naming scheme with a preview).
 

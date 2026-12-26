@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,12 +43,24 @@ type Report struct {
 	Unchanged   int
 	Unmapped    int
 	NewEntities int
-	Duration    time.Duration
+	// Unreadable counts the folders that could not be read: their recorded files were left
+	// as they were instead of being taken as removed.
+	Unreadable int
+	Duration   time.Duration
+	// Error is why the scan failed (an unmounted disk...); nothing was changed then.
+	Error string
 }
 
 func (r Report) String() string {
-	return fmt.Sprintf("%s: %d added, %d changed, %d removed, %d moved, %d unchanged, %d unmapped, %d new items in %s",
+	if r.Error != "" {
+		return r.Root + ": scan failed: " + r.Error
+	}
+	s := fmt.Sprintf("%s: %d added, %d changed, %d removed, %d moved, %d unchanged, %d unmapped, %d new items in %s",
 		r.Root, r.Added, r.Changed, r.Removed, r.Moved, r.Unchanged, r.Unmapped, r.NewEntities, r.Duration.Round(time.Millisecond))
+	if r.Unreadable > 0 {
+		s += fmt.Sprintf(" (%d unreadable folders left as they were)", r.Unreadable)
+	}
+	return s
 }
 
 // Scanner keeps library_files in step with the root folders. It never touches files.
@@ -203,8 +217,8 @@ func (s *Scanner) ScanPath(ctx context.Context, path string) error {
 }
 
 // ScanRoot scans one root folder, or only its sub folder when sub is set.
-func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub string) (Report, error) {
-	rep := Report{Root: root.Path}
+func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub string) (rep Report, err error) {
+	rep = Report{Root: root.Path}
 	start := time.Now()
 	s.mu.Lock()
 	if s.running == nil {
@@ -212,7 +226,7 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	}
 	if s.running[root.ID] {
 		s.mu.Unlock()
-		return rep, fmt.Errorf("a scan of %s is already running", root.Path)
+		return Report{Root: root.Path}, fmt.Errorf("a scan of %s is already running", root.Path)
 	}
 	s.running[root.ID] = true
 	s.mu.Unlock()
@@ -221,7 +235,10 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	defer func() {
 		s.mu.Lock()
 		delete(s.running, root.ID)
-		if sub == "" {
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		if sub == "" || err != nil {
 			s.last[root.ID] = rep
 		}
 		s.mu.Unlock()
@@ -235,22 +252,41 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	if sub != "" {
 		walkRoot = filepath.Join(root.Path, sub)
 	}
-	disk, err := Walk(ctx, walkRoot)
-	if err != nil {
+	// An unmounted disk is an empty folder (or none): refuse to scan it rather than take the
+	// whole library as deleted, which would also search everything again.
+	if ents, err := os.ReadDir(root.Path); err != nil {
+		return rep, fmt.Errorf("root folder %s is not reachable: %w", root.Path, err)
+	} else if len(ents) == 0 && s.App.CountFilesInRoot(ctx, root.ID) > 0 {
+		return rep, fmt.Errorf("root folder %s is empty but has recorded files: is its disk mounted? Nothing was marked missing", root.Path)
+	}
+	keep := func(name string, size int64) bool { return h.MediaFile(name, size) }
+	var list Listing
+	if _, err := os.Stat(walkRoot); sub != "" && os.IsNotExist(err) {
+		// The sub folder is gone (deleted or renamed): its files are removed or moved.
+	} else if list, err = Walk(ctx, walkRoot, keep); err != nil {
 		return rep, err
 	}
+	disk := list.Files
 	if sub != "" {
 		for i := range disk {
 			disk[i].RelPath = filepath.Join(sub, disk[i].RelPath)
 		}
+		for i := range list.Unreadable {
+			list.Unreadable[i] = filepath.Join(sub, list.Unreadable[i])
+		}
 	}
+	rep.Unreadable = len(list.Unreadable)
 	storedRows, err := s.App.FilesInRoot(ctx, root.ID)
 	if err != nil {
 		return rep, err
 	}
 	var stored []FileStat
 	byPath := map[string]store.LibraryFile{}
+	var missing []store.LibraryFile // recorded as missing anywhere in the root: maybe moved here
 	for _, f := range storedRows {
+		if f.Status == "missing" {
+			missing = append(missing, f)
+		}
 		if sub != "" && !strings.HasPrefix(f.RelPath, sub+string(filepath.Separator)) && f.RelPath != sub {
 			continue
 		}
@@ -262,13 +298,18 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 		byPath[f.RelPath] = f
 	}
 	d := Compare(disk, stored)
+	// Files of folders that could not be read are not removed: they are just not seen now.
+	d.Removed = slices.DeleteFunc(d.Removed, func(f FileStat) bool { return list.Covers(f.RelPath) })
 	rep.Unchanged = d.Unchanged
 	touched := map[int64]bool{}
 
-	// Moved files: same size and partial hash as a removed one keep their entity.
+	// Moved files: same size and partial hash as a removed (or missing) one keep their entity.
 	removedBySize := map[int64][]store.LibraryFile{}
 	for _, r := range d.Removed {
 		removedBySize[r.Size] = append(removedBySize[r.Size], byPath[r.RelPath])
+	}
+	for _, m := range missing {
+		removedBySize[m.Size] = append(removedBySize[m.Size], m)
 	}
 	cache := map[string]int64{} // top folder → entity id
 	todo := append(d.Added, d.Changed...)
@@ -279,19 +320,41 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 		}
 		step()
 		abs := filepath.Join(root.Path, f.RelPath)
+		old, known := byPath[f.RelPath]
+		// A file recorded with its item (matched, or missing and back) keeps it: the item may
+		// have been picked by hand, and tags edited or a file restored say nothing new about it.
+		if known && old.EntityID > 0 && (old.Status == "matched" || old.Status == "missing") {
+			phash, _ := PartialHash(abs)
+			fid, err := s.App.UpsertFile(ctx, store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime,
+				Inode: f.Inode, PHash: phash, EntityID: old.EntityID, Quality: old.Quality, Status: "matched"})
+			if err != nil {
+				return rep, err
+			}
+			if old.Status == "missing" {
+				rep.Added++
+			} else {
+				rep.Changed++
+				_ = s.App.SetFileProbe(ctx, fid, "", "") // new contents: probed again
+			}
+			s.touch(ctx, touched, old.EntityID)
+			continue
+		}
 		phash, _ := PartialHash(abs)
 		if cands := removedBySize[f.Size]; len(cands) > 0 {
 			moved := false
 			for i, old := range cands {
-				if old.PHash != "" && old.PHash == phash {
+				if old.PHash != "" && old.PHash == phash && old.RelPath != f.RelPath {
 					_ = s.App.DeleteFile(ctx, old.ID)
 					_, err := s.App.UpsertFile(ctx, store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime,
-						Inode: f.Inode, PHash: phash, EntityID: old.EntityID, Quality: old.Quality, Probe: old.Probe, Status: old.Status})
+						Inode: f.Inode, PHash: phash, EntityID: old.EntityID, Quality: old.Quality, Probe: old.Probe, Status: movedStatus(old)})
 					if err != nil {
 						return rep, err
 					}
 					removedBySize[f.Size] = append(cands[:i], cands[i+1:]...)
 					markRemoved(&d, old.RelPath)
+					if old.EntityID > 0 {
+						s.touch(ctx, touched, old.EntityID)
+					}
 					rep.Moved++
 					moved = true
 					break
@@ -301,7 +364,14 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 				continue
 			}
 		}
-		if _, isNew := byPath[f.RelPath]; isNew && byPath[f.RelPath].Status != "missing" {
+		if !known {
+			// Imported by a download while this scan ran: the import recorded it already.
+			if now, err := s.App.FileByPath(ctx, root.ID, f.RelPath); err == nil && now.Status == "matched" {
+				rep.Unchanged++
+				continue
+			}
+		}
+		if known && old.Status != "missing" {
 			rep.Changed++
 		} else {
 			rep.Added++
@@ -330,18 +400,20 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	}
 	for _, r := range d.Removed {
 		old := byPath[r.RelPath]
+		if _, err := os.Lstat(filepath.Join(root.Path, r.RelPath)); err == nil {
+			// Still there but no longer a file of this kind (a sample, a booklet): not missing,
+			// just not counted.
+			if err := s.App.DeleteFile(ctx, old.ID); err != nil {
+				return rep, err
+			}
+			continue
+		}
 		if err := s.App.SetFileStatus(ctx, old.ID, "missing", old.EntityID); err != nil {
 			return rep, err
 		}
 		rep.Removed++
 		if old.EntityID > 0 {
-			if e, err := s.App.Entity(ctx, old.EntityID); err == nil {
-				if e.ParentID > 0 {
-					touched[e.ParentID] = true
-				} else {
-					touched[e.ID] = true
-				}
-			}
+			s.touch(ctx, touched, old.EntityID)
 		}
 	}
 	rep.Duration = time.Since(start)
@@ -357,6 +429,29 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	}
 	s.Log.Info("scan finished", "report", rep.String())
 	return rep, nil
+}
+
+// touch records the top-level entity of an entity as changed.
+func (s *Scanner) touch(ctx context.Context, touched map[int64]bool, id int64) {
+	if e, err := s.App.Entity(ctx, id); err == nil {
+		if e.ParentID > 0 {
+			touched[e.ParentID] = true
+		} else {
+			touched[e.ID] = true
+		}
+	}
+}
+
+// movedStatus is the status of a file found under a new path: a missing one is matched again
+// when it has its item.
+func movedStatus(old store.LibraryFile) string {
+	if old.Status == "missing" {
+		if old.EntityID > 0 {
+			return "matched"
+		}
+		return "unmapped"
+	}
+	return old.Status
 }
 
 // markRemoved drops a path from the removed list (it was a move).

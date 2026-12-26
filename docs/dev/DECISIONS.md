@@ -942,3 +942,44 @@ the `{tvdb-…}` tag and the file its `[quality]`: an upgrade then lands on the 
 the plain season/episode code in the default; `{episode_code}` keeps the air date and the absolute
 number for those who want them. Folders of series already added keep their stored path; only new
 series and newly imported files take the new names.
+
+## 2026-12-26 — Library scan review: no lost files, no lost matches
+
+Requested: review the import of existing libraries so everything is indexed and nothing (files
+or matches) is lost. Scans never touched files; the risks were in what they recorded, and in what
+that triggers (a file gone from disk makes its item wanted, and a monitored wanted item is
+searched and downloaded again).
+
+Found and fixed:
+
+- **Unmounted disk.** `filepath.WalkDir` on a missing root, or an empty mount point, listed no
+  files and no error: every file became *missing* and every monitored item was searched again. A
+  scan now fails when the root folder cannot be read, or is empty while files are recorded in it
+  (`CountFilesInRoot`). Deleting a whole library on purpose is the rare case; removing the root
+  folder is the way to say it.
+- **Unreadable folders and broken links** were skipped silently, so their files went missing too.
+  `Walk` now returns them (`Listing.Unreadable`) and their recorded files are left as they were;
+  the report counts them.
+- **Symbolic links** were not followed, a root folder that is a link included (zero files). They are
+  now, with the real paths walked once (loops).
+- **Files per kind.** `Walk` used one extension list for every kind: games had no files at all, and
+  `.wmv`, `.mov`, `.webm`, `.wav`, `.aac`, `.alac` were never seen. It now asks the kind's handler
+  (`MediaFile`), which also leaves samples out. A recorded file still on disk that no longer counts
+  is dropped from `library_files`, not reported missing.
+- **Matches were redone** for a changed file (tags edited, size or time changed) and for a missing
+  file that came back: a file assigned by hand could end unmapped or on another item, and the item
+  then became wanted. A file recorded with an item keeps it; a changed one is probed again.
+- **Moves across partial scans.** The file watcher scans the changed folder only: a file moved
+  between two folders was missing in the first scan and matched again in the second. Files already
+  missing are now move candidates too (same size and partial hash).
+- **Scan and import at once.** A file imported by a download while a scan ran could be matched
+  again by the scan; a new file is now looked up again before it is matched.
+- **Upgrades recycled extras.** `recycleReplaced` moved every file of the item to the recycle bin,
+  trailers and featurettes found by a scan included (gone after `recycle.days`). For movies and
+  episodes, extras by Plex's names (`Trailers/`, `-trailer`…; `media.IsExtra`) now stay. Music
+  albums still replace every track, as intended.
+
+Left as they are, noted: a folder without a year matches an item of the same title whatever its
+year (`YearClose` with 0); items created by a scan while the provider is unreachable have no ids
+until the identifier finds them; the file watcher only watches the root folders known at start-up.
+

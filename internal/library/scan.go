@@ -4,10 +4,14 @@ package library
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/macklus/arrgo/internal/media"
 )
 
 // FileStat is what library_files stores for the incremental diff.
@@ -18,47 +22,110 @@ type FileStat struct {
 	Inode   uint64
 }
 
-var mediaExt = map[string]bool{
-	".mkv": true, ".mp4": true, ".avi": true, ".m4v": true, ".ts": true,
-	".flac": true, ".mp3": true, ".m4a": true, ".ogg": true, ".opus": true,
-	".epub": true, ".mobi": true, ".azw3": true, ".pdf": true, ".m4b": true,
+// IsMedia reports whether the file is a video, audio or book file (any kind but games).
+func IsMedia(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return media.VideoExt[ext] || media.AudioExt[ext] || media.BookExt[ext]
 }
 
-// IsMedia reports whether the file counts for the library.
-func IsMedia(name string) bool { return mediaExt[strings.ToLower(filepath.Ext(name))] }
+// Listing is what Walk found: the files it kept and the folders (relative) it could not read,
+// whose recorded files must not be taken as removed.
+type Listing struct {
+	Files      []FileStat
+	Unreadable []string
+}
 
-// Walk goes through root and returns the media files (stat only).
-func Walk(ctx context.Context, root string) ([]FileStat, error) {
-	var out []FileStat
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // unreadable folder: ignore it and carry on
+// Covers reports whether rel is inside a folder that could not be read.
+func (l Listing) Covers(rel string) bool {
+	for _, u := range l.Unreadable {
+		if u == "" || rel == u || strings.HasPrefix(rel, u+string(filepath.Separator)) {
+			return true
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if d.IsDir() {
-			if strings.HasPrefix(d.Name(), ".") && p != root {
-				return filepath.SkipDir // .recycle, .tmp...
-			}
+	}
+	return false
+}
+
+// Walk goes through root and returns the files keep accepts (nil = IsMedia), stat only.
+// Symbolic links to folders and files are followed (a library spread over disks); hidden
+// folders and files are skipped. A root that does not exist or is not a folder is an error,
+// so a disk that is not mounted is never taken as a library whose files were all deleted.
+func Walk(ctx context.Context, root string, keep func(name string, size int64) bool) (Listing, error) {
+	info, err := os.Stat(root)
+	if err != nil {
+		return Listing{}, fmt.Errorf("root folder %s is not reachable: %w", root, err)
+	}
+	if !info.IsDir() {
+		return Listing{}, fmt.Errorf("root folder %s is not a folder", root)
+	}
+	if keep == nil {
+		keep = func(name string, _ int64) bool { return IsMedia(name) }
+	}
+	w := walker{ctx: ctx, keep: keep, seen: map[string]bool{}}
+	err = w.dir(root, "")
+	return w.out, err
+}
+
+type walker struct {
+	ctx  context.Context
+	keep func(string, int64) bool
+	seen map[string]bool // real paths of the folders walked (links may loop)
+	out  Listing
+}
+
+func (w *walker) dir(abs, rel string) error {
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		if w.seen[real] {
 			return nil
 		}
-		if !IsMedia(d.Name()) {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		fsInfo := FileStat{RelPath: rel, Size: info.Size(), MTime: info.ModTime().Unix()}
-		if st, ok := info.Sys().(*syscall.Stat_t); ok {
-			fsInfo.Inode = st.Ino
-		}
-		out = append(out, fsInfo)
+		w.seen[real] = true
+	}
+	ents, err := os.ReadDir(abs)
+	if err != nil {
+		// Unreadable (permissions, a network share that hiccups): its files are kept as they are.
+		w.out.Unreadable = append(w.out.Unreadable, rel)
 		return nil
-	})
-	return out, err
+	}
+	for _, d := range ents {
+		if err := w.ctx.Err(); err != nil {
+			return err
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, ".") {
+			continue // .recycle, .tmp, .DS_Store...
+		}
+		p, r := filepath.Join(abs, name), filepath.Join(rel, name)
+		var info fs.FileInfo
+		if d.Type()&fs.ModeSymlink != 0 {
+			if info, err = os.Stat(p); err != nil {
+				// A link to a disk that is not there now: what was recorded under it stays.
+				w.out.Unreadable = append(w.out.Unreadable, r)
+				continue
+			}
+		} else if d.IsDir() {
+			if err := w.dir(p, r); err != nil {
+				return err
+			}
+			continue
+		} else if info, err = d.Info(); err != nil {
+			w.out.Unreadable = append(w.out.Unreadable, r)
+			continue
+		}
+		if info.IsDir() {
+			if err := w.dir(p, r); err != nil {
+				return err
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() || !w.keep(name, info.Size()) {
+			continue
+		}
+		f := FileStat{RelPath: r, Size: info.Size(), MTime: info.ModTime().Unix()}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			f.Inode = st.Ino
+		}
+		w.out.Files = append(w.out.Files, f)
+	}
+	return nil
 }
 
 // Diff compares what is on disk with what is stored.

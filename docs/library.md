@@ -45,10 +45,18 @@ NAS for a while. A scan runs only:
 
 ## What a scan does
 
-1. Walks the root folder (hidden folders such as `.recycle` are skipped) and compares size and
-   modification time with what is stored: new, changed, removed or unchanged.
-2. New files whose size and partial hash match a removed file are a **move**: the file keeps its item.
-3. New files are matched to an item:
+1. Walks the root folder and compares size and modification time with what is stored: new,
+   changed, removed or unchanged. Hidden folders and files (`.recycle`, `.DS_Store`) are skipped;
+   symbolic links to folders and files are followed, the root folder itself too, so a library
+   spread over several disks with links is read whole. Each kind counts its own files: videos for
+   movies and TV (samples under 200 MB are not), audio for music, books for books, every file of a
+   game's folder for games.
+2. New files whose size and partial hash match a removed file, or one already reported gone from
+   disk, are a **move**: the file keeps its item (also when the file watcher scans the old and the
+   new folder separately).
+3. A file that was matched keeps its item when it changes (tags edited) or comes back after being
+   gone, including files you assigned by hand: it is not matched again.
+4. New files are matched to an item:
    - exactly, when the folder carries a provider id: `Dune (2021) {tmdb-438631}`;
    - by normalised title and year (`Dune (2021)`, `Dune.2021.1080p.BluRay.mkv` in the root);
    - unknown titles are looked up in the metadata provider (TMDB for movies and TV) and **added to the
@@ -57,9 +65,20 @@ NAS for a while. A scan runs only:
    - TV files are matched to their episodes by `SxxEyy`, air date or absolute number inside the
      series folder (`Show (2019)/Season 01/Show - S01E02.mkv`); episodes unknown to the provider
      are created.
-4. The quality is read from the file name (or the folder); ffprobe later checks the real resolution.
-5. Files that cannot be recognised are **unmapped**; files that disappeared are **gone from disk**
-   and their item becomes missing again (and wanted, if monitored).
+5. The quality is read from the file name (or the folder); ffprobe later checks the real resolution.
+6. Files that cannot be recognised are **unmapped**; files that disappeared are **gone from disk**
+   and their item becomes missing again (and wanted, if monitored). A file still on disk that no
+   longer counts (a sample) is simply dropped from the list.
+
+What a scan never does:
+
+- It never changes, moves or deletes a file.
+- It does not scan a root folder that is not reachable, or that is empty while files are recorded
+  in it: that is a disk not mounted, not a library deleted, and scanning it would mark everything
+  gone and search it all again. The scan fails with that message, shown as the root folder's last scan on the **Library** page.
+- Files under a folder that cannot be read (permissions, a network share that hiccups, a link to a
+  disk that is not there) are left as they were, not reported gone; the scan report counts those
+  folders.
 
 While a scan runs, the **home page** shows each root folder being scanned with a progress bar
 (*30 of 120 new or changed files*; *Listing the files* while it walks the folder), and then the
@@ -196,7 +215,9 @@ On an item page (**Edit**) give it comma separated tags; library lists filter by
 ## Recycle bin
 
 Files replaced by upgrades, and files deleted with **Delete → Also delete the files**, are moved to
-`/data/.recycle/<date>/` instead of being removed. Folders older than `recycle.days` (7) are deleted
+`/data/.recycle/<date>/` instead of being removed. An upgrade of a movie or an episode replaces the
+movie or episode file only: extras next to it (`Trailers/`, `Featurettes/`, `Behind The Scenes/`…
+folders, or names ending in `-trailer`, `-featurette`…, as Plex and Jellyfin name them) stay. Folders older than `recycle.days` (7) are deleted
 by the daily maintenance (0 keeps them forever).
 
 ## Import lists and the exclusion list

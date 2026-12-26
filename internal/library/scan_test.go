@@ -15,7 +15,8 @@ func TestWalkAndCompare(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "Dune (2021) {tmdb-438631}", "Dune.nfo"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, ".recycle", "old.mkv"), []byte("x"), 0o644)
 
-	disk, err := Walk(context.Background(), root)
+	list, err := Walk(context.Background(), root, nil)
+	disk := list.Files
 	if err != nil {
 		t.Fatal(err)
 	}

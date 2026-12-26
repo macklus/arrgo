@@ -174,3 +174,29 @@ func Identify(results []core.Entity, p core.Parsed) (core.Entity, bool) {
 	}
 	return core.Entity{}, false
 }
+
+// extraFolders and extraSuffixes are the Plex/Jellyfin names of a movie's or series' extras.
+var (
+	extraFolders = map[string]bool{"extras": true, "featurettes": true, "behind the scenes": true, "deleted scenes": true,
+		"interviews": true, "scenes": true, "shorts": true, "trailers": true, "other": true, "clips": true}
+	extraSuffixes = []string{"-trailer", "-featurette", "-behindthescenes", "-deleted", "-deletedscene", "-interview",
+		"-scene", "-short", "-other", "-extra", "-clip"}
+)
+
+// IsExtra reports a trailer, featurette or other extra by its folder or name suffix (Plex's
+// conventions), or a sample: a file that is not the movie or episode itself.
+func IsExtra(rel string) bool {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	for _, d := range parts[:len(parts)-1] {
+		if extraFolders[strings.ToLower(d)] {
+			return true
+		}
+	}
+	base := strings.ToLower(strings.TrimSuffix(parts[len(parts)-1], filepath.Ext(rel)))
+	for _, s := range extraSuffixes {
+		if strings.HasSuffix(base, s) {
+			return true
+		}
+	}
+	return base == "sample" || strings.HasSuffix(base, "-sample") || strings.HasSuffix(base, ".sample")
+}

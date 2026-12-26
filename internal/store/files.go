@@ -180,3 +180,10 @@ func (a App) HasFile(ctx context.Context, entityID int64) bool {
 		AND (entity_id = ? OR id IN (SELECT file_id FROM file_links WHERE entity_id = ?))`, entityID, entityID).Scan(&n)
 	return n > 0
 }
+
+// CountFilesInRoot counts the files recorded in a root folder (missing ones too).
+func (a App) CountFilesInRoot(ctx context.Context, rootID int64) int {
+	var n int
+	a.R.QueryRowContext(ctx, `SELECT count(*) FROM library_files WHERE root_id = ?`, rootID).Scan(&n)
+	return n
+}

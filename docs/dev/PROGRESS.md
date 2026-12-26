@@ -570,6 +570,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] A failed import from GitHub of a catalog that is on and never indexed indexes it from the provider instead (`TestCatalogGitHubImportFails`)
 - [x] Naming patterns per kind with variables, validation and a live preview in setup step 5 and Settings → Root folders; scans read custom layouts; releases in the library language first; the item folder made before the download; non-seeding downloads removed after import (`TestNamingPatterns`, `TestPatternLanguageAndMove`, `TestFolderFailsBeforeDownload`, `TestScanByPattern`, `TestLanguageFirst`, `internal/media/naming`)
 - [x] Calendar type filter (All / Cinemas / Digital / DVD / Blu-ray / Episodes, `type=` also in the API and iCal feed); calendar flags no longer squeezed into the designer's 24×16 image frame (`TestReleaseDatesByCountry`)
+- [x] Library scan review: unmounted/unreachable root refused, unreadable folders and broken links left as they were, symbolic links followed (root too), files per kind (games, `.webm`, no samples), matched files keep their item when changed or back, moves across partial scans, scan/import race, upgrades keep extras (`TestScanUnmountedRoot`, `TestScanUnreadableFolder`, `TestScanFollowsLinks`, `TestScanKeepsItems`, `TestScanFilesOfTheKind`, `TestUpgradeRecyclesOldFile`, `TestIsExtra`)
 
 ### How to test (download sources)
 
@@ -600,6 +601,10 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
     appears before the download ends, the file lands as `2024/Title.mkv`. With the library language
     Spanish, a `SPANISH` 720p release is picked over an English 1080p one. A direct-link download is
     gone from `/data/downloads` after the import.
+11. Library scan: with movies recorded, unmount (or rename) the root folder and press **Scan all
+    root folders**: the scan fails saying the disk may not be mounted, and nothing appears under
+    *gone from disk*. Mount it again: the next scan reports everything unchanged. Assign an
+    unmapped file by hand, touch it (`touch file.mkv`) and scan: it stays assigned.
 
 ## Status
 

@@ -238,6 +238,13 @@ func TestUpgradeRecyclesOldFile(t *testing.T) {
 	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995, Monitored: true}, false)
 	v.e.SearchEntity(ctx, id, false)
 	first := v.waitJob(t, id)
+	// A trailer next to the movie (found by a scan) is not part of what the upgrade replaces.
+	have, _ := v.e.App.FilesForEntity(ctx, id)
+	trailerRel := filepath.Join(filepath.Dir(have[0].RelPath), "Trailers", "Heat - Official.mkv")
+	trailer := filepath.Join(filepath.Dir(filepath.Dir(first.Imported[0])), trailerRel)
+	os.MkdirAll(filepath.Dir(trailer), 0o755)
+	os.WriteFile(trailer, []byte("trailer"), 0o644)
+	v.e.App.UpsertFile(ctx, store.LibraryFile{RootID: have[0].RootID, RelPath: trailerRel, Size: 7, MTime: 1, EntityID: id, Status: "matched"})
 	// A better release shows up: RSS sync grabs the upgrade.
 	v.index(t, "Heat.1995.1080p.BluRay-GRP")
 	items, _ := v.e.Index.Recent(ctx, 0, 1)
@@ -258,8 +265,11 @@ func TestUpgradeRecyclesOldFile(t *testing.T) {
 		t.Fatalf("recycle bin: %v", recycled)
 	}
 	files, _ := v.e.App.FilesForEntity(ctx, id)
-	if len(files) != 1 {
+	if len(files) != 2 {
 		t.Fatalf("library files %d", len(files))
+	}
+	if _, err := os.Stat(trailer); err != nil {
+		t.Fatalf("the trailer went with the upgrade: %v", err)
 	}
 	// Cutoff reached (max): no further jobs.
 	v.e.EnsureJobs(ctx, id)

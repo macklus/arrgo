@@ -277,6 +277,9 @@ func (e *Engine) recycleReplaced(ctx context.Context, t target, plan []core.Plac
 			if f.EntityID != id {
 				continue // a child's or another episode's file
 			}
+			if (t.ent.Kind == core.KindMovie || t.ent.Kind == core.KindTV) && media.IsExtra(f.RelPath) {
+				continue // a trailer or featurette next to the movie: not what the upgrade replaces
+			}
 			root, err := e.App.RootFolder(ctx, f.RootID)
 			if err != nil {
 				continue
