@@ -23,11 +23,16 @@ type Client struct {
 }
 
 // New returns a client.
+// Limit spaces the calls 10% below Open Library's limit for clients that send no contact
+// e-mail (1 a second; 3 with one). arrgo's User-Agent carries none: it is the same for every
+// installation and an owner's address must not travel to third parties unasked.
+var Limit = catalog.Below(1)
+
 func New(base string, cache catalog.Cache) *Client {
 	if base == "" {
 		base = DefaultURL
 	}
-	return &Client{BaseURL: strings.TrimRight(base, "/"), G: &catalog.JSONGetter{Name: "openlibrary", Cache: cache, Interval: 200 * time.Millisecond}}
+	return &Client{BaseURL: strings.TrimRight(base, "/"), G: &catalog.JSONGetter{Name: "openlibrary", Cache: cache, Interval: Limit}}
 }
 
 var _ core.MetadataProvider = (*Client)(nil)

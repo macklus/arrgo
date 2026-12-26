@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/macklus/arrgo/internal/core"
 )
@@ -33,5 +34,12 @@ func TestLookupAndGet(t *testing.T) {
 	e, err := c.Get(context.Background(), core.KindBook, "OL893415W")
 	if err != nil || e.Overview != "Spice." || e.Extra["author"] != "Frank Herbert" || e.Year != 1965 || e.IDs["isbn"] != "9780441013593" {
 		t.Fatalf("get %+v %v", e, err)
+	}
+}
+
+// Open Library allows 1 call a second to clients without a contact e-mail: 10% below.
+func TestLimitBelowOpenLibrary(t *testing.T) {
+	if c := New("", nil); c.G.Interval < 1110*time.Millisecond {
+		t.Fatalf("interval %s", c.G.Interval)
 	}
 }

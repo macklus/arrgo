@@ -158,6 +158,9 @@ func (s *OpenLibrarySource) importDump(ctx context.Context, db *metadb.DB, now t
 	return db.SetState(ctx, "dump", name)
 }
 
+// changeWorkers is how many changed works are asked at a time.
+var changeWorkers = 3
+
 // applyChanges refreshes, through the API, the carried works edited since the last day
 // applied (one recentchanges page set per day, up to yesterday).
 func (s *OpenLibrarySource) applyChanges(ctx context.Context, db *metadb.DB, now time.Time) error {
@@ -209,21 +212,30 @@ func (s *OpenLibrarySource) applyChanges(ctx context.Context, db *metadb.DB, now
 			}
 		}
 	}
+	if len(keys) > limit {
+		keys = keys[:limit]
+	}
+	// A few works at a time: the client spaces the calls under Open Library's limit, and
+	// asking ahead hides how long each answer takes (often longer than the spacing).
+	type got struct {
+		e   *core.Entity
+		err error
+	}
 	bt := newBatcher(db, now)
-	for i, id := range keys {
-		if i >= limit {
-			break
-		}
+	err = eachParallel(ctx, changeWorkers, keys, func(ctx context.Context, id string) got {
 		e, err := s.API.Get(ctx, core.KindBook, id)
-		if err != nil {
+		return got{e, err}
+	}, func(id string, g got) error {
+		if g.err != nil {
 			if s.Log != nil {
-				s.Log.Debug("openlibrary change skipped", "work", id, "err", err)
+				s.Log.Debug("openlibrary change skipped", "work", id, "err", g.err)
 			}
-			continue
+			return nil
 		}
-		if err := bt.add(ctx, metadb.Record{Kind: core.KindBook, ID: id, Entity: e}); err != nil {
-			return err
-		}
+		return bt.add(ctx, metadb.Record{Kind: core.KindBook, ID: id, Entity: g.e})
+	})
+	if err != nil {
+		return err
 	}
 	if err := bt.flush(ctx); err != nil {
 		return err

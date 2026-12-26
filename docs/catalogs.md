@@ -187,16 +187,35 @@ They play one of two roles:
 | Wikidata (games) | games | search | no | Games of every platform with their platforms, Steam and IGDB ids |
 | Wikidata | all | enrich | no | Missing cross ids (IMDb, TMDB, TVDB, MusicBrainz, Open Library, anime ids) |
 
+### Rate limits
+
+Every provider with a published limit is asked 10% below it, and several calls run at a time
+where waiting for each answer was what made it slow; when a provider still answers "too many
+requests", every call to it waits the time it asks for.
+
+| Provider | Published limit | arrgo |
+| --- | --- | --- |
+| TMDB (local catalog) | about 40 a second, 20 connections | 36 a second, 16 at a time |
+| TVmaze | 20 calls every 10 s | 1.8 a second, 3 pages at a time |
+| AniList | 90 a minute (30 while degraded) | 90% of the limit each answer announces (`X-RateLimit-Limit`); 3 pages at a time |
+| Open Library | 1 a second without a contact e-mail (3 with one) | 0.9 a second; changed works 3 at a time |
+| MusicBrainz (live) | 1 a second | 0.9 a second |
+| Retro games (GitHub files) | none published | 4 platforms at a time |
+
+Open Library would allow 3 calls a second to clients whose User-Agent carries a contact e-mail.
+arrgo's carries none: it is the same for every installation, and your address is not sent to
+third parties unless you ask.
+
 ### Local copies
 
 **TVmaze** and **AniList** list their whole catalogue page by page, so arrgo keeps a **local copy**:
-every show TVmaze knows (about 90,000, a few minutes) and every anime on AniList (about 20,000, about 16
-minutes: AniList allows 30 calls a minute). The copy is made only when you turn it on (**Keep a local copy** in the provider's panel), is read again every day (TVmaze) or
+every show TVmaze knows (about 90,000, a few minutes) and every anime on AniList (about 20,000: about 5
+minutes at its usual 90 calls a minute, about 16 while it runs degraded at 30). The copy is made only when you turn it on (**Keep a local copy** in the provider's panel), is read again every day (TVmaze) or
 week (AniList), and answers searches without asking the API; episodes and details are still asked live,
 and the copy answers if the API fails. Library scans do not wait for these copies. A copy whose
-first indexing failed is tried again with **Update now**. arrgo keeps to the
-providers' rate limits (AniList: under 30 calls a minute) and, when one still answers "too many
-requests", waits the time it asks for and goes on. Their state, an
+first indexing failed is tried again with **Update now**. arrgo keeps 10% below the
+providers' rate limits and, when one still answers "too many requests", every call to that
+provider waits the time it asks for, then goes on. Their state, an
 **Update now** button and **Turn off the local copy** / **Keep a local copy** are in the provider's
 panel. Anime-Lists downloads its whole mapping file (7.5 MB) once a day.
 

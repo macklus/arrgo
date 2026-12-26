@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,7 +20,15 @@ import (
 // no personal data.
 const UserAgent = "arrgo/1 ( https://github.com/macklus/arrgo )"
 
+// Below is the interval between calls that keeps 10% below a provider's limit of perSecond
+// requests a second (the margin arrgo keeps under every published limit).
+func Below(perSecond float64) time.Duration {
+	return time.Duration(float64(time.Second) / (perSecond * 0.9))
+}
+
 // JSONGetter fetches JSON with a cache, a minimum interval between calls and a User-Agent.
+// Calls may run at the same time; their starts are spaced by Interval. A "rate limited"
+// answer pauses every call of the getter for the time the provider asks.
 type JSONGetter struct {
 	Name     string
 	HTTP     *http.Client
@@ -31,9 +40,20 @@ type JSONGetter struct {
 	// Check, when set, inspects a 200 answer: APIs that report errors in the body (GraphQL
 	// "errors", {"error": ...}) return them here, and such answers are not cached.
 	Check func(body []byte) error
+	// PerMinute names a response header with the provider's current limit a minute (AniList's
+	// X-RateLimit-Limit: 90, or 30 while it runs degraded): Interval follows it, 10% below.
+	PerMinute string
 
-	mu   sync.Mutex
-	last time.Time
+	mu     sync.Mutex
+	last   time.Time
+	paused time.Time // no call before this (the provider said "too many requests")
+}
+
+// CurrentInterval is the spacing in use (it follows PerMinute when set).
+func (g *JSONGetter) CurrentInterval() time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.Interval
 }
 
 // Get fetches url into out, caching the body for ttl.
@@ -80,20 +100,23 @@ func (g *JSONGetter) do(ctx context.Context, method, url string, body []byte, ac
 			return b, nil
 		}
 	}
+	// One call at a time goes through here: it waits for a pause the provider asked for,
+	// then for the spacing since the previous call; the request itself runs unlocked.
+	g.mu.Lock()
+	wait := time.Until(g.paused)
 	if g.Interval > 0 {
-		g.mu.Lock()
-		wait := g.Interval - time.Since(g.last)
-		if wait > 0 {
-			select {
-			case <-ctx.Done():
-				g.mu.Unlock()
-				return nil, ctx.Err()
-			case <-time.After(wait):
-			}
-		}
-		g.last = time.Now()
-		g.mu.Unlock()
+		wait = max(wait, g.Interval-time.Since(g.last))
 	}
+	if wait > 0 {
+		select {
+		case <-ctx.Done():
+			g.mu.Unlock()
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	g.last = time.Now()
+	g.mu.Unlock()
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -122,6 +145,13 @@ func (g *JSONGetter) do(ctx context.Context, method, url string, body []byte, ac
 		return nil, fmt.Errorf("%s: %w", g.Name, err)
 	}
 	defer resp.Body.Close()
+	if g.PerMinute != "" {
+		if n, err := strconv.Atoi(resp.Header.Get(g.PerMinute)); err == nil && n > 0 {
+			g.mu.Lock()
+			g.Interval = Below(float64(n) / 60)
+			g.mu.Unlock()
+		}
+	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return nil, err
@@ -130,7 +160,13 @@ func (g *JSONGetter) do(ctx context.Context, method, url string, body []byte, ac
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, fmt.Errorf("%s: %w", g.Name, core.ErrNotFound)
 	case resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests:
-		return nil, &core.RetryAfterError{After: core.RetryAfter(resp.Header.Get("Retry-After"), time.Second), Err: fmt.Errorf("%s: rate limited", g.Name)}
+		after := core.RetryAfter(resp.Header.Get("Retry-After"), time.Second)
+		g.mu.Lock()
+		if until := time.Now().Add(after); until.After(g.paused) {
+			g.paused = until
+		}
+		g.mu.Unlock()
+		return nil, &core.RetryAfterError{After: after, Err: fmt.Errorf("%s: rate limited", g.Name)}
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, fmt.Errorf("%s: HTTP %d (check the key in Settings → Metadata providers)", g.Name, resp.StatusCode)
 	case resp.StatusCode >= 400:

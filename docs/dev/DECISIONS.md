@@ -1026,3 +1026,29 @@ first. `Rate` and `Workers` on the source override the constants (tests). With e
 than a million) the limit itself means about 10 hours; the minimum popularity is the lever for a
 short first indexing.
 
+## 2026-12-26 — Every provider 10% below its limit, in parallel where it helps
+
+Requested: the same as TMDB (parallel, 10% below the limit) for the other catalogs where possible.
+
+The other clients already spaced their calls (`JSONGetter.Interval`: starts spaced, requests
+running unlocked), so the rate was set there; a parallel loop only helps when an answer takes
+longer than the spacing, which is the case for big listing pages and Open Library.
+
+- `catalog.Below(perSecond)` is the spacing 10% below a limit. TVmaze: 20 calls every 10 s →
+  1.8/s (it was 550 ms, about the same). AniList: 90 a minute, 30 while degraded; it starts at
+  the old 2.1 s and then follows the `X-RateLimit-Limit` header of each answer
+  (`JSONGetter.PerMinute`), so it runs at 81 a minute when AniList allows 90 and drops by
+  itself when it degrades. Open Library: 1/s for clients without a contact e-mail, 3/s with one;
+  arrgo's User-Agent has none (same for every installation; an owner's address is not sent to
+  third parties unasked), so 0.9/s — it was 200 ms, 5 a second, above the limit. MusicBrainz:
+  1/s → 0.9/s. Providers without a published limit keep their spacing.
+- A 429/503 sets a pause on the getter: every call waits for it, not only the one that got it.
+- TVmaze and AniList listings: `pagesParallel`, 3 pages at a time, at most 6 asked ahead of the
+  last page handled (a page stuck in a rate-limit wait does not let the others run on), handed to
+  the batcher in order, ending at the page that says it is the last; pages asked after it are
+  dropped, so a listing gives exactly what the plain loop gave.
+- Open Library daily changes (up to 2000 works) and libretro DATs (about 40 platforms, GitHub
+  raw files, no published limit: 4 at a time) go through `eachParallel`, results handled in the
+  caller so the meta DB keeps one writer.
+- Not changed: IMDb, MusicBrainz and Open Library catalogs come from dumps (one download each,
+  already resumable), and Wikidata asks a couple of SPARQL queries.

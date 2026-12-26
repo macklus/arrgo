@@ -23,12 +23,12 @@ type Client struct {
 	G       *catalog.JSONGetter
 }
 
-// New returns a client honouring MusicBrainz's one request per second.
+// New returns a client 10% below MusicBrainz's one request per second.
 func New(base string, cache catalog.Cache) *Client {
 	if base == "" {
 		base = DefaultURL
 	}
-	return &Client{BaseURL: strings.TrimRight(base, "/"), G: &catalog.JSONGetter{Name: "musicbrainz", Cache: cache, Interval: time.Second}}
+	return &Client{BaseURL: strings.TrimRight(base, "/"), G: &catalog.JSONGetter{Name: "musicbrainz", Cache: cache, Interval: catalog.Below(1)}}
 }
 
 var _ core.MetadataProvider = (*Client)(nil)

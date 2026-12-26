@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/macklus/arrgo/internal/catalog/metadb"
@@ -33,8 +34,7 @@ func (s *TVmazeSource) Kinds() []core.MediaKind { return []core.MediaKind{core.K
 
 func (s *TVmazeSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) error {
 	bt := newBatcher(db, now)
-	pages := 0
-	for page := 0; page < maxPages; page++ {
+	pages, err := pagesParallel(ctx, 0, func(ctx context.Context, page int) ([]tvmaze.IndexEntry, bool, error) {
 		var entries []tvmaze.IndexEntry
 		err := retryLimited(ctx, func() error {
 			var err error
@@ -42,18 +42,23 @@ func (s *TVmazeSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) e
 			return err
 		})
 		if errors.Is(err, core.ErrNotFound) {
-			break // past the last page
+			return nil, true, nil // past the last page
 		}
 		if err != nil {
-			return fmt.Errorf("tvmaze index page %d: %w", page, err)
+			return nil, false, fmt.Errorf("tvmaze index page %d: %w", page, err)
 		}
-		pages++
+		return entries, false, nil
+	}, func(entries []tvmaze.IndexEntry) error {
 		advance(ctx, int64(bt.n+len(entries)), 0) // TVmaze does not say how many pages there are
 		for _, e := range entries {
 			if err := bt.add(ctx, liveRecord(e.Entity, "tvmaze", e.Popularity)); err != nil {
 				return err
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	return finishLive(ctx, db, bt, s.Kinds(), now, pages)
 }
@@ -70,8 +75,7 @@ func (s *AniListSource) Kinds() []core.MediaKind {
 
 func (s *AniListSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) error {
 	bt := newBatcher(db, now)
-	pages := 0
-	for page := 1; page <= maxPages; page++ {
+	pages, err := pagesParallel(ctx, 1, func(ctx context.Context, page int) ([]anilist.IndexEntry, bool, error) {
 		var entries []anilist.IndexEntry
 		var more bool
 		err := retryLimited(ctx, func() error {
@@ -80,20 +84,121 @@ func (s *AniListSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) 
 			return err
 		})
 		if err != nil {
-			return fmt.Errorf("anilist page %d: %w", page, err)
+			return nil, false, fmt.Errorf("anilist page %d: %w", page, err)
 		}
-		pages++
+		return entries, !more, nil
+	}, func(entries []anilist.IndexEntry) error {
 		advance(ctx, int64(bt.n+len(entries)), 0) // AniList only says whether there is a next page
 		for _, e := range entries {
 			if err := bt.add(ctx, liveRecord(e.Entity, "anilist", e.Popularity)); err != nil {
 				return err
 			}
 		}
-		if !more {
-			break
-		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	return finishLive(ctx, db, bt, s.Kinds(), now, pages)
+}
+
+// pageWorkers is how many pages of a listing are asked at a time. The client's spacing keeps
+// the provider's rate (10% below its limit); asking ahead only hides the time each answer
+// takes, which on big pages is longer than the spacing.
+var pageWorkers = 3
+
+type pageResult[T any] struct {
+	page    int
+	entries []T
+	last    bool
+	err     error
+}
+
+// pagesParallel reads a listing of unknown length from page first on: pageWorkers pages are
+// asked at a time, at most twice that many ahead of the last page handled, and each is handed
+// to handle in order, in the caller's goroutine, as a plain loop would. The page fetch says is
+// the last one ends the listing (what was asked after it is dropped); an error ends it too.
+// It returns the pages read.
+func pagesParallel[T any](ctx context.Context, first int, fetch func(ctx context.Context, page int) ([]T, bool, error), handle func([]T) error) (int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ahead := make(chan struct{}, 2*pageWorkers) // pages asked and not handled yet
+	jobs := make(chan int)
+	results := make(chan pageResult[T], 2*pageWorkers)
+	go func() {
+		defer close(jobs)
+		for p := first; p < first+maxPages; p++ {
+			select {
+			case ahead <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case jobs <- p:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	var wg sync.WaitGroup
+	for range pageWorkers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for p := range jobs {
+				entries, last, err := fetch(ctx, p)
+				select {
+				case results <- pageResult[T]{page: p, entries: entries, last: last, err: err}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+	go func() { wg.Wait(); close(results) }()
+
+	pending := map[int]pageResult[T]{}
+	want, pages := first, 0
+	var failed error
+	done := false
+	for r := range results {
+		if done || failed != nil {
+			continue // draining
+		}
+		pending[r.page] = r
+		for {
+			cur, ok := pending[want]
+			if !ok {
+				break
+			}
+			delete(pending, want)
+			want++
+			<-ahead
+			if cur.err != nil {
+				failed = cur.err
+				cancel()
+				break
+			}
+			pages++
+			if err := handle(cur.entries); err != nil {
+				failed = err
+				cancel()
+				break
+			}
+			if cur.last {
+				done = true
+				cancel()
+				break
+			}
+		}
+	}
+	if failed != nil {
+		return pages, failed
+	}
+	if !done && want < first+maxPages {
+		return pages, ctx.Err() // cancelled from outside
+	}
+	return pages, nil
 }
 
 // Retries of a rate-limited page, and the longest wait honoured.
@@ -140,6 +245,10 @@ func finishLive(ctx context.Context, db *metadb.DB, bt *batcher, kinds []core.Me
 	return err
 }
 
+// datWorkers is how many platform DATs are downloaded at a time. GitHub publishes no limit
+// for raw files; a few at a time is polite and hides the latency of the small ones.
+var datWorkers = 4
+
 // LibretroSource copies the game DATs of libretro-database (No-Intro, Redump, FBNeo...):
 // one entity per title and platform, and the hashes of every known dump, which mark
 // imported ROMs and discs as verified. Each sync reads every platform again (DATs change
@@ -159,11 +268,19 @@ func (s *LibretroSource) Sync(ctx context.Context, db *metadb.DB, now time.Time)
 	}
 	slices.Sort(slugs)
 	bt := newBatcher(db, now)
-	failed := 0
+	failed, handled := 0, 0
 	stage(ctx, 1, 1, "platforms")
-	for i, slug := range slugs {
-		advance(ctx, int64(i), int64(len(slugs)))
+	type got struct {
+		games []libretro.Game
+		err   error
+	}
+	err := eachParallel(ctx, datWorkers, slugs, func(ctx context.Context, slug string) got {
 		games, err := s.API.Fetch(ctx, slug)
+		return got{games, err}
+	}, func(slug string, g got) error {
+		handled++
+		advance(ctx, int64(handled), int64(len(slugs)))
+		games, err := g.games, g.err
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -172,7 +289,7 @@ func (s *LibretroSource) Sync(ctx context.Context, db *metadb.DB, now time.Time)
 			if s.Log != nil {
 				s.Log.Warn("retro games catalog: platform not read", "platform", slug, "err", err)
 			}
-			continue
+			return nil
 		}
 		ids := make([]string, 0, len(games))
 		var hashes []metadb.ROMHash
@@ -189,9 +306,10 @@ func (s *LibretroSource) Sync(ctx context.Context, db *metadb.DB, now time.Time)
 		if err := bt.flush(ctx); err != nil {
 			return err
 		}
-		if err := db.SetHashes(ctx, core.KindGame, ids, hashes); err != nil {
-			return err
-		}
+		return db.SetHashes(ctx, core.KindGame, ids, hashes)
+	})
+	if err != nil {
+		return err
 	}
 	if bt.n == 0 {
 		return errors.New("no platform could be read")

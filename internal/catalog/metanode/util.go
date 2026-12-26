@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/macklus/arrgo/internal/catalog/metadb"
@@ -258,4 +259,58 @@ func (h *recHeap) Pop() any {
 	x := old[len(old)-1]
 	*h = old[:len(old)-1]
 	return x
+}
+
+// eachParallel runs fn on every item, n at a time, and hands each result to handle in the
+// caller's goroutine (in the order they finish), so the meta DB keeps a single writer. An
+// error from handle stops it and is returned.
+func eachParallel[I, R any](ctx context.Context, n int, items []I, fn func(context.Context, I) R, handle func(I, R) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type done struct {
+		item I
+		res  R
+	}
+	jobs := make(chan I)
+	results := make(chan done, n)
+	go func() {
+		defer close(jobs)
+		for _, it := range items {
+			select {
+			case jobs <- it:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	var wg sync.WaitGroup
+	for range max(1, n) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for it := range jobs {
+				r := fn(ctx, it)
+				select {
+				case results <- done{it, r}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+	go func() { wg.Wait(); close(results) }()
+	var failed error
+	for d := range results {
+		if failed != nil {
+			continue
+		}
+		if err := handle(d.item, d.res); err != nil {
+			failed = err
+			cancel()
+		}
+	}
+	if failed != nil {
+		return failed
+	}
+	return ctx.Err()
 }

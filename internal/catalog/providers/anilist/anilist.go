@@ -16,8 +16,9 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 )
 
-// Interval between calls: AniList allows 90 a minute, but only 30 while it runs degraded
-// (as it has for long stretches), so arrgo stays under 30.
+// Interval between the first calls: AniList allows 90 a minute, but only 30 while it runs
+// degraded (as it has for long stretches), so arrgo starts under 30. Each answer says the
+// current limit (X-RateLimit-Limit) and the spacing follows it, 10% below.
 const Interval = 2100 * time.Millisecond
 
 // DefaultURL is the AniList GraphQL endpoint.
@@ -45,7 +46,7 @@ func New(base string, cache catalog.Cache, _ catalog.Creds) *Client {
 	if base == "" {
 		base = DefaultURL
 	}
-	g := &catalog.JSONGetter{Name: Info.Name, Cache: cache, Interval: Interval}
+	g := &catalog.JSONGetter{Name: Info.Name, Cache: cache, Interval: Interval, PerMinute: "X-RateLimit-Limit"}
 	// GraphQL may report errors with HTTP 200: return them and keep them out of the cache.
 	g.Check = func(b []byte) error {
 		var res struct {

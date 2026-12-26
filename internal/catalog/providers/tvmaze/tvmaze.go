@@ -40,7 +40,7 @@ func New(base string, cache catalog.Cache, _ catalog.Creds) *Client {
 		base = DefaultURL
 	}
 	return &Client{BaseURL: strings.TrimRight(base, "/"),
-		G: &catalog.JSONGetter{Name: Info.Name, Cache: cache, Interval: 550 * time.Millisecond}}
+		G: &catalog.JSONGetter{Name: Info.Name, Cache: cache, Interval: catalog.Below(2)}} // 20 calls every 10 s
 }
 
 var (
