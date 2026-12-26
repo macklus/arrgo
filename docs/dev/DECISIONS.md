@@ -983,3 +983,27 @@ Left as they are, noted: a folder without a year matches an item of the same tit
 year (`YearClose` with 0); items created by a scan while the provider is unreachable have no ids
 until the identifier finds them; the file watcher only watches the root folders known at start-up.
 
+## 2026-12-26 — Minimum seeding per torrent source
+
+Requested: every download source can set a waiting time, e.g. a tracker that requires 7 days of
+seeding: arrgo must not remove the torrent from the client before.
+
+- **Per source**, not per client: the rule is the tracker's. `seed_days` (`source.SeedDaysField`)
+  on Torznab, RSS and site sources (the ones that bring torrents); none on Newznab, and an RSS feed
+  of NZB files ignores it. The Jackett and Prowlarr imports ask for it once for every torrent
+  indexer they add.
+- **Saved with the release** at grab time (`Release.MinSeedDays`, in the job's release JSON), and
+  the larger of that and the source's current value applies: a deleted or edited source cannot make
+  arrgo remove a torrent sooner than promised when it was grabbed.
+- **qBittorrent seeds that long**: `seedingTimeLimit` = the minimum (or the client's longer limit)
+  and `ratioLimit=-1`, since a ratio limit reached first would stop the torrent before the minimum
+  and the tracker counts seeding time. qBittorrent then stops it after the minimum and the usual
+  cleanup removes it.
+- **The cleanup checks the seeding time** reported by the client (`Progress.Seeding`, from
+  `seeding_time`, or `completion_on` on old versions) as well as the client's "goals met" state; an
+  unknown seeding time never counts as enough.
+- **Failed and cancelled jobs** removed their download at once. When the torrent had finished
+  downloading and has not seeded its minimum it is now kept in the client (`seed_holds`, migration
+  0014) and removed by the cleanup once it has, whatever "Remove after seeding" says (a failed job
+  removes its download anyway). Unfinished torrents are removed as before: they were never seeded.
+

@@ -190,9 +190,14 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 	e.publish(j, j.Release.Title)
 }
 
-// CleanupSeeded removes imported torrents whose seeding goals are met.
+// CleanupSeeded removes imported torrents whose seeding goals are met, never before the
+// minimum seeding of their source, and the torrents of failed jobs kept for that minimum.
 func (e *Engine) CleanupSeeded(ctx context.Context) {
-	if e.RemoveAfterSeeding == nil || !e.RemoveAfterSeeding() || e.Router == nil {
+	if e.Router == nil {
+		return
+	}
+	e.releaseHolds(ctx)
+	if e.RemoveAfterSeeding == nil || !e.RemoveAfterSeeding() {
 		return
 	}
 	jobs, err := e.App.Jobs(ctx, 200, core.StateImported)
@@ -216,6 +221,9 @@ func (e *Engine) CleanupSeeded(ctx context.Context) {
 		}
 		if err != nil || !p.SeedDone {
 			continue
+		}
+		if days := e.seedMinimum(ctx, j.Release); !seededEnough(p, days) {
+			continue // the tracker's minimum is not reached yet (paused by hand, or a shorter limit)
 		}
 		if err := c.Remove(ctx, j.ClientRef, true); err != nil {
 			e.Log.Warn("remove seeded torrent", "job_id", j.ID, "err", err)
@@ -277,5 +285,80 @@ func (e *Engine) Backlog(ctx context.Context) {
 		if err := e.SearchEntity(ctx, ent.ID, true); err != nil {
 			e.Log.Debug("backlog search", "entity_id", ent.ID, "err", err)
 		}
+	}
+}
+
+// sourceSeedDays is the minimum seeding (days) of a source; 0 for usenet and when none is set.
+func (e *Engine) sourceSeedDays(ctx context.Context, sourceID int64) int {
+	if sourceID == 0 {
+		return 0
+	}
+	c, err := e.App.Component(ctx, store.TableSources, sourceID)
+	if err != nil || c.Bool("usenet") || c.Type == "newznab" {
+		return 0
+	}
+	return max(0, c.Int("seed_days", 0))
+}
+
+// seedMinimum is the minimum seeding of a grabbed release: what its source asked when it was
+// grabbed, or now if that is longer.
+func (e *Engine) seedMinimum(ctx context.Context, r core.Release) int {
+	return max(r.MinSeedDays, e.sourceSeedDays(ctx, r.SourceID))
+}
+
+// seededEnough reports whether a download has seeded days (unknown seeding time: no).
+func seededEnough(p core.Progress, days int) bool {
+	return days <= 0 || p.Seeding >= time.Duration(days)*24*time.Hour
+}
+
+// removeDownload removes the download of a failed or cancelled job from its client. A torrent
+// that finished downloading and has not seeded its source's minimum stays: removing it would
+// break the tracker's rules. It is kept (seed_holds) and removed by the cleanup later.
+func (e *Engine) removeDownload(ctx context.Context, j *store.JobRow, why string) {
+	if j.ClientRef == "" || e.Router == nil {
+		return
+	}
+	c, err := e.Router().ByName(j.Client)
+	if err != nil {
+		return
+	}
+	if days := e.seedMinimum(ctx, j.Release); days > 0 {
+		if p, err := c.Status(ctx, j.ClientRef); err == nil && p.Done && !seededEnough(p, days) {
+			if err := e.App.HoldSeeding(ctx, store.SeedHold{Client: j.Client, ClientRef: j.ClientRef, Title: j.Release.Title, MinDays: days}); err == nil {
+				e.Log.Info("download kept in the client for the source's minimum seeding", "job_id", j.ID, "release", j.Release.Title, "days", days, "why", why)
+				return
+			}
+		}
+	}
+	if err := c.Remove(ctx, j.ClientRef, true); err != nil {
+		e.Log.Warn("remove "+why+" download", "job_id", j.ID, "err", err)
+	}
+}
+
+// releaseHolds removes the kept torrents that have seeded their minimum.
+func (e *Engine) releaseHolds(ctx context.Context) {
+	holds, err := e.App.SeedHolds(ctx)
+	if err != nil {
+		return
+	}
+	for _, h := range holds {
+		c, err := e.Router().ByName(h.Client)
+		if err != nil {
+			continue
+		}
+		p, err := c.Status(ctx, h.ClientRef)
+		if errors.Is(err, core.ErrNotFound) {
+			_ = e.App.DropSeedHold(ctx, h.Client, h.ClientRef) // removed by hand
+			continue
+		}
+		if err != nil || !seededEnough(p, h.MinDays) {
+			continue
+		}
+		if err := c.Remove(ctx, h.ClientRef, true); err != nil {
+			e.Log.Warn("remove kept torrent", "release", h.Title, "err", err)
+			continue
+		}
+		_ = e.App.DropSeedHold(ctx, h.Client, h.ClientRef)
+		e.Log.Info("minimum seeding reached, kept download removed", "release", h.Title, "days", h.MinDays)
 	}
 }

@@ -12,6 +12,7 @@ import (
 var Type = source.Type{Name: "rss", Label: "RSS feed", Fields: []core.Field{
 	{Key: "url", Label: "Feed URL", Type: "text", Required: true},
 	{Key: "usenet", Label: "Items are NZB files", Type: "bool"},
+	source.SeedDaysField,
 }, New: func(d source.Deps, c store.Component) (core.Source, error) {
 	if c.Get("url") == "" {
 		return nil, errors.New("url is required")

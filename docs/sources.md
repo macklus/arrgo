@@ -75,6 +75,25 @@ The icons at the end of each row (every user, viewers too) act on an identified 
 A release not identified yet offers **Search** (magnifier), which opens the search with its title,
 limited to its type (a movie is looked up among movies only).
 
+## Minimum seeding (private trackers)
+
+Torrent sources (**Torznab**, **RSS feed** and **Web site**) have a **Minimum seeding (days)**
+field, for trackers that ban accounts removing a torrent too soon (hit and run). With e.g. `7`:
+
+- arrgo asks qBittorrent to seed each torrent of that source 7 days (its seeding time limit for that
+  torrent, with no ratio limit that could stop it sooner); a longer *Seeding time limit* of the
+  client wins;
+- **Remove torrents after seeding** never removes it before it has seeded 7 days, even when
+  qBittorrent stopped it earlier (paused by hand, for instance);
+- a download that failed or was cancelled after it finished downloading stays in qBittorrent too,
+  and is removed once it has seeded 7 days (it is no longer in arrgo's queue meanwhile);
+- the minimum is saved with each download when it is grabbed: lowering it later does not shorten
+  the seeding of what is already downloading; raising it does lengthen it.
+
+The seeding time is what qBittorrent reports (time actually seeding; older versions without it: time
+since the download finished). Empty or `0`: no minimum. The Jackett and Prowlarr imports below ask
+for it once for every torrent indexer they add. Usenet sources have no such field.
+
 ## Torznab (Jackett, Prowlarr) and Newznab
 
 | Field | Meaning |

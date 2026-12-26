@@ -117,7 +117,9 @@ What happens after **Search** (or an automatic search) finds something:
    being replaced (an upgrade) goes to the recycle bin. Media servers are told about the new files.
 5. **Clean-up.** Downloads nothing seeds (direct links, YouTube, Telegram) are deleted once imported,
    so the file ends up moved into the library. Torrents keep seeding and are removed when their
-   goals are met if **Remove after seeding** is on; usenet downloads follow the same option.
+   goals are met if **Remove after seeding** is on, never before the source's minimum seeding
+   (private trackers, see [sources](sources.md#minimum-seeding-private-trackers)); usenet downloads
+   follow the same option.
 
 ## Manual import
 

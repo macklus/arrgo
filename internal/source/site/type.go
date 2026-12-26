@@ -20,6 +20,7 @@ var Type = source.Type{Name: "site", Label: "Web site (custom connector)", Field
 	{Key: "detail", Label: "The download link is on the release page", Type: "bool"},
 	{Key: "size", Label: "Size selector", Type: "text"},
 	{Key: "date", Label: "Date selector", Type: "text"},
+	source.SeedDaysField,
 }, New: func(d source.Deps, c store.Component) (core.Source, error) {
 	if c.Get("url") == "" {
 		return nil, errors.New("the site address is required")

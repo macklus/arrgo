@@ -23,8 +23,8 @@ one with the lowest **Priority** wins. **Test** checks the connection and the cr
 | Username / Password | WebUI credentials (qBittorrent 4.6+ prints a temporary password in its log on first start; set your own in its WebUI). qBittorrent 4.x and 5.x are supported. After too many failed logins qBittorrent bans the address for a while: arrgo then says so (HTTP 403). |
 | Category | Category given to arrgo's torrents (created if missing), default `arrgo`. |
 | Save path | Where qBittorrent saves, **as qBittorrent sees it**. Use `/data/downloads/torrent` when it mounts the same `/data` as arrgo. |
-| Seed ratio limit / Seeding time limit | Passed to qBittorrent per torrent; 0 keeps qBittorrent's defaults. |
-| Remove torrents after seeding | When qBittorrent stops a torrent because its limits were reached, arrgo removes it (and its data in the downloads folder; the library copy is a hardlink or a copy and stays). |
+| Seed ratio limit / Seeding time limit | Passed to qBittorrent per torrent; 0 keeps qBittorrent's defaults. A torrent from a source with a minimum seeding seeds that long instead (or this limit, if longer), with no ratio limit. |
+| Remove torrents after seeding | When qBittorrent stops a torrent because its limits were reached, arrgo removes it (and its data in the downloads folder; the library copy is a hardlink or a copy and stays), never before the [minimum seeding](sources.md#minimum-seeding-private-trackers) of its source. |
 | Remote path mapping | Only when qBittorrent sees another path: one `remote=local` per line, e.g. `/downloads=/data/downloads/torrent`. |
 
 arrgo fetches `.torrent` links itself (through the Cloudflare-aware fetcher) and uploads the file, so

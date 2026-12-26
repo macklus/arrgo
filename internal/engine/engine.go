@@ -637,6 +637,7 @@ func (e *Engine) grab(ctx context.Context, j *store.JobRow, t target, r core.Rel
 	if err != nil {
 		return err
 	}
+	r.MinSeedDays = e.sourceSeedDays(ctx, r.SourceID)
 	ref, err := client.Add(ctx, r)
 	if err != nil {
 		return err
@@ -671,13 +672,7 @@ func (e *Engine) Fail(ctx context.Context, j *store.JobRow, reason string, block
 	if block && j.Release.Title != "" {
 		_ = e.App.Block(ctx, store.BlockEntry{SourceID: j.Release.SourceID, GUID: j.Release.GUID, Title: j.Release.Title, Reason: reason, EntityID: j.EntityID})
 	}
-	if j.ClientRef != "" && e.Router != nil {
-		if c, err := e.Router().ByName(j.Client); err == nil {
-			if err := c.Remove(ctx, j.ClientRef, true); err != nil {
-				e.Log.Warn("remove failed download", "job_id", j.ID, "err", err)
-			}
-		}
-	}
+	e.removeDownload(ctx, j, "failed")
 	_ = e.App.AddHistory(ctx, j.EntityID, "failed", j.Release.Title, map[string]string{"reason": reason})
 	e.announce(ctx, core.EventFailure, "Download failed: "+label, reason)
 	if j.State != core.StateFailed {
@@ -722,11 +717,7 @@ func (e *Engine) Cancel(ctx context.Context, jobID int64, block bool) error {
 		return errors.New("the job is being processed")
 	}
 	defer e.release(j.ID)
-	if j.ClientRef != "" && e.Router != nil {
-		if c, err := e.Router().ByName(j.Client); err == nil {
-			_ = c.Remove(ctx, j.ClientRef, true)
-		}
-	}
+	e.removeDownload(ctx, &j, "cancelled")
 	if block && j.Release.Title != "" {
 		_ = e.App.Block(ctx, store.BlockEntry{SourceID: j.Release.SourceID, GUID: j.Release.GUID, Title: j.Release.Title, Reason: "removed by a user", EntityID: j.EntityID})
 	}

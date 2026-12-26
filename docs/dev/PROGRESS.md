@@ -571,6 +571,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Naming patterns per kind with variables, validation and a live preview in setup step 5 and Settings → Root folders; scans read custom layouts; releases in the library language first; the item folder made before the download; non-seeding downloads removed after import (`TestNamingPatterns`, `TestPatternLanguageAndMove`, `TestFolderFailsBeforeDownload`, `TestScanByPattern`, `TestLanguageFirst`, `internal/media/naming`)
 - [x] Calendar type filter (All / Cinemas / Digital / DVD / Blu-ray / Episodes, `type=` also in the API and iCal feed); calendar flags no longer squeezed into the designer's 24×16 image frame (`TestReleaseDatesByCountry`)
 - [x] Library scan review: unmounted/unreachable root refused, unreadable folders and broken links left as they were, symbolic links followed (root too), files per kind (games, `.webm`, no samples), matched files keep their item when changed or back, moves across partial scans, scan/import race, upgrades keep extras (`TestScanUnmountedRoot`, `TestScanUnreadableFolder`, `TestScanFollowsLinks`, `TestScanKeepsItems`, `TestScanFilesOfTheKind`, `TestUpgradeRecyclesOldFile`, `TestIsExtra`)
+- [x] Minimum seeding per torrent source (`seed_days` on Torznab, RSS and site sources, and in the Jackett/Prowlarr imports): qBittorrent seeding time limit without ratio, no removal before it after import, failure or cancel (`seed_holds`, migration 0014) (`TestMinimumSeedingOfTheSource`, `TestMinimumSeeding`, `TestDownloadSourcesPages`, `TestProwlarrImport`)
 
 ### How to test (download sources)
 
@@ -605,6 +606,9 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
     root folders**: the scan fails saying the disk may not be mounted, and nothing appears under
     *gone from disk*. Mount it again: the next scan reports everything unchanged. Assign an
     unmapped file by hand, touch it (`touch file.mkv`) and scan: it stays assigned.
+12. Minimum seeding: set **Minimum seeding (days)** to 1 on a Torznab source and grab a release from
+    it: in qBittorrent the torrent has a seeding time limit of 1440 minutes and no ratio limit.
+    Pause it there once it has finished: arrgo does not remove it until a day of seeding has passed.
 
 ## Status
 

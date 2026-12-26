@@ -61,6 +61,8 @@ type Progress struct {
 	Message string
 	// Seeding goals reached (torrents): the client may be told to remove it.
 	SeedDone bool
+	// Seeding is how long it has seeded (torrents; 0 = unknown or not seeding yet).
+	Seeding time.Duration
 }
 
 // Downloader sends and tracks downloads. Chosen by the SourceRef scheme.

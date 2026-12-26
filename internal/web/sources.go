@@ -43,7 +43,8 @@ type importedSource struct {
 
 // saveImported saves the sources of an import, giving each a name no other source has.
 // failed names the one that could not be saved, with err.
-func (s *Server) saveImported(ctx context.Context, comps []store.Component, list []importedSource) (added int, failed string, err error) {
+// seedDays (the form's minimum seeding) goes to the torrent ones.
+func (s *Server) saveImported(ctx context.Context, comps []store.Component, list []importedSource, seedDays string) (added int, failed string, err error) {
 	names := map[string]bool{}
 	for _, comp := range comps {
 		names[comp.Name] = true
@@ -58,6 +59,9 @@ func (s *Server) saveImported(ctx context.Context, comps []store.Component, list
 		}
 		comp := it.Comp
 		comp.Name = name
+		if seedDays != "" && comp.Type != "newznab" && comp.Config["usenet"] != "true" {
+			comp.Config["seed_days"] = seedDays
+		}
 		if comp.Interval == 0 {
 			comp.Interval = int(schedule.Cycle.Seconds())
 		}
@@ -77,6 +81,14 @@ func importCategories(c *echo.Context) string {
 		cats = "2000,5000"
 	}
 	return cats
+}
+
+// importSeedDays is the minimum seeding asked in an import form ("" when none).
+func importSeedDays(c *echo.Context) string {
+	if n, err := strconv.Atoi(strings.TrimSpace(c.FormValue("seed_days"))); err == nil && n > 0 {
+		return strconv.Itoa(n)
+	}
+	return ""
 }
 
 func (s *Server) fetcher() core.Fetcher {
@@ -154,7 +166,7 @@ func (s *Server) jackettImport(c *echo.Context) error {
 		}
 		list = append(list, importedSource{Title: ix.Title, Tag: ifText(mode == "rss", "RSS", "Jackett"), Comp: comp})
 	}
-	added, failed, err := s.saveImported(ctx, comps, list)
+	added, failed, err := s.saveImported(ctx, comps, list, importSeedDays(c))
 	if err != nil {
 		if added > 0 {
 			s.componentsChanged(ctx, store.TableSources)
@@ -255,7 +267,7 @@ func (s *Server) prowlarrImport(c *echo.Context) error {
 		}
 		list = append(list, importedSource{Title: ix.Name, Tag: ifText(rss, "RSS", "Prowlarr"), Comp: comp})
 	}
-	added, failed, err := s.saveImported(ctx, comps, list)
+	added, failed, err := s.saveImported(ctx, comps, list, importSeedDays(c))
 	if added > 0 {
 		s.componentsChanged(ctx, store.TableSources)
 		s.Log.Info("prowlarr indexers added", "count", added, "as", ifText(rss, "rss", "origin"), "by", currentUser(c).Username)

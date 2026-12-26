@@ -55,6 +55,7 @@ Only features that work today are listed here.
 
 ### Downloads
 - qBittorrent: magnets and `.torrent` links (fetched by arrgo), category, save path, seeding limits, remote path mapping, removal after seeding.
+- Minimum seeding per torrent source (private trackers' hit-and-run rules, also asked once in the Jackett and Prowlarr imports): qBittorrent seeds that long, and nothing removes the torrent sooner, failed or cancelled downloads included.
 - Live queue, wanted list, search all, cancel with optional blocklist.
 - Stalled and failed download detection; failures blocklist the release and grab the next candidate.
 - SABnzbd and NZBGet for usenet (NZBs fetched by arrgo and uploaded).

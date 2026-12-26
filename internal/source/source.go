@@ -26,6 +26,11 @@ type Deps struct {
 }
 
 // Type is one kind of source.
+// SeedDaysField is the minimum seeding of the sources that bring torrents: private trackers ban
+// accounts that remove a torrent too soon (hit and run).
+var SeedDaysField = core.Field{Key: "seed_days", Label: "Minimum seeding (days)", Type: "number",
+	Help: "Your tracker's rule, e.g. 7: arrgo never removes a torrent of this source from the download client before it has seeded that long, not even a failed or cancelled one, and asks qBittorrent to seed it that long. 0 or empty: no minimum."}
+
 type Type struct {
 	Name   string // stored in the settings: torznab, rss, telegram...
 	Label  string // shown when adding one

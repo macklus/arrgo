@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/download"
@@ -22,7 +24,8 @@ type fakeQbit struct {
 	state    string
 	progress float64
 	deleted  string
-	v5       bool // answer the login like qBittorrent 5.x: 204 on success, 401 on failure
+	seeding  int64 // seeding_time reported, seconds
+	v5       bool  // answer the login like qBittorrent 5.x: 204 on success, 401 on failure
 }
 
 func (f *fakeQbit) handler(t *testing.T) http.Handler {
@@ -67,7 +70,7 @@ func (f *fakeQbit) handler(t *testing.T) http.Handler {
 			io.WriteString(w, "Ok.")
 		case "/api/v2/torrents/info":
 			io.WriteString(w, `[{"hash":"`+r.URL.Query().Get("hashes")+`","name":"a.mkv","state":"`+f.state+`","progress":`+
-				strings.TrimRight(strings.TrimRight(ftoa(f.progress), "0"), ".")+`,"content_path":"/downloads/a.mkv","amount_left":0}]`)
+				strings.TrimRight(strings.TrimRight(ftoa(f.progress), "0"), ".")+`,"content_path":"/downloads/a.mkv","amount_left":0,"seeding_time":`+strconv.FormatInt(f.seeding, 10)+`}]`)
 		case "/api/v2/torrents/delete":
 			r.ParseForm()
 			f.deleted = r.Form.Get("hashes") + ":" + r.Form.Get("deleteFiles")
@@ -199,5 +202,30 @@ func TestLoginQbittorrent5(t *testing.T) {
 	bad := &Client{URL: srv.URL, Username: "admin", Password: "wrong"}
 	if err := bad.Test(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
 		t.Fatalf("want a 401 refusal, got %v", err)
+	}
+}
+
+// A source's minimum seeding makes qBittorrent seed that long, without a ratio limit that could
+// stop it sooner; the seeding time comes back in the status.
+func TestMinimumSeeding(t *testing.T) {
+	f := &fakeQbit{state: "stalledUP", progress: 1, seeding: 3 * 86400}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, Username: "admin", Password: "secret", RatioMax: 1, SeedMin: 60}
+	ctx := context.Background()
+	hash, err := c.Add(ctx, core.Release{Item: core.Item{Ref: "magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789ABCDEF01"}, MinSeedDays: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.added["seedingTimeLimit"] != "10080" || f.added["ratioLimit"] != "-1" {
+		t.Fatalf("add fields %v", f.added)
+	}
+	if p, _ := c.Status(ctx, hash); p.Seeding != 72*time.Hour {
+		t.Fatalf("seeding %v", p.Seeding)
+	}
+	// Without a minimum the client's own limits apply.
+	c.Add(ctx, core.Release{Item: core.Item{Ref: "magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789ABCDEF01"}})
+	if f.added["seedingTimeLimit"] != "60" || f.added["ratioLimit"] != "1.00" {
+		t.Fatalf("add fields %v", f.added)
 	}
 }

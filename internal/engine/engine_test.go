@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,7 @@ type fakeClient struct {
 	empty    map[string]bool // releases that produce an empty file (fail at verify)
 	rar      map[string]bool // releases delivered as a RAR archive
 	seedDone bool
+	seeding  time.Duration
 	removed  []string
 	hidden   int // Status calls answering "not found" right after Add (the client registers it late)
 }
@@ -76,7 +78,7 @@ func (f *fakeClient) Status(_ context.Context, ref string) (core.Progress, error
 			return core.Progress{}, core.ErrNotFound
 		}
 	}
-	return core.Progress{Done: true, Percent: 100, Path: filepath.Join(f.dir, ref), SeedDone: f.seedDone}, nil
+	return core.Progress{Done: true, Percent: 100, Path: filepath.Join(f.dir, ref), SeedDone: f.seedDone, Seeding: f.seeding}, nil
 }
 func (f *fakeClient) Remove(_ context.Context, ref string, _ bool) error {
 	f.mu.Lock()
@@ -577,5 +579,77 @@ func TestFolderFailsBeforeDownload(t *testing.T) {
 	}
 	if v.e.App.Blocked(ctx, 1, "Arrival.2016.1080p.WEB-DL-GRP", "Arrival.2016.1080p.WEB-DL-GRP") {
 		t.Fatal("the release was blocklisted")
+	}
+}
+
+func (f *fakeClient) wasRemoved(ref string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Contains(f.removed, ref)
+}
+
+// A source with a minimum seeding (private tracker): its torrents stay in the client until they
+// have seeded that long, after an import and after a failure too.
+func TestMinimumSeedingOfTheSource(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	sid, err := v.e.App.SaveComponent(ctx, store.TableSources, store.Component{Type: "torznab", Name: "Private", Enabled: true,
+		Config: map[string]string{"url": "http://tracker/api", "seed_days": "7"}})
+	if err != nil || sid != 1 { // the indexed items come from source 1
+		t.Fatalf("source %d %v", sid, err)
+	}
+	v.e.RemoveAfterSeeding = func() bool { return true }
+	v.client.mu.Lock()
+	v.client.seedDone, v.client.seeding = true, 2*24*time.Hour // goals of the client met, 2 days seeded
+	v.client.mu.Unlock()
+
+	v.index(t, "Heat.1995.1080p.WEB-DL-GRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	j := v.waitJob(t, id)
+	if j.State != core.StateImported || j.Release.MinSeedDays != 7 {
+		t.Fatalf("job %s, minimum %d", j.State, j.Release.MinSeedDays)
+	}
+	v.e.CleanupSeeded(ctx)
+	if v.client.wasRemoved(j.ClientRef) {
+		t.Fatal("removed after 2 of 7 days")
+	}
+
+	// A failed download that finished stays too, kept apart from its job.
+	v.client.empty["Dune.2021.1080p.WEB-DL-BAD"] = true
+	v.index(t, "Dune.2021.1080p.WEB-DL-BAD")
+	dune, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Dune", Year: 2021, Monitored: true}, false)
+	v.e.SearchEntity(ctx, dune, false)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !v.e.App.Blocked(ctx, 1, "Dune.2021.1080p.WEB-DL-BAD", "") {
+		v.e.Tick(ctx)
+		time.Sleep(20 * time.Millisecond)
+	}
+	if v.client.wasRemoved("Dune.2021.1080p.WEB-DL-BAD") {
+		t.Fatal("a failed torrent was removed before its minimum")
+	}
+	if holds, _ := v.e.App.SeedHolds(ctx); len(holds) != 1 || holds[0].MinDays != 7 {
+		t.Fatalf("holds %+v", holds)
+	}
+	v.e.CleanupSeeded(ctx)
+	if v.client.wasRemoved("Dune.2021.1080p.WEB-DL-BAD") {
+		t.Fatal("a kept torrent was removed before its minimum")
+	}
+
+	v.client.mu.Lock()
+	v.client.seeding = 7*24*time.Hour + time.Minute
+	v.client.mu.Unlock()
+	v.e.RemoveAfterSeeding = nil // kept torrents go anyway: a failed job removes its download
+	v.e.CleanupSeeded(ctx)
+	if !v.client.wasRemoved("Dune.2021.1080p.WEB-DL-BAD") || v.client.wasRemoved(j.ClientRef) {
+		t.Fatalf("removed %v", v.client.removed)
+	}
+	if holds, _ := v.e.App.SeedHolds(ctx); len(holds) != 0 {
+		t.Fatalf("holds left %+v", holds)
+	}
+	v.e.RemoveAfterSeeding = func() bool { return true }
+	v.e.CleanupSeeded(ctx)
+	if !v.client.wasRemoved(j.ClientRef) {
+		t.Fatal("the imported torrent stays after its minimum")
 	}
 }

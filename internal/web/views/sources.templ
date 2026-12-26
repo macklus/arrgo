@@ -599,6 +599,11 @@ templ jackettImport(p Page, k SourceKind, d Sources) {
 				<input name="categories" value="2000,5000"/>
 				<span class="hint">Newznab categories read: 2000 movies, 5000 TV, 3000 audio, 7000 books, 1000 consoles, 4000 PC.</span>
 			</label>
+			<label>
+				Minimum seeding (days)
+				<input name="seed_days" type="number" min="0" placeholder="0"/>
+				<span class="hint">Your trackers' rule, e.g. 7: their torrents stay in the download client at least that long. Empty: no minimum. Each source can change it later.</span>
+			</label>
 			<p><button type="submit" class="primary">Add every indexer</button> <span class="hint">Indexers already added are skipped: run it again after adding indexers to Jackett.</span></p>
 		</form>
 	</details>
@@ -639,6 +644,11 @@ templ prowlarrImport(p Page, k SourceKind, d Sources) {
 				Categories
 				<input name="categories" value="2000,5000"/>
 				<span class="hint">Newznab categories read: 2000 movies, 5000 TV, 3000 audio, 7000 books, 1000 consoles, 4000 PC.</span>
+			</label>
+			<label>
+				Minimum seeding (days)
+				<input name="seed_days" type="number" min="0" placeholder="0"/>
+				<span class="hint">Your trackers' rule, e.g. 7: their torrents stay in the download client at least that long. Empty: no minimum. Each source can change it later.</span>
 			</label>
 			<p><button type="submit" class="primary">Add every indexer</button> <span class="hint">Indexers already added are skipped: run it again after adding indexers to Prowlarr.</span></p>
 		</form>

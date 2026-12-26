@@ -46,10 +46,20 @@ func TestDownloadSourcesPages(t *testing.T) {
 	if _, _, p = w.get("/settings/sources/newznab"); !strings.Contains(p, "SABnzbd or NZBGet") || !strings.Contains(p, `href="/settings/sources/new?type=newznab"`) {
 		t.Fatalf("newznab page: %s", p)
 	}
+	// Torrent sources ask for the tracker's minimum seeding; usenet ones do not.
+	if _, _, p = w.get("/settings/sources/new?type=torznab"); !strings.Contains(p, `name="cfg_seed_days"`) || !strings.Contains(p, "Minimum seeding (days)") {
+		t.Fatalf("torznab form: %s", p)
+	}
+	if _, _, p = w.get("/settings/sources/new?type=newznab"); strings.Contains(p, `name="cfg_seed_days"`) {
+		t.Fatal("a usenet indexer asks for a minimum seeding")
+	}
 	// Adding a feed comes back to the feeds page, which lists it.
 	if _, loc, _ := w.post("/settings/sources", url.Values{"type": {"rss"}, "name": {"showrss"}, "enabled": {"on"}, "interval": {"120"},
-		"cfg_url": {"http://127.0.0.1:1/feed.xml"}}); loc != "/settings/sources/rss" {
+		"cfg_url": {"http://127.0.0.1:1/feed.xml"}, "cfg_seed_days": {"7"}}); loc != "/settings/sources/rss" {
 		t.Fatalf("save goes to %q", loc)
+	}
+	if comps, _ := a.Repo.Components(ctx, store.TableSources); len(comps) == 0 || comps[len(comps)-1].Get("seed_days") != "7" {
+		t.Fatalf("feed saved without its minimum seeding: %+v", comps)
 	}
 	if _, _, p = w.get("/settings/sources/rss"); !strings.Contains(p, "showrss") || !strings.Contains(p, "127.0.0.1:1/feed.xml") {
 		t.Fatalf("rss page: %s", p)
@@ -225,8 +235,11 @@ func TestProwlarrImport(t *testing.T) {
 	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, "Prowlarr refused the API key") {
 		t.Fatalf("bad key: %s", p)
 	}
+	if _, _, p := w.get("/settings/sources/torznab"); !strings.Contains(p, `name="seed_days"`) {
+		t.Fatalf("no minimum seeding in the import form: %s", p)
+	}
 	if _, loc, _ := w.post("/settings/sources/prowlarr", url.Values{"url": {prowlarr.URL + "/indexers"}, "api_key": {"pk"}, "mode": {"origin"},
-		"back": {"/settings/sources/newznab"}}); loc != "/settings/sources/newznab" {
+		"back": {"/settings/sources/newznab"}, "seed_days": {"7"}}); loc != "/settings/sources/newznab" {
 		t.Fatalf("import goes to %q", loc)
 	}
 	_, _, p := w.get("/settings/sources/newznab")
@@ -239,10 +252,11 @@ func TestProwlarrImport(t *testing.T) {
 	for _, c := range comps {
 		byName[c.Name] = c
 	}
-	if c := byName["1337x"]; c.Type != "torznab" || !c.Enabled || c.Get("url") != prowlarr.URL+"/1/api" || c.Get("api_key") != "pk" {
+	// The minimum seeding of the form goes to the torrent indexers only.
+	if c := byName["1337x"]; c.Type != "torznab" || !c.Enabled || c.Get("url") != prowlarr.URL+"/1/api" || c.Get("api_key") != "pk" || c.Get("seed_days") != "7" {
 		t.Fatalf("1337x %+v", c)
 	}
-	if c := byName["NZBgeek"]; c.Type != "newznab" || c.Get("url") != prowlarr.URL+"/2/api" {
+	if c := byName["NZBgeek"]; c.Type != "newznab" || c.Get("url") != prowlarr.URL+"/2/api" || c.Get("seed_days") != "" {
 		t.Fatalf("NZBgeek %+v", c)
 	}
 	if c := byName["Old tracker"]; c.Type != "torznab" || c.Enabled {

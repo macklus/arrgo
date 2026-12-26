@@ -273,11 +273,18 @@ func (c *Client) Add(ctx context.Context, r core.Release) (string, error) {
 	field("tags", "arrgo")
 	field("paused", "false")
 	field("stopped", "false")
-	if c.RatioMax > 0 {
-		field("ratioLimit", strconv.FormatFloat(c.RatioMax, 'f', 2, 64))
-	}
-	if c.SeedMin > 0 {
-		field("seedingTimeLimit", strconv.Itoa(c.SeedMin))
+	if minutes := r.MinSeedDays * 24 * 60; minutes > 0 {
+		// The tracker's minimum: seed that long (or this client's longer limit), and no ratio
+		// limit, which could stop it sooner.
+		field("seedingTimeLimit", strconv.Itoa(max(minutes, c.SeedMin)))
+		field("ratioLimit", "-1")
+	} else {
+		if c.RatioMax > 0 {
+			field("ratioLimit", strconv.FormatFloat(c.RatioMax, 'f', 2, 64))
+		}
+		if c.SeedMin > 0 {
+			field("seedingTimeLimit", strconv.Itoa(c.SeedMin))
+		}
 	}
 	mw.Close()
 	body := buf.Bytes()
@@ -321,7 +328,8 @@ type torrentInfo struct {
 	SavePath    string  `json:"save_path"`
 	Ratio       float64 `json:"ratio"`
 	RatioLimit  float64 `json:"ratio_limit"`
-	SeedingTime int64   `json:"seeding_time"`
+	SeedingTime int64   `json:"seeding_time"`  // seconds seeded
+	CompletedOn int64   `json:"completion_on"` // when it finished (Unix), for old versions without seeding_time
 	AmountLeft  int64   `json:"amount_left"`
 }
 
@@ -360,6 +368,12 @@ func (c *Client) Status(ctx context.Context, hash string) (core.Progress, error)
 		p.Done = t.Progress >= 1 && t.AmountLeft == 0
 	}
 	p.SeedDone = t.State == "pausedUP" || t.State == "stoppedUP"
+	switch {
+	case t.SeedingTime > 0:
+		p.Seeding = time.Duration(t.SeedingTime) * time.Second
+	case p.Done && t.CompletedOn > 0:
+		p.Seeding = time.Since(time.Unix(t.CompletedOn, 0))
+	}
 	return p, nil
 }
 

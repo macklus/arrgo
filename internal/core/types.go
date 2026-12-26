@@ -77,6 +77,9 @@ type Release struct {
 	Item
 	EntityID int64
 	Score    int
+	// MinSeedDays is the source's minimum seeding when it was grabbed (private trackers'
+	// hit-and-run rules): the torrent is not removed from the client before that.
+	MinSeedDays int `json:",omitempty"`
 }
 
 // Rejection explains why the decider discarded a release.
