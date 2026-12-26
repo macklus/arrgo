@@ -40,6 +40,7 @@ type SetupAccessForm struct {
 type SetupFolder struct {
 	Kind, Label, Hint, Path string
 	OK, Error               string
+	Naming                  NamingRow // how new items of the kind are named
 }
 
 // SetupLibraryForm is step 2 of the setup: the folders of the existing library.
@@ -311,7 +312,7 @@ templ SetupLibrary(p Page, f SetupLibraryForm) {
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
 			<small>Step 5 of 5</small>
 			<h1>Your current library</h1>
-			<small>Point arrgo at the folders you already have. It scans and matches what is there; nothing is moved or renamed. Leave a folder empty to skip that kind.</small>
+			<small>Point arrgo at the folders you already have. It scans and matches what is there; nothing is moved or renamed. Leave a folder empty to skip that kind. Below each folder, choose how new items are named: the preview shows where one would go.</small>
 		</div>
 		if f.Error != "" {
 			<p role="alert">{ f.Error }</p>
@@ -338,6 +339,7 @@ templ SetupLibrary(p Page, f SetupLibraryForm) {
 							<small class="ok-text">✓ { r.OK }</small>
 						}
 						<div id={ "fsw-" + r.Kind }></div>
+						@namingField(r.Naming, "/setup/naming")
 					</div>
 				}
 			</div>

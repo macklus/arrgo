@@ -68,7 +68,9 @@ be claimed by whoever finds it first:
    arrgo sees them inside the container (prefilled with `/data/media/...`). Each must exist and be
    writable; leave one empty to skip that kind. **Browse** opens a list of the folders inside the
    typed path (`/data` when empty): click a folder to open it and use it, `..` to go up, **Done** to
-   close the list. **Monitor everything found** makes the items found on
+   close the list. Under each folder, **Folders and file names of new …** sets the kind's naming
+   pattern (empty: the default), with its variables and the path where a sample item would go,
+   updated as you type; see [Naming](library.md#naming). **Monitor everything found** makes the items found on
    disk monitored (searched for missing parts and upgrades). **Scan the library now** (off by
    default) scans them in the background when the setup ends; off, nothing is scanned until you
    use **Scan all root folders** in Settings → Library tools (a scan reads every folder and checks

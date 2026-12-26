@@ -83,6 +83,11 @@ outer:
 			reject(c, why)
 			continue
 		}
+		// A better copy nobody can follow never replaces the file there is.
+		if in.Have != "" && len(in.Profile.Prefer.Languages) > 0 && langBonus(in.Profile.Prefer.Languages, p.Lang) == 0 {
+			reject(c, "upgrade not in a preferred language ("+strings.Join(in.Profile.Prefer.Languages, ", ")+")")
+			continue
+		}
 		if c.Size > 0 {
 			if fits, why := in.Profile.SizeOK(p.Quality, c.Size, in.Minutes); !fits {
 				reject(c, why)
@@ -123,19 +128,32 @@ outer:
 	return res
 }
 
-// score ranks accepted releases. Quality dominates; preferences break ties.
+// score ranks accepted releases. The preferred languages come first (a release in the library
+// language beats a better one nobody can follow; a multi-language one comes next), then
+// quality; the other preferences break ties.
 func score(p quality.Profile, c Candidate) int {
 	s := (p.Rank(c.Parsed.Quality) + 1) * 1_000_000
 	if c.Parsed.Proper {
 		s += 100_000
 	}
-	s += prefBonus(p.Prefer.Languages, c.Parsed.Lang, 30_000)
+	s += langBonus(p.Prefer.Languages, c.Parsed.Lang)
 	s += prefBonus(p.Prefer.Codecs, c.Parsed.Codec, 10_000)
 	s += prefBonus(p.Prefer.Groups, c.Parsed.Group, 5_000)
 	if c.Seeders > 0 {
 		s += min(int(math.Log2(float64(c.Seeders)+1)*100), 2_000)
 	}
 	return s
+}
+
+// langBonus puts the releases in a preferred language above every quality: the first
+// language most, the next ones less; "multi" (several audio tracks, usually with the local
+// one) half of the first unless it is named itself.
+func langBonus(prefs []string, lang string) int {
+	const full = 1_000_000_000
+	if b := prefBonus(prefs, lang, full); b > 0 || !strings.EqualFold(lang, "multi") || len(prefs) == 0 {
+		return b
+	}
+	return full / 2
 }
 
 // prefBonus gives the first preference the full bonus, the next ones less, others none.

@@ -885,3 +885,60 @@ The emoji flags used the class `.flag`, which `arrgo.css` already defines for a 
 image: the emoji was squeezed into that frame. They now use `.cflag` in `app.css`, with an emoji font
 stack. They stay emoji (no flag images to ship); Windows has no emoji flags and shows the two
 letters, and the country name is in the tooltip and `aria-label` anyway.
+
+## 2026-12-26 — Naming patterns per kind; the download flow reviewed
+
+Requested: review the flow from **Search** to the file in the library, and let the owner choose how
+each kind is named (`{year}/{title}` for movies, `{title}/Season {season}/…` for series,
+`{author}/{series}/{title}` for books), seeing the variables and the resulting path in the setup
+and in the folder settings.
+
+**Patterns** (`internal/media/naming`): one per kind in the settings table (`naming.<kind>`, empty
+= default), literal text and `{variables}` with `/` between folders. Braces rather than the `$name`
+of the request: `$` is common in names and `{}` is what Sonarr/Radarr/Plex users know. The last part
+names the file for movies, series and books; albums and games keep their files' names (tracks and
+installers have no single name), so their pattern names the folder only. The defaults reproduce
+the names arrgo always used exactly (the existing tests pass unchanged). Empty values disappear with
+the ` - ` before them, then empty brackets and empty folders, so optional variables (series,
+collection, episode title of a multi-episode file) need no special syntax. Numbers pad with
+`{n:00}`. Validation refuses unknown variables, `..`, patterns that do not tell items apart (an
+episode title alone can be empty or repeated, so series need a number, date or code), file-level
+variables in folders, and season folders before the series' ones. A file name rendered empty falls
+back to the default one.
+
+The item folder is the leading folders that only use the item's variables; it is fixed when the item
+is added (`Entity.Path`), so a new pattern affects new items and the names of files imported later,
+never existing folders; **Organize** moves an item to the current pattern. A folder may be shared
+(`2021/` with every movie of that year): nothing deletes item folders recursively, only empty ones.
+For scans, a custom pattern is also read back (`Spec.Match`, `core.PathMatcher`): its folders give
+title, year, author..., and items are told apart by title and year, not by folder. The default
+patterns keep the kinds' own parsers, which know far more layouts. Movies gain `{collection}` from
+TMDB's `belongs_to_collection`.
+
+**Flow changes found in the review:**
+
+- The library language was not used to pick releases: only the profile's languages, as a tie-break
+  worth less than one quality step, and empty by default. Now the profile's languages, or the
+  library language when it names none, rank above any quality (`multi` next, at half). An upgrade
+  must be in a preferred language, or a better English copy would replace the Spanish file.
+- The item folder was only created at import. It is now created before the download (searches and
+  interactive grabs): a folder that cannot be made stops the grab with the reason on the job,
+  without blocklisting the release.
+- Direct, YouTube and Telegram downloads were never removed after the import (hardlinked, they kept
+  the space; copied, they doubled it). Clients implementing `core.ImportMover` lose the download once
+  imported, so the file is moved. Torrents keep seeding; usenet keeps following "Remove after
+  seeding".
+
+## 2026-12-26 — New TV default name; season and episode with two digits
+
+Requested: series default to `{title} ({year})/Season {season}/{title} - S{season}E{episode} -
+{episode_title}`, with season and episode numbers of two digits at least (season 1 is `01`).
+
+`{season}` and `{episode}` now render with two digits at least (`{season:0}` gives the bare number,
+`{episode:000}` pads more), and `{episode}` of a file holding several episodes is `05-E06`, so
+`S{season}E{episode}` names multi-episode files as before (`S01E02-E03`). The series folder loses
+the `{tvdb-…}` tag and the file its `[quality]`: an upgrade then lands on the same name, which
+`place` already handles (the old file goes to the recycle bin first). Daily shows and anime follow
+the plain season/episode code in the default; `{episode_code}` keeps the air date and the absolute
+number for those who want them. Folders of series already added keep their stored path; only new
+series and newly imported files take the new names.

@@ -72,6 +72,13 @@ type Downloader interface {
 	Remove(ctx context.Context, clientRef string, deleteData bool) error
 }
 
+// ImportMover is implemented by download clients whose finished downloads nothing else needs
+// (no seeding): arrgo deletes them once imported, so the file ends up moved into the library
+// instead of left behind in the downloads folder.
+type ImportMover interface {
+	MoveOnImport() bool
+}
+
 // Step is one post-processing step (verify, unpack, import, notify, cleanup).
 type Step interface {
 	Name() string
@@ -193,6 +200,14 @@ type MediaHandler interface {
 // (season/episode, track) from the file.
 type PathParser interface {
 	ParsePath(rel string) (Parsed, bool)
+}
+
+// PathMatcher is implemented by media handlers whose folders follow a pattern the
+// administrator chose: it reads a library file by that pattern. folder is the item's folder;
+// key tells apart the items that share it (a "2021" folder holding every movie of 2021).
+// ok is false when the file does not follow the pattern (or the pattern is the default).
+type PathMatcher interface {
+	MatchPath(rel string) (p Parsed, folder, key string, ok bool)
 }
 
 // ArchiveKeeper is implemented by kinds for which some archive formats are the media itself

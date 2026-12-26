@@ -92,3 +92,30 @@ func TestPicker(t *testing.T) {
 		t.Fatal("picker should accept")
 	}
 }
+
+// A release in the library language beats a better one in another; multi comes next; an
+// upgrade must be in a preferred language.
+func TestLanguageFirst(t *testing.T) {
+	p := profile()
+	p.Prefer.Languages = []string{"es"}
+	lang := func(l string) func(*Candidate) { return func(c *Candidate) { c.Parsed.Lang = l } }
+	res := Decide(Input{Profile: p}, []Candidate{
+		cand("EN.Bluray", "Bluray-1080p", 4<<30),
+		cand("MULTI.1080p", "WEBDL-1080p", 2<<30, lang("multi")),
+		cand("ES.720p", "WEBDL-720p", 1<<30, lang("es")),
+	})
+	if len(res.Ranked) != 3 || res.Ranked[0].Title != "ES.720p" || res.Ranked[1].Title != "MULTI.1080p" || res.Ranked[2].Title != "EN.Bluray" {
+		t.Fatalf("ranked %v", res.Ranked)
+	}
+	// Without a language file there is nothing to replace: the English copy is still taken.
+	if res := Decide(Input{Profile: p}, []Candidate{cand("EN.Bluray", "Bluray-1080p", 4<<30)}); res.Best == nil {
+		t.Fatal("no release in the language: the other one must do")
+	}
+	up := Decide(Input{Profile: p, Have: "WEBDL-720p"}, []Candidate{
+		cand("EN.Bluray", "Bluray-1080p", 4<<30),
+		cand("ES.1080p", "WEBDL-1080p", 2<<30, lang("es")),
+	})
+	if up.Best == nil || up.Best.Title != "ES.1080p" || len(up.Rejections) != 1 || up.Rejections[0].Release.Title != "EN.Bluray" {
+		t.Fatalf("upgrade %+v %+v", up.Best, up.Rejections)
+	}
+}

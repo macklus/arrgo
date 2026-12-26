@@ -307,7 +307,7 @@ templ kindSelect(current string) {
 	</select>
 }
 
-templ Roots(p Page, roots []store.RootFolder, ps []store.Profile) {
+templ Roots(p Page, roots []store.RootFolder, ps []store.Profile, names NamingForm) {
 	@layout(p) {
 		@backToSettings()
 		<table>
@@ -354,6 +354,7 @@ templ Roots(p Page, roots []store.RootFolder, ps []store.Profile) {
 			</p>
 			<p><button type="submit">Add</button></p>
 		</form>
+		@NamingSection(p, names)
 	}
 }
 

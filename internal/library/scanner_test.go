@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -180,5 +181,41 @@ func TestScanActivityAndPause(t *testing.T) {
 	}
 	if a := s.Active(); len(a) != 0 {
 		t.Fatalf("activity after the scan: %+v", a)
+	}
+}
+
+// With the administrator's pattern "{year}/{title}", every movie of a year shares a folder:
+// each file is still its own movie, with the year the folder says.
+func TestScanByPattern(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenMigrated(ctx, filepath.Join(t.TempDir(), "app.db"), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := store.App{DB: db}
+	root := t.TempDir()
+	pid, _ := app.SaveProfile(ctx, store.Profile{Profile: quality.Profile{Name: "HD", Kind: "movie", Qualities: quality.VideoScale, Upgrades: true}})
+	rid, _ := app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: root, ProfileID: pid})
+	rf, _ := app.RootFolder(ctx, rid)
+	write(t, filepath.Join(root, "2016", "Arrival.mkv"), 2000)
+	write(t, filepath.Join(root, "2016", "Moonlight.mkv"), 2100)
+	write(t, filepath.Join(root, "2021", "Dune.mkv"), 2200)
+	h := movie.Handler{Naming: func(core.MediaKind) string { return "{year}/{title}" }}
+	s := &Scanner{App: app, Kinds: media.Registry{core.KindMovie: h}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rep, err := s.ScanRoot(ctx, rf, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Added != 3 || rep.NewEntities != 3 {
+		t.Fatalf("report %+v", rep)
+	}
+	ents, _ := app.Entities(ctx, store.EntityFilter{Kind: core.KindMovie, ParentID: -1})
+	got := map[string]string{}
+	for _, e := range ents {
+		got[e.Title] = fmt.Sprintf("%d %s", e.Year, e.Path)
+	}
+	if got["Arrival"] != "2016 2016" || got["Moonlight"] != "2016 2016" || got["Dune"] != "2021 2021" {
+		t.Fatalf("entities %v", got)
 	}
 }

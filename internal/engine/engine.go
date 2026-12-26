@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,6 +75,9 @@ type Engine struct {
 	RemoveAfterSeeding func() bool
 	// WriteNFO reports whether Kodi .nfo files are written on import (nil = never).
 	WriteNFO func() bool
+	// Language is the library language ("es-ES"; "" = none): releases in it come first when
+	// the profile names no language of its own.
+	Language func() string
 	Now      func() time.Time
 
 	mu   sync.Mutex
@@ -499,8 +505,14 @@ func (e *Engine) decide(ctx context.Context, t target, cands []decide.Candidate)
 	if minutes == 0 && t.parent != nil {
 		minutes, _ = strconv.Atoi(t.parent.Extra["runtime"])
 	}
+	prof := t.profile
+	if len(prof.Prefer.Languages) == 0 && e.Language != nil {
+		if lang, _, _ := strings.Cut(e.Language(), "-"); lang != "" {
+			prof.Prefer.Languages = []string{strings.ToLower(lang)}
+		}
+	}
 	return decide.Decide(decide.Input{
-		Profile: t.profile, Have: have, Minutes: minutes, Now: e.now(),
+		Profile: prof, Have: have, Minutes: minutes, Now: e.now(),
 		Blocked: func(r core.Release) bool { return e.App.Blocked(ctx, r.SourceID, r.GUID, r.Title) },
 	}, cands)
 }
@@ -531,6 +543,15 @@ func (e *Engine) searchJob(ctx context.Context, j *store.JobRow, active bool) er
 		j.State = core.StateWanted
 		_ = e.App.SaveJob(ctx, j)
 		return err
+	}
+	if len(cands) > 0 {
+		// The folder first: one that cannot be made stops here, not after the download.
+		if err := e.ensureFolder(ctx, t); err != nil {
+			j.State, j.Error = core.StateWanted, err.Error()
+			e.publish(j, t.label())
+			_ = e.App.SaveJob(ctx, j)
+			return err
+		}
 	}
 	res := e.decide(ctx, t, cands)
 	if !res.WaitUntil.IsZero() {
@@ -579,8 +600,33 @@ func (e *Engine) GrabItem(ctx context.Context, entityID, itemID int64) error {
 	if j.State != core.StateWanted {
 		return fmt.Errorf("%s is already %s", t.label(), j.State)
 	}
+	if err := e.ensureFolder(ctx, t); err != nil {
+		return err
+	}
 	_ = j.Move(core.StateSearching)
 	return e.grab(ctx, &j, t, core.Release{Item: it.Item, EntityID: entityID})
+}
+
+// ensureFolder makes sure the folder of the item exists before a download starts: the one
+// it has, or the one the kind's pattern gives a new item (then remembered).
+func (e *Engine) ensureFolder(ctx context.Context, t target) error {
+	top := t.ent
+	if t.parent != nil {
+		top = *t.parent
+	}
+	if top.Path == "" {
+		if top.Path = t.handler.Folder(top); top.Path == "" {
+			return nil
+		}
+		if _, err := e.App.SaveEntity(ctx, top); err != nil {
+			return err
+		}
+	}
+	dir := filepath.Join(t.root.Path, top.Path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("cannot create the folder %s: %w", dir, err)
+	}
+	return nil
 }
 
 func (e *Engine) grab(ctx context.Context, j *store.JobRow, t target, r core.Release) error {

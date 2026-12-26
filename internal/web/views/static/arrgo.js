@@ -113,5 +113,22 @@
     t.hidden = !open;
   });
 
+  // --- naming variables: <button data-naming-insert="{title}" data-naming-target="id"> puts
+  //     the variable at the cursor of #id and asks htmx for the new preview ---
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-naming-insert]");
+    if (!b) return;
+    var input = document.getElementById(b.dataset.namingTarget);
+    if (!input) return;
+    var v = b.dataset.namingInsert;
+    if (!input.value && input.placeholder) input.value = input.placeholder; // start from the default
+    var at = input.selectionStart == null ? input.value.length : input.selectionStart;
+    var end = input.selectionEnd == null ? at : input.selectionEnd;
+    input.value = input.value.slice(0, at) + v + input.value.slice(end);
+    input.focus();
+    input.setSelectionRange(at + v.length, at + v.length);
+    if (window.htmx) window.htmx.trigger(input, "naming-insert");
+  });
+
   document.addEventListener("DOMContentLoaded", function () { applyTheme(storedTheme()); });
 })();

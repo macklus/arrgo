@@ -222,3 +222,6 @@ func (d *Downloader) Remove(ctx context.Context, id string, deleteData bool) err
 	}
 	return nil
 }
+
+// MoveOnImport: nothing seeds the file, so arrgo deletes the download once it is imported.
+func (d *Downloader) MoveOnImport() bool { return true }

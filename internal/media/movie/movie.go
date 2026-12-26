@@ -3,7 +3,6 @@ package movie
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,12 +10,24 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/naming"
 	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/search/quality"
 )
 
 // Handler implements core.MediaHandler for movies.
-type Handler struct{}
+type Handler struct {
+	// Naming gives the folder and file name pattern (nil: the default).
+	Naming naming.Source
+}
+
+func (h Handler) spec() (naming.Spec, string) {
+	s, _ := naming.For(core.KindMovie)
+	return s, h.Naming.Of(core.KindMovie)
+}
+
+// FolderDepth is how many folders the pattern gives a movie.
+func (h Handler) FolderDepth() int { s, p := h.spec(); return s.FolderDepth(p) }
 
 var _ core.MediaHandler = Handler{}
 
@@ -40,21 +51,16 @@ func (Handler) Query(e core.Entity, _ *core.Entity) core.Query {
 	return core.Query{Kind: core.KindMovie, Text: e.Title, Year: e.Year, IDs: e.IDs}
 }
 
-// Folder: "Dune (2021) {tmdb-438631}".
-func (Handler) Folder(e core.Entity) string {
-	name := media.SafeName(media.NameTitle(e))
-	if e.Year > 0 {
-		name += fmt.Sprintf(" (%d)", e.Year)
-	}
-	if tag := media.IDTag(e.IDs, "tmdb", "imdb"); tag != "" {
-		name += " " + tag
-	}
-	return name
+// Folder is the movie's folder by the pattern; by default "Dune (2021) {tmdb-438631}".
+func (h Handler) Folder(e core.Entity) string {
+	s, p := h.spec()
+	return s.Folder(p, s.Values(e, nil, ""))
 }
 
 func (Handler) MediaFile(name string, size int64) bool { return media.IsVideo(name, size) }
 
-// Plan imports the largest video file as "<folder>/<Title> (<Year>) [<Quality>].<ext>".
+// Plan imports the largest video file into the movie's folder, named by the pattern
+// ("<Title> (<Year>) [<Quality>].<ext>" by default).
 func (h Handler) Plan(e core.Entity, _ *core.Entity, _ []core.Entity, files []string, q string) ([]core.Placement, error) {
 	src := media.Largest(files)
 	if src == "" {
@@ -64,13 +70,8 @@ func (h Handler) Plan(e core.Entity, _ *core.Entity, _ []core.Entity, files []st
 	if folder == "" {
 		folder = h.Folder(e)
 	}
-	name := media.SafeName(media.NameTitle(e))
-	if e.Year > 0 {
-		name += fmt.Sprintf(" (%d)", e.Year)
-	}
-	if q != "" {
-		name += " [" + q + "]"
-	}
+	s, p := h.spec()
+	name := s.Inside(p, s.Values(e, nil, q))
 	ext := strings.ToLower(filepath.Ext(src))
 	return []core.Placement{{Src: src, EntityID: e.ID, Rel: filepath.Join(folder, name+ext), Quality: q}}, nil
 }
@@ -98,4 +99,10 @@ func (h Handler) ParsePath(rel string) (core.Parsed, bool) {
 	}
 	p.Quality = q
 	return p, true
+}
+
+// MatchPath reads a library file by the pattern, when it is not the default.
+func (h Handler) MatchPath(rel string) (core.Parsed, string, string, bool) {
+	s, p := h.spec()
+	return s.Match(p, rel, h.ParsePath)
 }

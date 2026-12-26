@@ -14,12 +14,24 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/naming"
 	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/search/quality"
 )
 
 // Handler implements core.MediaHandler for TV.
-type Handler struct{}
+type Handler struct {
+	// Naming gives the folder and file name pattern (nil: the default).
+	Naming naming.Source
+}
+
+func (h Handler) spec() (naming.Spec, string) {
+	s, _ := naming.For(core.KindTV)
+	return s, h.Naming.Of(core.KindTV)
+}
+
+// FolderDepth is how many folders the pattern gives a series.
+func (h Handler) FolderDepth() int { s, p := h.spec(); return s.FolderDepth(p) }
 
 var _ core.MediaHandler = Handler{}
 var _ core.PathParser = Handler{}
@@ -91,50 +103,23 @@ func (Handler) Query(ep core.Entity, parent *core.Entity) core.Query {
 	return q
 }
 
-// Folder: "Show Name (2019) {tvdb-123}".
-func (Handler) Folder(e core.Entity) string {
-	name := media.SafeName(media.NameTitle(e))
-	if e.Year > 0 {
-		name += fmt.Sprintf(" (%d)", e.Year)
-	}
-	if tag := media.IDTag(e.IDs, "tvdb", "tmdb", "imdb"); tag != "" {
-		name += " " + tag
-	}
-	return name
+// Folder is the series' folder by the pattern; by default "Show Name (2019) {tvdb-123}".
+func (h Handler) Folder(e core.Entity) string {
+	s, p := h.spec()
+	return s.Folder(p, s.Values(e, nil, ""))
 }
 
 func (Handler) MediaFile(name string, size int64) bool { return media.IsVideo(name, size) }
 
-// EpisodeFileName renders "Show - S01E02 - Title [Quality]" (multi-episode "S01E01-E02",
-// daily "Show - 2024-01-15 - Title", anime adds the absolute number).
+// EpisodeFileName renders the default name of a file holding eps:
+// "Show - S01E02 - Title [Quality]" (multi-episode "S01E01-E02", daily "Show - 2024-01-15 -
+// Title", anime adds the absolute number).
 func EpisodeFileName(series core.Entity, eps []core.Entity, q string) string {
-	first, last := eps[0], eps[len(eps)-1]
-	name := media.SafeName(media.NameTitle(series))
-	switch seriesType(series) {
-	case "daily":
-		if d := first.Extra["air_date"]; d != "" {
-			name += " - " + d
-		} else {
-			name += fmt.Sprintf(" - S%02dE%02d", first.Season, first.Episode)
-		}
-	default:
-		name += fmt.Sprintf(" - S%02dE%02d", first.Season, first.Episode)
-		if len(eps) > 1 {
-			name += fmt.Sprintf("-E%02d", last.Episode)
-		}
-		if seriesType(series) == "anime" && first.Extra["absolute"] != "" {
-			abs, _ := strconv.Atoi(first.Extra["absolute"])
-			name += fmt.Sprintf(" - %03d", abs)
-		}
-	}
-	if first.Title != "" && len(eps) == 1 {
-		name += " - " + media.SafeName(first.Title)
-	}
-	if q != "" {
-		name += " [" + q + "]"
-	}
-	return name
+	s, _ := naming.For(core.KindTV)
+	return pathBase(s.Inside("", s.Values(series, eps, q)))
 }
+
+func pathBase(p string) string { return p[strings.LastIndex(p, "/")+1:] }
 
 // Plan places every video file of the download on the episodes it contains. The grabbed
 // episode must be among them.
@@ -183,11 +168,8 @@ func (h Handler) Plan(target core.Entity, parent *core.Entity, siblings []core.E
 		if fq := parse.VideoQuality(parse.Clean(filepath.Base(f))); fq != "" {
 			quality = fq
 		}
-		season := fmt.Sprintf("Season %02d", eps[0].Season)
-		if eps[0].Season == 0 {
-			season = "Specials"
-		}
-		rel := filepath.Join(folder, season, EpisodeFileName(series, eps, quality)+strings.ToLower(filepath.Ext(f)))
+		spec, pat := h.spec()
+		rel := filepath.Join(folder, spec.Inside(pat, spec.Values(series, eps, quality))+strings.ToLower(filepath.Ext(f)))
 		// Multi-episode files get one placement per episode with the same destination:
 		// the first records the file, the others link to it.
 		for _, ep := range eps {
@@ -221,4 +203,10 @@ func (h Handler) ParsePath(rel string) (core.Parsed, bool) {
 		p.Quality = q
 	}
 	return p, true
+}
+
+// MatchPath reads a library file by the pattern, when it is not the default.
+func (h Handler) MatchPath(rel string) (core.Parsed, string, string, bool) {
+	s, p := h.spec()
+	return s.Match(p, rel, h.ParsePath)
 }

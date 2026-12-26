@@ -52,7 +52,7 @@ func TestAddSeriesFromTheWeb(t *testing.T) {
 		t.Fatalf("add redirected to %q", loc)
 	}
 	sr, err := a.Repo.EntityByProviderID(ctx, core.KindTV, "tvdb", "334824")
-	if err != nil || sr.Path != "Dark (2017) {tvdb-334824}" {
+	if err != nil || sr.Path != "Dark (2017)" {
 		t.Fatalf("series %+v %v", sr, err)
 	}
 	eps, _ := a.Repo.Entities(ctx, store.EntityFilter{ParentID: sr.ID})

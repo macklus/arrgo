@@ -221,3 +221,6 @@ func (c *Client) Test(context.Context) error {
 	_, err := ytdlp.Binary(c.Tools)
 	return err
 }
+
+// MoveOnImport: nothing seeds the file, so arrgo deletes the download once it is imported.
+func (c *Client) MoveOnImport() bool { return true }

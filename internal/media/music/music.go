@@ -4,7 +4,6 @@ package music
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,12 +12,16 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/naming"
 	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/search/quality"
 )
 
 // Handler implements core.MediaHandler for albums.
-type Handler struct{}
+type Handler struct {
+	// Naming gives the folder pattern (nil: the default).
+	Naming naming.Source
+}
 
 var (
 	_ core.MediaHandler  = Handler{}
@@ -29,7 +32,6 @@ var (
 func (Handler) Kind() core.MediaKind                          { return core.KindMusic }
 func (Handler) Parse(t string) (core.Parsed, bool)            { return parse.Music(t) }
 func (Handler) Scale() []string                               { return quality.MusicScale }
-func (Handler) FolderDepth() int                              { return 2 }
 func (Handler) Titles(e core.Entity, _ *core.Entity) []string { return media.AltTitles(e) }
 
 // Match: same album title and artist, year within one.
@@ -47,17 +49,16 @@ func (Handler) Query(e core.Entity, _ *core.Entity) core.Query {
 	return core.Query{Kind: core.KindMusic, Text: strings.TrimSpace(e.Extra["artist"] + " " + e.Title), Year: e.Year, IDs: e.IDs}
 }
 
-// Folder: "Artist/Album (Year)".
-func (Handler) Folder(e core.Entity) string {
-	artist := media.SafeName(e.Extra["artist"])
-	if artist == "" {
-		artist = "Unknown Artist"
-	}
-	album := media.SafeName(e.Title)
-	if e.Year > 0 {
-		album += fmt.Sprintf(" (%d)", e.Year)
-	}
-	return artist + "/" + album
+// Folder is the album's folder by the pattern; by default "Artist/Album (Year)".
+func (h Handler) Folder(e core.Entity) string {
+	s, _ := naming.For(core.KindMusic)
+	return s.Folder(h.Naming.Of(core.KindMusic), s.Values(e, nil, ""))
+}
+
+// FolderDepth is how many folders the pattern gives an album.
+func (h Handler) FolderDepth() int {
+	s, _ := naming.For(core.KindMusic)
+	return s.FolderDepth(h.Naming.Of(core.KindMusic))
 }
 
 func (Handler) MediaFile(name string, _ int64) bool {
@@ -122,4 +123,10 @@ func (h Handler) ParsePath(rel string) (core.Parsed, bool) {
 		p.Quality = fileQuality(rel)
 	}
 	return p, p.Title != ""
+}
+
+// MatchPath reads a library file by the pattern, when it is not the default.
+func (h Handler) MatchPath(rel string) (core.Parsed, string, string, bool) {
+	s, _ := naming.For(core.KindMusic)
+	return s.Match(h.Naming.Of(core.KindMusic), rel, h.ParsePath)
 }

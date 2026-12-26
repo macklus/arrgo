@@ -75,6 +75,31 @@ says *Paused while the machine is busy* and why.
 - **Library → Unmapped files**: assign each file to an item (and optionally its quality).
 - **Wanted**: monitored items waiting for a release.
 
+## From the download to the library
+
+What happens after **Search** (or an automatic search) finds something:
+
+1. **The release.** The candidates are filtered (quality outside the profile, blocked words,
+   blocklist, size) and ranked. Releases in the library language (Settings → General) come first,
+   then multi-language ones, then the rest: a Spanish 720p beats an English Bluray. Among releases
+   in the same language, quality decides, then PROPER, codec, group and seeders. A profile can name
+   its own languages (Settings → Quality profiles → Languages); then those are used instead of the
+   library language. When no release is in the language, the best of the others is taken. An
+   upgrade of a file you already have must be in a preferred language: a better copy in another
+   language never replaces it.
+2. **The folder.** Before the download starts, arrgo creates the item's folder by the kind's
+   pattern (a new item's folder was set when it was added). If the folder cannot be made (no
+   permission, a file in the way), nothing is downloaded: the item stays wanted with the reason,
+   and the release is not blocklisted.
+3. **The download** goes to the client that handles the release (qBittorrent, SABnzbd/NZBGet,
+   direct link, YouTube, Telegram). Activity shows its progress.
+4. **Import.** The download is checked (no suspicious files), archives are unpacked and the media
+   files are placed by the pattern: a hardlink on the same filesystem, a copy otherwise. A file
+   being replaced (an upgrade) goes to the recycle bin. Media servers are told about the new files.
+5. **Clean-up.** Downloads nothing seeds (direct links, YouTube, Telegram) are deleted once imported,
+   so the file ends up moved into the library. Torrents keep seeding and are removed when their
+   goals are met if **Remove after seeding** is on; usenet downloads follow the same option.
+
 ## Manual import
 
 **Library → Manual import** lists the media files of any folder (for example
@@ -83,8 +108,9 @@ like an automatic import: hardlink (or copy), rename, record, notify the media s
 
 ## Organize
 
-On an item page, **Organize** shows the files whose name differs from the current naming scheme
-(for example after the title changed) and renames them inside the root folder on confirmation.
+On an item page, **Organize** shows the files whose name differs from the current naming pattern
+(for example after the title or the pattern changed) and renames them inside the root folder on
+confirmation.
 Empty folders left behind are removed.
 
 ## TV
@@ -120,12 +146,47 @@ every episode they contain.
 
 ## Naming
 
-| Kind | Folder | File |
+Each kind has a pattern that says where new items go inside their root folder. You set it in
+**Settings → Root folders → Folder and file names** and in the last step of the setup; under the
+pattern, arrgo shows where a sample item would go (the root folder included) as you type, and
+lists the variables of that kind. Click a variable to add it where the cursor is. Leaving the field
+empty uses the default.
+
+A pattern is literal text and `{variables}`, with `/` between folders. For movies, series and books
+the last part is the file name (the extension is added); albums and games keep their files' own
+names, so their pattern names the folder only.
+
+| Kind | Default | Variables |
 | --- | --- | --- |
-| Movie | `Title (Year) {tmdb-ID}` | `Title (Year) [Quality].ext` |
-| Music | `Artist/Album (Year)` | original track names, `Disc N - ` prefix for multi-disc |
-| Book | `Author/Title (Year)` | `Title.ext` |
-| TV | `Show (Year) {tvdb-ID}/Season 01` (`Specials` for season 0) | `Show - S01E02 - Episode Title [Quality].ext`, `Show - S01E02-E03 [Quality].ext`, daily `Show - 2024-01-15 - Title`, anime `Show - S01E05 - 005 - Title` |
+| Movie | `{title} ({year}) {id_tag}/{title} ({year}) [{quality}]` | `title`, `original_title`, `year`, `collection` (TMDB collection, e.g. *Dune Collection*), `tmdb_id`, `imdb_id`, `id_tag` (`{tmdb-693134}`), `quality` |
+| TV | `{title} ({year})/Season {season}/{title} - S{season}E{episode} - {episode_title}` | `title`, `original_title`, `year`, `tvdb_id`, `tmdb_id`, `imdb_id`, `id_tag`, `season` (`02`), `season_folder` (`Season 02`, `Specials`), `episode` (`05`, `05-E06` for a file holding several), `episode_code` (`S02E05`, `S02E05-E06`, the date of daily shows, plus the absolute number for anime), `episode_title`, `air_date`, `absolute`, `quality` |
+| Book | `{author}/{title} ({year})/{title}` | `author`, `series` (BookBrainz), `title`, `year`, `publisher`, `format` |
+| Music | `{artist}/{album} ({year})` | `artist`, `album`, `year`, `type` |
+| Game | `{platform}/{title} ({year})` | `platform`, `title`, `year` |
+
+Examples: `{year}/{title}` puts every movie of a year in one folder (`2024/Dune - Part Two.mkv`);
+`{title}/Season {season}/{episode:00} - {episode_title}` gives `The Office/Season 02/05 - Halloween.mkv`;
+the TV default gives `The Office (2005)/Season 02/The Office - S02E05 - Halloween.mkv`;
+`{author}/{series}/{title}` gives `Brandon Sanderson/Mistborn/The Final Empire.epub`.
+
+- Season and episode numbers have two digits at least (`{season}` is `02`); other numbers take
+  zeros on request: `{episode:000}` is `005`, `{absolute:000}` is `011`, and `{season:0}` is `2`.
+- The TV default names daily shows and anime by season and episode like any series; for the air
+  date of daily shows and the absolute number of anime use `{episode_code}` (or `{air_date}`,
+  `{absolute:000}`) in your pattern.
+- An empty value disappears together with the ` - ` before it; brackets left empty and folders left
+  empty go too. A book without a series goes to `Author/Title.epub`. Characters that are not valid
+  in file names are removed (`: ` becomes ` - `). Without an author, artist or platform, arrgo uses
+  *Unknown Author*, *Unknown Artist* or *Other platforms*.
+- A pattern must tell items apart: movies and books use `{title}`, series one of `{episode_code}`,
+  `{episode}`, `{absolute}` or `{air_date}` (an episode title alone can be empty or repeated),
+  albums `{album}`. Movies, series and books need at least one folder. Season and episode variables
+  go after the series' folders.
+- An item's folder is fixed when it is added: changing the pattern changes where new items go and
+  the names of the files arrgo imports from then on, never existing folders. **Organize** on an
+  item's page moves it to the current pattern, with a preview.
+- Scanning a library laid out by your pattern reads the title, year, author... from its folders, so
+  `2024/` holding several movies gives one item per file.
 
 ## Tags
 

@@ -187,7 +187,7 @@ Needs a TMDB key and an indexer with TV (Jackett, category 5000).
 1. **Settings → Download sources**: make sure the Torznab source polls `2000,5000`.
 2. **TV → Add**: search a short, finished series (e.g. a miniseries), monitor *all*, type *standard*, *Search now*.
 3. With every episode missing, arrgo prefers a season pack: **Queue** shows a single download for the season.
-4. When it finishes, the series page lists each episode with its file, under `/data/media/tv/<Show> (<Year>) {tvdb-<id>}/Season 01/<Show> - S01E01 - <Title> [<Quality>].mkv`.
+4. When it finishes, the series page lists each episode with its file, under `/data/media/tv/<Show> (<Year>)/Season 01/<Show> - S01E01 - <Title>.mkv`.
 5. Toggle an episode's monitoring, unmonitor a season, use **Search season** and **Refresh episodes**.
 
 ## Iteration 7 — User requests
@@ -568,6 +568,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Catalogs as pure metadata: import never changes settings, plain `meta-<provider>.db` files importable (provider stamped and checked), `catalog.dir` for a volume of their own (`TestCatalogBackupRestore`, `TestCatalogDirApart`)
 - [x] Catalog backups in the owner's private GitHub repository as release assets: weekly upload after updates (draft → publish → older deleted, resumable, retries), import from Settings → Backups or the new optional setup step 3 (`TestCatalogGitHub`, `TestReleaseAssets`, `TestParseRepo`)
 - [x] A failed import from GitHub of a catalog that is on and never indexed indexes it from the provider instead (`TestCatalogGitHubImportFails`)
+- [x] Naming patterns per kind with variables, validation and a live preview in setup step 5 and Settings → Root folders; scans read custom layouts; releases in the library language first; the item folder made before the download; non-seeding downloads removed after import (`TestNamingPatterns`, `TestPatternLanguageAndMove`, `TestFolderFailsBeforeDownload`, `TestScanByPattern`, `TestLanguageFirst`, `internal/media/naming`)
 - [x] Calendar type filter (All / Cinemas / Digital / DVD / Blu-ray / Episodes, `type=` also in the API and iCal feed); calendar flags no longer squeezed into the designer's 24×16 image frame (`TestReleaseDatesByCountry`)
 
 ### How to test (download sources)
@@ -594,6 +595,11 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 9. Calendar: with two countries in Settings → General, each date has an unframed flag; **Cinemas**,
    **Digital**, **DVD / Blu-ray** and **Episodes** show only that kind, kept when switching Month /
    Agenda, the month and All releases / My library.
+10. Naming: Settings → Root folders → *Folder and file names*: type `{year}/{title}` for movies and
+    watch the preview; try `{year}` (refused). Save, add a movie and search it: the year folder
+    appears before the download ends, the file lands as `2024/Title.mkv`. With the library language
+    Spanish, a `SPANISH` 720p release is picked over an English 1080p one. A direct-link download is
+    gone from `/data/downloads` after the import.
 
 ## Status
 

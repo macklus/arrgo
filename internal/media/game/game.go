@@ -6,7 +6,6 @@ package game
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/naming"
 	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/media/platform"
 	"github.com/macklus/arrgo/internal/search/quality"
@@ -23,6 +23,8 @@ import (
 // files of a download match a known No-Intro / Redump dump of the platform: the import is
 // then marked Verified.
 type Handler struct {
+	// Naming gives the folder pattern (nil: the default).
+	Naming naming.Source
 	Verify func(platform string, files []string) bool
 }
 
@@ -48,7 +50,6 @@ func (Handler) KeepArchive(name string) bool {
 func (Handler) Kind() core.MediaKind                          { return core.KindGame }
 func (Handler) Parse(t string) (core.Parsed, bool)            { return parse.Game(t) }
 func (Handler) Scale() []string                               { return quality.GameScale }
-func (Handler) FolderDepth() int                              { return 2 }
 func (Handler) Titles(e core.Entity, _ *core.Entity) []string { return media.AltTitles(e) }
 
 // Match: same title, the same platform when both are known, year within one when both are.
@@ -67,17 +68,17 @@ func (Handler) Query(e core.Entity, _ *core.Entity) core.Query {
 	return core.Query{Kind: core.KindGame, Text: e.Title, Year: e.Year, IDs: e.IDs, Platform: e.Extra["platform"]}
 }
 
-// Folder: "Platform/Title (Year)" ("Other platforms" when the platform is unknown).
-func (Handler) Folder(e core.Entity) string {
-	pl := "Other platforms"
-	if slug := e.Extra["platform"]; slug != "" {
-		pl = media.SafeName(platform.Name(slug))
-	}
-	title := media.SafeName(media.NameTitle(e))
-	if e.Year > 0 {
-		title += fmt.Sprintf(" (%d)", e.Year)
-	}
-	return pl + "/" + title
+// Folder is the game's folder by the pattern; by default "Platform/Title (Year)"
+// ("Other platforms" when the platform is unknown).
+func (h Handler) Folder(e core.Entity) string {
+	s, _ := naming.For(core.KindGame)
+	return s.Folder(h.Naming.Of(core.KindGame), s.Values(e, nil, ""))
+}
+
+// FolderDepth is how many folders the pattern gives a game.
+func (h Handler) FolderDepth() int {
+	s, _ := naming.For(core.KindGame)
+	return s.FolderDepth(h.Naming.Of(core.KindGame))
 }
 
 func (Handler) MediaFile(name string, _ int64) bool { return platform.GameFile(name) }
@@ -164,4 +165,10 @@ func (h Handler) ParsePath(rel string) (core.Parsed, bool) {
 		p.Title = strings.TrimSpace(parts[1])
 	}
 	return p, p.Title != ""
+}
+
+// MatchPath reads a library file by the pattern, when it is not the default.
+func (h Handler) MatchPath(rel string) (core.Parsed, string, string, bool) {
+	s, _ := naming.For(core.KindGame)
+	return s.Match(h.Naming.Of(core.KindGame), rel, h.ParsePath)
 }

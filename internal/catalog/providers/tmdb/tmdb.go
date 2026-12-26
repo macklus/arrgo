@@ -306,6 +306,9 @@ type movieDetails struct {
 		} `json:"titles"`
 	} `json:"alternative_titles"`
 	ReleaseDates releaseDates `json:"release_dates"`
+	Collection   *struct {
+		Name string `json:"name"`
+	} `json:"belongs_to_collection"`
 }
 
 // releaseDates is TMDB's list of release dates of a movie, by country and type.
@@ -422,6 +425,9 @@ func (c *Client) Get(ctx context.Context, kind core.MediaKind, id string) (*core
 	}
 	e.Extra["status"] = d.Status
 	e.Extra["release_date"] = d.ReleaseDate
+	if d.Collection != nil && d.Collection.Name != "" {
+		e.Extra["collection"] = d.Collection.Name // {collection} in folder names
+	}
 	if rd := d.ReleaseDates.dates().Encode(); rd != "" {
 		e.Extra[core.ExtraReleaseDates] = rd
 	}

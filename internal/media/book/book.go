@@ -4,7 +4,6 @@ package book
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,12 +11,21 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/naming"
 	"github.com/macklus/arrgo/internal/media/parse"
 	"github.com/macklus/arrgo/internal/search/quality"
 )
 
 // Handler implements core.MediaHandler for books.
-type Handler struct{}
+type Handler struct {
+	// Naming gives the folder and file name pattern (nil: the default).
+	Naming naming.Source
+}
+
+func (h Handler) spec() (naming.Spec, string) {
+	s, _ := naming.For(core.KindBook)
+	return s, h.Naming.Of(core.KindBook)
+}
 
 var (
 	_ core.MediaHandler  = Handler{}
@@ -28,7 +36,6 @@ var (
 func (Handler) Kind() core.MediaKind                          { return core.KindBook }
 func (Handler) Parse(t string) (core.Parsed, bool)            { return parse.Book(t) }
 func (Handler) Scale() []string                               { return quality.BookScale }
-func (Handler) FolderDepth() int                              { return 2 }
 func (Handler) Titles(e core.Entity, _ *core.Entity) []string { return media.AltTitles(e) }
 
 // Match: same title and author, year within one when both are known.
@@ -46,17 +53,13 @@ func (Handler) Query(e core.Entity, _ *core.Entity) core.Query {
 	return core.Query{Kind: core.KindBook, Text: strings.TrimSpace(e.Extra["author"] + " " + e.Title), Year: e.Year, IDs: e.IDs}
 }
 
-// Folder: "Author/Title (Year)".
-func (Handler) Folder(e core.Entity) string {
-	author := media.SafeName(e.Extra["author"])
-	if author == "" {
-		author = "Unknown Author"
-	}
-	title := media.SafeName(e.Title)
-	if e.Year > 0 {
-		title += fmt.Sprintf(" (%d)", e.Year)
-	}
-	return author + "/" + title
+// FolderDepth is how many folders the pattern gives a book.
+func (h Handler) FolderDepth() int { s, p := h.spec(); return s.FolderDepth(p) }
+
+// Folder is the book's folder by the pattern; by default "Author/Title (Year)".
+func (h Handler) Folder(e core.Entity) string {
+	s, p := h.spec()
+	return s.Folder(p, s.Values(e, nil, ""))
 }
 
 func (Handler) MediaFile(name string, _ int64) bool {
@@ -65,7 +68,8 @@ func (Handler) MediaFile(name string, _ int64) bool {
 
 func format(f string) string { return strings.TrimPrefix(strings.ToLower(filepath.Ext(f)), ".") }
 
-// Plan imports the best format of the download as "Author/Title (Year)/Title.ext".
+// Plan imports the best format of the download, named by the pattern
+// ("Author/Title (Year)/Title.ext" by default).
 func (h Handler) Plan(e core.Entity, _ *core.Entity, _ []core.Entity, files []string, _ string) ([]core.Placement, error) {
 	best, rank := "", -1
 	for _, f := range files {
@@ -80,7 +84,8 @@ func (h Handler) Plan(e core.Entity, _ *core.Entity, _ []core.Entity, files []st
 	if folder == "" {
 		folder = h.Folder(e)
 	}
-	name := media.SafeName(e.Title) + "." + format(best)
+	s, p := h.spec()
+	name := s.Inside(p, s.Values(e, nil, format(best))) + "." + format(best)
 	return []core.Placement{{Src: best, EntityID: e.ID, Rel: filepath.Join(folder, name), Quality: format(best)}}, nil
 }
 
@@ -97,4 +102,10 @@ func (h Handler) ParsePath(rel string) (core.Parsed, bool) {
 		p.Title = strings.TrimSpace(parts[1])
 	}
 	return p, p.Title != ""
+}
+
+// MatchPath reads a library file by the pattern, when it is not the default.
+func (h Handler) MatchPath(rel string) (core.Parsed, string, string, bool) {
+	s, p := h.spec()
+	return s.Match(p, rel, h.ParsePath)
 }

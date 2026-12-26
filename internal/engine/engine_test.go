@@ -424,8 +424,8 @@ func TestSeasonPackImportedPerEpisode(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	folder := filepath.Join(filepath.Dir(v.root), "tv", "Dark (2017) {tvdb-334824}", "Season 01")
-	for _, name := range []string{"Dark - S01E01 - Chapter 1 [WEBDL-1080p].mkv", "Dark - S01E02-E03 [WEBDL-1080p].mkv", "Dark - S01E04 - Chapter 4 [WEBDL-1080p].mkv"} {
+	folder := filepath.Join(filepath.Dir(v.root), "tv", "Dark (2017)", "Season 01")
+	for _, name := range []string{"Dark - S01E01 - Chapter 1.mkv", "Dark - S01E02-E03.mkv", "Dark - S01E04 - Chapter 4.mkv"} {
 		if _, err := os.Stat(filepath.Join(folder, name)); err != nil {
 			t.Errorf("missing %s: %v", name, err)
 		}
@@ -502,5 +502,70 @@ func TestNewDownloadNotYetVisible(t *testing.T) {
 	}
 	if j := v.waitJob(t, id); j.Attempts != 0 {
 		t.Fatalf("the download was failed meanwhile: %+v", j)
+	}
+}
+
+// movingClient is a client nothing seeds from (direct links): the download goes once imported.
+type movingClient struct{ *fakeClient }
+
+func (movingClient) MoveOnImport() bool { return true }
+
+// The administrator's pattern names the folder made before the download and the file after
+// it; the library language picks the release; a client that does not seed loses the download.
+func TestPatternLanguageAndMove(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	pattern := "{year}/{title}"
+	v.e.Kinds[core.KindMovie] = movie.Handler{Naming: func(core.MediaKind) string { return pattern }}
+	v.e.Language = func() string { return "es-ES" }
+	mc := movingClient{v.client}
+	v.e.Router = func() *download.Router { return &download.Router{Clients: []core.Downloader{mc}} }
+	v.index(t, "Arrival.2016.1080p.BluRay-GRP", "Arrival.2016.720p.WEB-DL.SPANISH-GRP")
+	id, err := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Arrival", Year: 2016, Monitored: true}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ent, _ := v.e.App.Entity(ctx, id); ent.Path != "2016" {
+		t.Fatalf("entity path %q", ent.Path)
+	}
+	if err := v.e.SearchEntity(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.client.added) != 1 || v.client.added[0] != "Arrival.2016.720p.WEB-DL.SPANISH-GRP" {
+		t.Fatalf("grabbed %v", v.client.added)
+	}
+	if fi, err := os.Stat(filepath.Join(v.root, "2016")); err != nil || !fi.IsDir() {
+		t.Fatalf("folder not made before the download: %v", err)
+	}
+	j := v.waitJob(t, id)
+	want := filepath.Join(v.root, "2016", "Arrival.mkv")
+	if len(j.Imported) != 1 || j.Imported[0] != want {
+		t.Fatalf("imported %v", j.Imported)
+	}
+	if len(v.client.removed) != 1 || j.ClientRef != "" {
+		t.Fatalf("download not removed after the import: %v %q", v.client.removed, j.ClientRef)
+	}
+}
+
+// A folder that cannot be made stops the search before anything downloads, without
+// blocklisting the releases (they are not to blame).
+func TestFolderFailsBeforeDownload(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.index(t, "Arrival.2016.1080p.WEB-DL-GRP")
+	id, err := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Arrival", Year: 2016, Monitored: true}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(v.root, "Arrival (2016)"), []byte("a file where the folder goes"), 0o644)
+	if err := v.e.SearchEntity(ctx, id, false); err == nil || !strings.Contains(err.Error(), "cannot create the folder") {
+		t.Fatalf("search: %v", err)
+	}
+	jobs, _ := v.e.App.JobsForEntity(ctx, id)
+	if len(v.client.added) != 0 || jobs[0].State != core.StateWanted || !strings.Contains(jobs[0].Error, "cannot create the folder") {
+		t.Fatalf("added %v, job %+v", v.client.added, jobs[0])
+	}
+	if v.e.App.Blocked(ctx, 1, "Arrival.2016.1080p.WEB-DL-GRP", "Arrival.2016.1080p.WEB-DL-GRP") {
+		t.Fatal("the release was blocklisted")
 	}
 }

@@ -42,6 +42,7 @@ import (
 	"github.com/macklus/arrgo/internal/media/game"
 	"github.com/macklus/arrgo/internal/media/movie"
 	"github.com/macklus/arrgo/internal/media/music"
+	"github.com/macklus/arrgo/internal/media/naming"
 	"github.com/macklus/arrgo/internal/media/tv"
 	"github.com/macklus/arrgo/internal/notify"
 	"github.com/macklus/arrgo/internal/notify/mediaserver"
@@ -215,8 +216,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		// ...then the provider APIs for what they do not know, a few a minute.
 		Live:          append([]core.MetadataProvider{a.TMDB, mb, ol}, liveSearch...),
 		LivePerMinute: func() int { return cfg.Index.Identify.LivePerMinute }}
-	a.Kinds = media.Registry{core.KindMovie: movie.Handler{}, core.KindTV: tv.Handler{}, core.KindMusic: music.Handler{}, core.KindBook: book.Handler{},
-		core.KindGame: game.Handler{Verify: a.verifyGame}}
+	// Folder and file names follow the pattern of each kind (Settings → Root folders).
+	names := naming.Source(func(k core.MediaKind) string { return a.Repo.Setting(context.Background(), naming.SettingKey(k), "") })
+	a.Kinds = media.Registry{core.KindMovie: movie.Handler{Naming: names}, core.KindTV: tv.Handler{Naming: names},
+		core.KindMusic: music.Handler{Naming: names}, core.KindBook: book.Handler{Naming: names},
+		core.KindGame: game.Handler{Naming: names, Verify: a.verifyGame}}
 
 	key, err := pack.LoadOrCreateKey(filepath.Join(cfg.ConfigDir, "keys", "ed25519"))
 	if err != nil {
@@ -248,6 +252,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		StalledAfter: time.Duration(cfg.Engine.StalledMin) * time.Minute, RemoveAfterSeeding: a.Registry.RemoveAfterSeeding}
 	a.Engine.NameNew = a.nameNew
 	a.Engine.WriteNFO = func() bool { return a.Repo.Setting(context.Background(), "write_nfo", "") == "true" }
+	a.Engine.Language = func() string { return a.Repo.Setting(context.Background(), web.SettingLanguage, "") }
 	a.Lists = &importlist.Runner{App: a.Repo, TMDB: a.TMDB, Meta: a.Meta, Add: a.Engine.Add, Fetch: a.Fetch, Log: log}
 	a.Notify = &notify.Dispatcher{App: a.Repo, Log: log, ScriptDir: a.Registry.ScriptDir}
 	a.Engine.Announce = a.Notify

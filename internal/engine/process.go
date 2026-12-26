@@ -72,8 +72,30 @@ func (e *Engine) process(ctx context.Context, row *store.JobRow) {
 		return
 	}
 	row.Job = job
+	e.removeImported(ctx, row)
 	_ = e.App.SaveJob(ctx, row)
 	e.Events.Publish(events.TopicLibrary, map[string]any{"entity_id": t.ent.ID, "action": "imported"})
+}
+
+// removeImported deletes the finished download of a client nothing seeds from (direct links,
+// Telegram, YouTube): the file is in the library now, so it is moved rather than copied.
+// Torrents stay for seeding; usenet clients follow "Remove after seeding".
+func (e *Engine) removeImported(ctx context.Context, row *store.JobRow) {
+	if e.Router == nil || row.ClientRef == "" {
+		return
+	}
+	c, err := e.Router().ByName(row.Client)
+	if err != nil {
+		return
+	}
+	if m, ok := c.(core.ImportMover); !ok || !m.MoveOnImport() {
+		return
+	}
+	if err := c.Remove(ctx, row.ClientRef, true); err != nil {
+		e.Log.Warn("remove imported download", "job_id", row.ID, "err", err)
+		return
+	}
+	row.ClientRef = ""
 }
 
 // verify checks the download exists and lists its files (media files and archives).

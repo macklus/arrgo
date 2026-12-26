@@ -27,7 +27,7 @@ func Fake(t testing.TB, calls *int) *httptest.Server {
 		case "/search/movie":
 			io.WriteString(w, `{"results":[{"id":438631,"title":"Dune","original_title":"Dune","release_date":"2021-09-15","poster_path":"/p.jpg"}]}`)
 		case "/movie/438631":
-			io.WriteString(w, `{"id":438631,"title":"Dune","release_date":"2021-09-15","runtime":155,"imdb_id":"tt1160419","status":"Released",
+			io.WriteString(w, `{"id":438631,"title":"Dune","release_date":"2021-09-15","runtime":155,"imdb_id":"tt1160419","status":"Released","belongs_to_collection":{"id":726871,"name":"Dune Collection"},
 				"alternative_titles":{"titles":[{"title":"Duna"}]},
 				"release_dates":{"results":[{"iso_3166_1":"ES","release_dates":[{"type":3,"release_date":"2021-09-17T00:00:00.000Z"},{"type":4,"release_date":"2021-12-02T00:00:00.000Z"}]},
 					{"iso_3166_1":"US","release_dates":[{"type":1,"release_date":"2021-09-03T00:00:00.000Z"},{"type":2,"release_date":"2021-10-21T00:00:00.000Z"},{"type":6,"release_date":"2022-01-01T00:00:00.000Z"}]},
@@ -74,7 +74,7 @@ func TestMovieLookupAndGetWithCache(t *testing.T) {
 		t.Fatalf("poster ref %q", res[0].ImageRefs["poster"])
 	}
 	e, err := c.Get(ctx, core.KindMovie, "438631")
-	if err != nil || e.IDs["imdb"] != "tt1160419" || e.Extra["runtime"] != "155" || e.Extra["alt_titles"] != "Duna" {
+	if err != nil || e.IDs["imdb"] != "tt1160419" || e.Extra["runtime"] != "155" || e.Extra["alt_titles"] != "Duna" || e.Extra["collection"] != "Dune Collection" {
 		t.Fatalf("get: %+v %v", e, err)
 	}
 	before := calls

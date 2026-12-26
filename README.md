@@ -34,7 +34,7 @@ Only features that work today are listed here.
 - Books: works from Open Library (author, year, ISBN, cover), best format imported into `Author/Title (Year)`.
 - TV: series with seasons and episodes from TMDB, monitoring options (all, future, missing, first or last season, none), per episode and per season monitoring, standard, daily and anime series, season packs imported per episode, multi-episode files, daily refresh of new episodes.
 - Library pages per kind with filters (missing, downloaded, unmonitored), item page with files, downloads and history.
-- Folder naming with the provider id: `Title (Year) {tmdb-ID}/Title (Year) [Quality].ext`.
+- Folder and file names per kind from a pattern with variables (`{year}/{title}`, `{title}/Season {season}/{episode:00} - {episode_title}`, `{author}/{series}/{title}`…), set in the setup and in Settings → Root folders with the list of variables and a live preview of where a new item goes; by default `Title (Year) {tmdb-ID}/Title (Year) [Quality].ext` for movies and `Title (Year)/Season 01/Title - S01E01 - Episode title.ext` for series. Scans read libraries laid out by the pattern.
 - Incremental library scan (start-up, interval, optional fsnotify watch): imports an existing library, detects moved and deleted files, never touches files.
 - Views of what you have, what is missing, what is upgradable and unmapped files; assign unmapped files by hand.
 - Manual import from any folder and **Organize** (rename to the naming scheme with a preview).
@@ -63,7 +63,8 @@ Only features that work today are listed here.
 - Native Telegram downloads (multi-part, resumable).
 
 ### Post-processing
-- Verify → unpack (rar, multi-volume rar, 7z, zip, iso, tar with xtractr; zip-slip, bomb and executable protection; archive passwords) → import: hardlink on the same filesystem (copy otherwise), rename with a template, upgrades move the old file to `/data/.recycle`.
+- Verify → unpack (rar, multi-volume rar, 7z, zip, iso, tar with xtractr; zip-slip, bomb and executable protection; archive passwords) → import: hardlink on the same filesystem (copy otherwise), rename by the kind's pattern, upgrades move the old file to `/data/.recycle`; the item's folder is created before the download starts (a folder that cannot be made stops it); downloads nothing seeds (direct, YouTube, Telegram) are deleted once imported.
+- Releases in the library language rank above any quality (multi-language next), unless the profile names its own languages; an upgrade must be in a preferred language.
 - Release and file name parser for movies and TV (title, year, `SxxEyy`, `1x02`, `Cap.102`, "Season 1 Episode 2" in several languages, multi-episode, season packs, air dates, "Part 2 of 6", anime absolute numbers, quality, codec, language, group, PROPER/REPACK). Files inside downloaded packs take the season and title from their folders ("Show.S02/E05.mkv").
 - Sonarr's and Radarr's parsers ported to Go with all their regular expressions (title, season/episode, absolute and daily numbering, quality, languages, release group), passing their upstream test suites; combined with arrgo's own rules for Spanish trackers and Telegram uploads.
 - Parser rules are regular expressions stored in the database (arrgo's, Sonarr's and Radarr's): **Settings → Parsing** tests a name, disables builtin rules and adds your own (checked against an example); the index is parsed again after each change.

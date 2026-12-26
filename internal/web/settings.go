@@ -22,6 +22,8 @@ func (s *Server) settingsRoutes(g *echo.Group) {
 	g.POST("/profiles/:id/delete", s.profileDelete)
 	g.GET("/roots", s.rootsPage)
 	g.POST("/roots", s.rootSave)
+	g.POST("/naming", s.namingSave)
+	g.GET("/naming/preview", s.namingPreview)
 	g.POST("/roots/:id/delete", s.rootDelete)
 	g.GET("/users", s.usersPage)
 	g.POST("/users", s.userCreate)
@@ -119,6 +121,12 @@ func (s *Server) profileDelete(c *echo.Context) error {
 // --- root folders ---
 
 func (s *Server) rootsPage(c *echo.Context) error {
+	return s.renderRoots(c, http.StatusOK, s.namingRows(c.Request().Context(), s.rootPaths(c.Request().Context())), "")
+}
+
+// renderRoots shows the root folders and the folder and file name patterns (rows, with
+// errMsg when they did not save).
+func (s *Server) renderRoots(c *echo.Context, status int, rows []views.NamingRow, errMsg string) error {
 	ctx := c.Request().Context()
 	roots, err := s.App.RootFolders(ctx, "")
 	if err != nil {
@@ -128,7 +136,7 @@ func (s *Server) rootsPage(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return render(c, http.StatusOK, views.Roots(s.settingsPage(c, "Root folders"), roots, ps))
+	return render(c, status, views.Roots(s.settingsPage(c, "Root folders"), roots, ps, views.NamingForm{Rows: rows, Error: errMsg}))
 }
 
 func (s *Server) rootSave(c *echo.Context) error {

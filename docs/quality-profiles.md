@@ -28,7 +28,8 @@ Rules:
 | --- | --- |
 | `sizes` | Per quality `min`/`max` in MB per minute of runtime (video) or MB in total (music, books). |
 | `delay_minutes` | Wait this long after the first candidate appears before grabbing a release below the cutoff. |
-| `prefer.languages`, `prefer.codecs`, `prefer.groups` | Tie-break between releases of the same quality (earlier = better). |
+| `prefer.languages` | Audio languages (`es`, `en`…; earlier = better). Releases in them rank above any quality, `multi` ones next; an upgrade must be in one of them. Empty: the library language (Settings → General). See [From the download to the library](library.md#from-the-download-to-the-library). |
+| `prefer.codecs`, `prefer.groups` | Tie-break between releases of the same quality (earlier = better). |
 | `prefer.blocked` | Words that reject a release (e.g. `CAM`, `TS`). |
 
 Example:

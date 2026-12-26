@@ -69,10 +69,10 @@ func TestPlanSeasonPack(t *testing.T) {
 	if len(pl) != 3 {
 		t.Fatalf("placements %+v", pl)
 	}
-	if pl[0].Rel != "The Expanse (2015) {tvdb-280619}/Season 01/The Expanse - S01E01 - Episode B [WEBDL-1080p].mkv" {
+	if pl[0].Rel != "The Expanse (2015)/Season 01/The Expanse - S01E01 - Episode B.mkv" {
 		t.Errorf("rel %s", pl[0].Rel)
 	}
-	if pl[1].Rel != pl[2].Rel || pl[1].EntityID != 12 || pl[2].EntityID != 13 || filepath.Base(pl[1].Rel) != "The Expanse - S01E02-E03 [WEBDL-1080p].mkv" {
+	if pl[1].Rel != pl[2].Rel || pl[1].EntityID != 12 || pl[2].EntityID != 13 || filepath.Base(pl[1].Rel) != "The Expanse - S01E02-E03.mkv" {
 		t.Errorf("multi-episode %+v %+v", pl[1], pl[2])
 	}
 	if _, err := (Handler{}).Plan(sib[3], &s, sib, files, ""); err == nil {
@@ -82,11 +82,11 @@ func TestPlanSeasonPack(t *testing.T) {
 
 func TestFileNames(t *testing.T) {
 	d := series("daily")
-	if n := EpisodeFileName(d, []core.Entity{ep(1, 2024, 15, map[string]string{"air_date": "2024-01-15"})}, ""); n != "The Expanse - 2024-01-15 - Episode P" {
+	if n := EpisodeFileName(d, []core.Entity{ep(1, 2024, 15, map[string]string{"air_date": "2024-01-15"})}, ""); n != "The Expanse - S2024E15 - Episode P" {
 		t.Errorf("daily %q", n)
 	}
 	a := series("anime")
-	if n := EpisodeFileName(a, []core.Entity{ep(1, 1, 5, map[string]string{"absolute": "5"})}, "WEBDL-1080p"); n != "The Expanse - S01E05 - 005 - Episode F [WEBDL-1080p]" {
+	if n := EpisodeFileName(a, []core.Entity{ep(1, 1, 5, map[string]string{"absolute": "5"})}, "WEBDL-1080p"); n != "The Expanse - S01E05 - Episode F" {
 		t.Errorf("anime %q", n)
 	}
 }
@@ -96,7 +96,7 @@ func TestParsePath(t *testing.T) {
 	if !ok || p.Title != "The Expanse" || p.Year != 2015 || p.Season != 1 || p.Episode != 2 || p.Quality != "WEBDL-1080p" {
 		t.Fatalf("%+v", p)
 	}
-	if got := (Handler{}).Folder(series("")); got != "The Expanse (2015) {tvdb-280619}" {
+	if got := (Handler{}).Folder(series("")); got != "The Expanse (2015)" {
 		t.Fatalf("folder %q", got)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/media/naming"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
@@ -386,11 +387,11 @@ var setupKinds = []struct {
 	Label string
 	Hint  string
 }{
-	{core.KindMovie, "Movies", "One folder per movie"},
-	{core.KindTV, "TV", "One folder per series, then seasons"},
-	{core.KindMusic, "Music", "Artist / album folders"},
-	{core.KindBook, "Books", "Author / book folders"},
-	{core.KindGame, "Games", "Platform / game folders"},
+	{core.KindMovie, "Movies", "Usually one folder per movie"},
+	{core.KindTV, "TV", "Usually one folder per series, then seasons"},
+	{core.KindMusic, "Music", "Usually artist / album folders"},
+	{core.KindBook, "Books", "Usually author / book folders"},
+	{core.KindGame, "Games", "Usually platform / game folders"},
 }
 
 // setupAdmin lets steps after the first through: anyone in open mode, the administrator with
@@ -414,8 +415,9 @@ func (s *Server) setupLibraryForm(c *echo.Context) error {
 	if ok, err := s.setupAdmin(c, stepLibrary); !ok {
 		return err
 	}
-	roots, _ := s.App.RootFolders(c.Request().Context(), "")
-	f := views.SetupLibraryForm{Monitor: true, Indexing: s.catalogsIndexing(c.Request().Context())}
+	ctx := c.Request().Context()
+	roots, _ := s.App.RootFolders(ctx, "")
+	f := views.SetupLibraryForm{Monitor: true, Indexing: s.catalogsIndexing(ctx)}
 	for _, k := range setupKinds {
 		row := views.SetupFolder{Kind: string(k.Kind), Label: k.Label, Hint: k.Hint, Path: "/data/media/" + kindPaths[k.Kind]}
 		for _, r := range roots {
@@ -424,6 +426,7 @@ func (s *Server) setupLibraryForm(c *echo.Context) error {
 				break
 			}
 		}
+		row.Naming = namingRow(k.Kind, s.App.Setting(ctx, naming.SettingKey(k.Kind), ""), row.Path)
 		f.Folders = append(f.Folders, row)
 	}
 	return render(c, http.StatusOK, views.SetupLibrary(s.page(c, "Your library"), f))
@@ -443,6 +446,10 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 		for _, k := range setupKinds {
 			row := views.SetupFolder{Kind: string(k.Kind), Label: k.Label, Hint: k.Hint,
 				Path: strings.TrimRight(strings.TrimSpace(c.FormValue("path_"+string(k.Kind))), "/")}
+			row.Naming = namingRow(k.Kind, c.FormValue("naming_"+string(k.Kind)), row.Path)
+			if row.Naming.Error != "" {
+				failed = true
+			}
 			if row.Path != "" {
 				r := store.RootFolder{Kind: k.Kind, Path: filepath.Clean(row.Path)}
 				if err := r.Writable(); err != nil {
@@ -469,13 +476,20 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 			f.Folders = append(f.Folders, row)
 		}
 		if failed {
-			f.Error = "Fix the folders marked below, leave them empty, or skip this step."
+			f.Error = "Fix the folders and names marked below, leave the folders empty, or skip this step."
 			return render(c, http.StatusUnprocessableEntity, views.SetupLibrary(s.page(c, "Your library"), f))
 		}
 		for _, r := range save {
 			if _, err := s.App.SaveRootFolder(ctx, r); err != nil {
 				return err
 			}
+		}
+		names := make([]views.NamingRow, len(f.Folders))
+		for i, r := range f.Folders {
+			names[i] = r.Naming
+		}
+		if err := s.saveNaming(ctx, names); err != nil {
+			return err
 		}
 		if err := s.App.SetSetting(ctx, "scan.monitor_found", boolText(f.Monitor)); err != nil {
 			return err

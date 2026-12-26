@@ -1,0 +1,100 @@
+package views
+
+import "github.com/macklus/arrgo/internal/media/naming"
+
+// NamingRow is the folder and file name pattern of a kind, with where a sample new item goes.
+type NamingRow struct {
+	Kind, Label string
+	Pattern     string // as typed ("" = the default)
+	Default     string
+	Vars        []naming.Var
+	FileNamed   bool   // the last part names the file (movies, series, books)
+	Root        string // the root folder the preview starts from
+	Preview     string // the sample item's path
+	Error       string
+}
+
+// NamingForm is the patterns section of Settings → Root folders.
+type NamingForm struct {
+	Rows  []NamingRow
+	Error string
+}
+
+func namingLevel(l naming.Level) string {
+	switch l {
+	case naming.Season:
+		return "season"
+	case naming.File:
+		return "file"
+	}
+	return ""
+}
+
+// namingField is the pattern input of a kind with its variables and the preview. previewURL
+// answers the preview while typing; it reads naming_<kind> and path_<kind> (the input with
+// id path-<kind>, the root folder).
+templ namingField(r NamingRow, previewURL string) {
+	<div class="naming">
+		<label for={ "naming-" + r.Kind }>Folders and file names of new { r.Label }</label>
+		<input id={ "naming-" + r.Kind } name={ "naming_" + r.Kind } value={ r.Pattern } placeholder={ r.Default }
+			spellcheck="false" autocomplete="off" aria-invalid={ ifElse(r.Error != "", "true", "false") }
+			aria-describedby={ "naming-prev-" + r.Kind }
+			hx-get={ previewURL + "?kind=" + r.Kind } hx-trigger="input changed delay:300ms, naming-insert"
+			hx-target={ "#naming-prev-" + r.Kind } hx-swap="outerHTML" hx-include={ "#naming-" + r.Kind + ", #path-" + r.Kind }/>
+		@NamingPreview(r)
+		<small>
+			if r.FileNamed {
+				Empty: the default above. Folders are separated by /; the last part is the file name, its extension is added.
+			} else {
+				Empty: the default above. Folders are separated by /; the files keep their own names inside.
+			}
+		</small>
+		<details class="naming-vars">
+			<summary>Variables of { r.Label } <small>(click one to add it)</small></summary>
+			<dl>
+				for _, v := range r.Vars {
+					<dt><button type="button" class="chip" data-naming-insert={ "{" + v.Name + "}" } data-naming-target={ "naming-" + r.Kind }>{ "{" + v.Name + "}" }</button></dt>
+					<dd>
+						{ v.Help }
+						if v.Number && v.Name != "year" {
+							<small>· {"{" + v.Name + ":00}"} pads it</small>
+						}
+						if l := namingLevel(v.Level); l != "" {
+							<small>· { l } only</small>
+						}
+					</dd>
+				}
+			</dl>
+			<small>An empty value disappears with the " - " before it, and so do empty brackets and empty folders.</small>
+		</details>
+	</div>
+}
+
+// NamingPreview is where a sample new item goes with the pattern, or what is wrong with it.
+templ NamingPreview(r NamingRow) {
+	<p class="naming-prev" id={ "naming-prev-" + r.Kind } aria-live="polite">
+		if r.Error != "" {
+			<small class="err" role="alert">{ r.Error }</small>
+		} else {
+			<small>A new one goes to</small>
+			<code>{ r.Preview }</code>
+		}
+	</p>
+}
+
+// NamingSection is the patterns form of Settings → Root folders.
+templ NamingSection(p Page, f NamingForm) {
+	<h2 id="naming">Folder and file names</h2>
+	<p>How arrgo names the folders and files of new items. What you already have keeps its names until you use <strong>Organize</strong> on its page.</p>
+	if f.Error != "" {
+		<p role="alert">{ f.Error }</p>
+	}
+	<form method="post" action="/settings/naming">
+		@csrfField(p)
+		for _, r := range f.Rows {
+			<input type="hidden" id={ "path-" + r.Kind } name={ "path_" + r.Kind } value={ r.Root }/>
+			@namingField(r, "/settings/naming/preview")
+		}
+		<p><button type="submit" class="primary">Save names</button></p>
+	</form>
+}

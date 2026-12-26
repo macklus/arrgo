@@ -380,18 +380,25 @@ func (s *Scanner) identify(ctx context.Context, root store.RootFolder, h core.Me
 		return nil, 0, "", fmt.Errorf("not a %s file", root.Kind)
 	}
 	p, ok := pp.ParsePath(rel)
+	folder := media.TopFolder(rel, core.FolderDepth(h))
+	key := folder
+	// A pattern of the administrator's: its folders say the title, year, author...
+	if pm, isPM := h.(core.PathMatcher); isPM {
+		if mp, f, k, matched := pm.MatchPath(rel); matched {
+			p, folder, key, ok = mp, f, k, true
+		}
+	}
 	if !ok {
 		return nil, 0, "", fmt.Errorf("cannot parse %s", rel)
 	}
-	folder := media.TopFolder(rel, core.FolderDepth(h))
-	top, seen := cache[folder]
+	top, seen := cache[key]
 	if !seen {
 		e, created, err := s.resolveTop(ctx, root, folder, p)
 		if err != nil {
 			return nil, 0, "", err
 		}
 		top = e.ID
-		cache[folder] = top
+		cache[key] = top
 		if created {
 			rep.NewEntities++
 		}
