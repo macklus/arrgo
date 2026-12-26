@@ -1007,3 +1007,22 @@ seeding: arrgo must not remove the torrent from the client before.
   0014) and removed by the cleanup once it has, whatever "Remove after seeding" says (a failed job
   removes its download anyway). Unfinished torrents are removed as before: they were never seeded.
 
+## 2026-12-26 — TMDB catalog indexing in parallel, 10% below the limit
+
+Requested: index the TMDB catalog faster, in parallel, 10% below the theoretical limit.
+
+TMDB has no dump of its details, only daily id exports, so the catalog makes one API call per
+title; they were made one after the other, bound by the latency of each answer. TMDB documents its
+limit as "somewhere in the 40 requests per second range" per IP with up to 20 simultaneous
+connections (developer.themoviedb.org/docs/rate-limiting; an admin has also said 50 in the forum:
+the lower figure is taken). `TMDBSource.fetch` now runs `TMDBWorkers` (16, under the 20
+connections) requests at a time through one `rate.Limiter` at `TMDBRate` (36 a second = 40 −
+10%, burst 1), on a transport that keeps that many connections open (the default keeps 2 per host
+and would open a TLS connection per request). A 429 sets a shared pause for its Retry-After, so
+every worker waits, not only the one that got it; up to 5 tries per title. Results go through one
+goroutine to the batcher (the meta DB writer is not shared), in arrival order; an interrupted seed
+still resumes (titles stored are skipped before asking), and on an error what arrived is flushed
+first. `Rate` and `Workers` on the source override the constants (tests). With every title (more
+than a million) the limit itself means about 10 hours; the minimum popularity is the lever for a
+short first indexing.
+

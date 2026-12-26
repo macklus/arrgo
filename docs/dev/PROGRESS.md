@@ -572,6 +572,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Calendar type filter (All / Cinemas / Digital / DVD / Blu-ray / Episodes, `type=` also in the API and iCal feed); calendar flags no longer squeezed into the designer's 24×16 image frame (`TestReleaseDatesByCountry`)
 - [x] Library scan review: unmounted/unreachable root refused, unreadable folders and broken links left as they were, symbolic links followed (root too), files per kind (games, `.webm`, no samples), matched files keep their item when changed or back, moves across partial scans, scan/import race, upgrades keep extras (`TestScanUnmountedRoot`, `TestScanUnreadableFolder`, `TestScanFollowsLinks`, `TestScanKeepsItems`, `TestScanFilesOfTheKind`, `TestUpgradeRecyclesOldFile`, `TestIsExtra`)
 - [x] Minimum seeding per torrent source (`seed_days` on Torznab, RSS and site sources, and in the Jackett/Prowlarr imports): qBittorrent seeding time limit without ratio, no removal before it after import, failure or cancel (`seed_holds`, migration 0014) (`TestMinimumSeedingOfTheSource`, `TestMinimumSeeding`, `TestDownloadSourcesPages`, `TestProwlarrImport`)
+- [x] TMDB catalog indexing in parallel: 16 requests at a time, 36 a second (10% below TMDB's ~40/s), a 429 pauses them all, kept connections (`TestTMDBFetchParallel`, `TestTMDBRateBelowTheLimit`, `TestTMDBSeedResumes`)
 
 ### How to test (download sources)
 

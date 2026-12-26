@@ -52,7 +52,11 @@ To connect a provider, click its tile:
    - IMDb: **Minimum IMDb votes**, 0 = everything, also unrated titles (`catalog.imdb_min_votes`).
      1000 keeps only well-known titles.
    - TMDB: **Minimum TMDB popularity**, 0 = everything (`catalog.tmdb_min_popularity`). Each title is
-     one API call: 5 keeps about 5% of the titles and takes minutes instead of hours.
+     one API call: 5 keeps about 5% of the titles and takes minutes instead of hours. arrgo asks 16
+     titles at a time and 36 a second, 10% below TMDB's limit ("somewhere in the 40 requests per
+     second range", with up to 20 connections); when TMDB still answers *too many requests* every
+     request waits the time it asks. With a limit per second, the whole catalog (well over a
+     million titles) still takes about 10 hours; the minimum popularity is what makes it short.
    - MusicBrainz: **Only albums and EPs** (off = everything, `catalog.musicbrainz_types`).
    - Open Library: **Only books with a cover** (off = everything, `catalog.openlibrary_require_cover`);
      on, the catalog is about 10 times smaller.

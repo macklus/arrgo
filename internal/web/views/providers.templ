@@ -341,7 +341,7 @@ templ providerPanel(p Page, d Providers, c Catalog) {
 			if c.Enabled {
 				@catalogManage(p, c)
 			} else {
-				<p class="hint">Optional: download every title with your own key, one API call per title (about 10 hours the first time; { c.Disk }). IMDb gives the same titles in minutes.</p>
+				<p class="hint">Optional: download every title with your own key, one API call per title, 36 a second, just under what TMDB allows (about 10 hours the first time for every title, much less with a minimum popularity; { c.Disk }). IMDb gives the same titles in minutes.</p>
 				<form method="post" action="/settings/providers/tmdb/connect"
 					data-confirm="Download the whole TMDB catalog? It takes about 10 hours with your own key and runs in the background.">
 					@csrfField(p)

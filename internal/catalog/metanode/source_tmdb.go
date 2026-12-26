@@ -3,9 +3,14 @@ package metanode
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sort"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
+
+	"golang.org/x/time/rate"
 
 	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/catalog/providers/tmdb"
@@ -19,6 +24,10 @@ type TMDBSource struct {
 	ExportURL     string // daily exports base ("" = TMDB's)
 	MinPopularity float64
 	MaxItems      int // per kind on the first seed (0 = no limit)
+	// Rate and Workers bound the API calls: requests per second and at a time (0 = TMDBRate,
+	// TMDBWorkers).
+	Rate    float64
+	Workers int
 }
 
 func (s *TMDBSource) Provider() string        { return "tmdb" }
@@ -72,44 +81,151 @@ func (s *TMDBSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	return nil
 }
 
+// TMDB's limit is "somewhere in the 40 requests per second range" per IP, with up to 20
+// connections (developer.themoviedb.org/docs/rate-limiting). The catalog asks 10% below it,
+// from fewer connections than allowed.
+const (
+	TMDBRateLimit = 40                     // requests per second TMDB allows
+	TMDBRate      = TMDBRateLimit * 9 / 10 // what the catalog asks: 36
+	TMDBWorkers   = 16                     // requests at a time (TMDB allows 20 connections)
+)
+
+type tmdbResult struct {
+	id  string
+	e   *core.Entity
+	err error
+}
+
+// fetch asks the details of ids in parallel, at most Rate requests per second (TMDBRate when
+// 0) from Workers connections (TMDBWorkers when 0), and stores them as they arrive. A 429
+// pauses every request for the time TMDB asks.
 func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k core.MediaKind, ids []string, pops map[string]float64) error {
+	if pops != nil {
+		// First seed: titles already stored come from an interrupted seed (one API call per
+		// title, hours for the whole catalog): continue where it stopped.
+		todo := ids[:0:0]
+		for _, id := range ids {
+			if _, err := db.Get(ctx, k, id); err != nil {
+				todo = append(todo, id)
+			}
+		}
+		ids = todo
+	}
+	rps, workers := s.Rate, s.Workers
+	if rps <= 0 {
+		rps = TMDBRate
+	}
+	if workers <= 0 {
+		workers = TMDBWorkers
+	}
+	client := *s.TMDB
+	if client.HTTP == nil {
+		// Keep the connections open between requests (the default keeps 2 per host).
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.MaxIdleConnsPerHost, tr.MaxConnsPerHost = workers, workers
+		client.HTTP = &http.Client{Timeout: 20 * time.Second, Transport: tr}
+	}
+	limiter := rate.NewLimiter(rate.Limit(rps), 1)
+	var pausedUntil atomic.Int64 // Unix nanoseconds: TMDB asked to wait (429)
+	wait := func(ctx context.Context) error {
+		if d := time.Until(time.Unix(0, pausedUntil.Load())); d > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(d):
+			}
+		}
+		return limiter.Wait(ctx)
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan string)
+	results := make(chan tmdbResult, workers)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for id := range jobs {
+				var e *core.Entity
+				var err error
+				for try := 0; ; try++ {
+					if err = wait(ctx); err != nil {
+						break
+					}
+					e, err = client.Get(ctx, k, id)
+					var ra *core.RetryAfterError
+					if !errors.As(err, &ra) || try == 5 {
+						break
+					}
+					// Everyone waits, not just this request.
+					until := time.Now().Add(ra.After).UnixNano()
+					for {
+						cur := pausedUntil.Load()
+						if cur >= until || pausedUntil.CompareAndSwap(cur, until) {
+							break
+						}
+					}
+				}
+				select {
+				case results <- tmdbResult{id: id, e: e, err: err}:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		defer close(jobs)
+		for _, id := range ids {
+			select {
+			case jobs <- id:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	go func() { wg.Wait(); close(results) }()
+
 	b := newBatcher(db, now)
-	for i, id := range ids {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	var failed error
+	done := 0
+	for r := range results {
+		if failed != nil {
+			continue // draining after an error
 		}
-		if i%50 == 0 {
-			advance(ctx, int64(i), int64(len(ids)))
+		done++
+		if done%50 == 0 {
+			advance(ctx, int64(done), int64(len(ids)))
 		}
-		if pops != nil {
-			// First seed: titles already stored come from an interrupted seed (one API
-			// call per title, hours for the whole catalog): continue where it stopped.
-			if _, err := db.Get(ctx, k, id); err == nil {
-				continue
+		var err error
+		switch {
+		case errors.Is(r.err, core.ErrNotFound):
+			err = b.add(ctx, metadb.Record{Kind: k, ID: r.id, Deleted: true})
+		case r.err != nil:
+			err = r.err
+		default:
+			pop := pops[r.id]
+			if pops == nil { // a refresh keeps the popularity it had
+				pop = db.Popularity(ctx, k, r.id)
 			}
-		}
-		e, err := s.TMDB.Get(ctx, k, id)
-		var ra *core.RetryAfterError
-		if errors.As(err, &ra) {
-			time.Sleep(ra.After)
-			e, err = s.TMDB.Get(ctx, k, id)
-		}
-		if errors.Is(err, core.ErrNotFound) {
-			if err := b.add(ctx, metadb.Record{Kind: k, ID: id, Deleted: true}); err != nil {
-				return err
-			}
-			continue
+			err = b.add(ctx, metadb.Record{Kind: k, ID: r.id, Popularity: pop, Entity: r.e})
 		}
 		if err != nil {
-			return err
+			failed = err
+			cancel()
 		}
-		pop := pops[id]
-		if pops == nil { // a refresh keeps the popularity it had
-			pop = db.Popularity(ctx, k, id)
+	}
+	if failed != nil {
+		if !errors.Is(failed, ErrLimit) {
+			// Keep what arrived: the next run continues from there.
+			_ = b.flush(context.WithoutCancel(ctx))
 		}
-		if err := b.add(ctx, metadb.Record{Kind: k, ID: id, Popularity: pop, Entity: e}); err != nil {
-			return err
-		}
+		return failed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return b.flush(ctx)
 }
