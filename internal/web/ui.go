@@ -43,7 +43,7 @@ func (s *Server) dashboard(c *echo.Context) error {
 	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
 	d.Indexing = s.indexingNow(ctx)
 	d.Calendar = views.CalendarView{Today: today, Month: month,
-		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), true)}
+		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), true, "")}
 	s.calendarControls(c, &d.Calendar, "/", month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), month.Format("January 2006"))
 	return render(c, http.StatusOK, views.DashboardFragment(d))
 }

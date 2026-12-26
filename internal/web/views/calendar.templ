@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/macklus/arrgo/internal/store"
@@ -19,6 +20,7 @@ type CalendarEntry struct {
 	Kind      string
 	Image     string
 	Country   string // set when several countries are shown: its flag goes next to the date
+	Release   string // theatrical, digital, physical or tv: what the type filter picks
 	// A release the providers list that the library does not have: shown dimmed, with the
 	// provider key the administrator adds it by (AddKind, AddKey) and the search text.
 	NotInLibrary   bool
@@ -36,7 +38,7 @@ func (e CalendarEntry) FlagSuffix() string {
 
 templ entryFlag(e CalendarEntry) {
 	if e.Country != "" {
-		<span class="flag" role="img" title={ CountryName(e.Country) } aria-label={ CountryName(e.Country) }>{ Flag(e.Country) }</span>
+		<span class="cflag" role="img" title={ CountryName(e.Country) } aria-label={ CountryName(e.Country) }>{ Flag(e.Country) }</span>
 	}
 }
 
@@ -71,34 +73,73 @@ type CalendarView struct {
 	// LibraryOnly hides the releases the library does not have; CanAdd shows their Add button.
 	LibraryOnly bool
 	CanAdd      bool
+	// Type shows one kind of release only ("" = all): see ReleaseTypes.
+	Type string
 }
 
-// href is a calendar address keeping the library filter.
-func (v CalendarView) href(q string) string {
-	if v.LibraryOnly {
-		if q == "" {
-			q = "show=library"
-		} else {
-			q += "&show=library"
+// ReleaseType is a choice of the calendar's type filter.
+type ReleaseType struct{ Key, Label, Title string }
+
+// ReleaseTypes are the choices of the calendar's type filter.
+var ReleaseTypes = []ReleaseType{
+	{"", "All", "Every release and episode"},
+	{"theatrical", "Cinemas", "Movies in cinemas"},
+	{"digital", "Digital", "Movies released digitally (streaming, rental, purchase)"},
+	{"physical", "DVD / Blu-ray", "Movies released on disc"},
+	{"tv", "Episodes", "Episodes airing"},
+}
+
+// ValidReleaseType tells a type filter apart from garbage.
+func ValidReleaseType(t string) bool {
+	for _, r := range ReleaseTypes {
+		if r.Key == t {
+			return true
 		}
 	}
-	if q == "" {
-		return "/calendar"
-	}
-	return "/calendar?" + q
+	return false
 }
 
-// filterHref switches the library filter, keeping the view and month.
+// href is a calendar address keeping the library and type filters.
+func (v CalendarView) href(q string) string {
+	var parts []string
+	if q != "" {
+		parts = append(parts, q)
+	}
+	if v.LibraryOnly {
+		parts = append(parts, "show=library")
+	}
+	if v.Type != "" {
+		parts = append(parts, "type="+v.Type)
+	}
+	if len(parts) == 0 {
+		return "/calendar"
+	}
+	return "/calendar?" + strings.Join(parts, "&")
+}
+
+// here is the address of the view and month shown, with the filters of v.
+func (v CalendarView) here() string {
+	switch {
+	case v.Agenda:
+		return v.href("view=agenda")
+	case !v.Month.IsZero():
+		return v.href("month=" + v.Month.Format("2006-01"))
+	}
+	return v.href("")
+}
+
+// filterHref switches the library filter, keeping the view, month and type.
 func (v CalendarView) filterHref(libraryOnly bool) string {
 	w := v
 	w.LibraryOnly = libraryOnly
-	switch {
-	case v.Agenda:
-		return w.href("view=agenda")
-	case !v.Month.IsZero():
-		return w.href("month=" + v.Month.Format("2006-01"))
-	}
-	return w.href("")
+	return w.here()
+}
+
+// typeHref switches the type filter, keeping the view, month and library filter.
+func (v CalendarView) typeHref(t string) string {
+	w := v
+	w.Type = t
+	return w.here()
 }
 
 // CalendarRefresh is the button that fetches the air and release dates still missing.
@@ -181,6 +222,11 @@ templ Calendar(p Page, v CalendarView) {
 				<div class="seg" role="group" aria-label="What to show">
 					<a href={ templ.SafeURL(v.filterHref(false)) } { current(!v.LibraryOnly)... }>All releases</a>
 					<a href={ templ.SafeURL(v.filterHref(true)) } { current(v.LibraryOnly)... }>My library</a>
+				</div>
+				<div class="seg" role="group" aria-label="Type of release">
+					for _, t := range ReleaseTypes {
+						<a href={ templ.SafeURL(v.typeHref(t.Key)) } title={ t.Title } { current(v.Type == t.Key)... }>{ t.Label }</a>
+					}
 				</div>
 				@CalendarRefresh(v)
 				<a class="btn" href="/account" title="Subscribe from any calendar app with an API token: /api/v1/calendar.ics?apikey=&lt;token&gt;">iCal feed</a>

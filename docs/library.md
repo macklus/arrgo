@@ -168,6 +168,11 @@ the agenda (it is then searched and downloaded like any added title), and anyone
 find it in the search. **All releases / My library** at the top switches them off. The iCal feed
 includes them too; add `&show=library` to its address for the library only.
 
+**All / Cinemas / Digital / DVD / Blu-ray / Episodes** at the top shows one kind of release only;
+it is kept when you change month or view. The provider's own release date of a movie (before
+the dates per country are known) counts as cinemas. The API and the iCal feed take the same filter:
+`&type=theatrical`, `digital`, `physical` or `tv`.
+
 **Update <month>** (on the Calendar page and above the calendar of the home page; users and the
 administrator) asks TMDB again, without the cache, for the period the calendar shows (the month
 with the days around it, or the agenda's days): the releases of the period and, for your library,

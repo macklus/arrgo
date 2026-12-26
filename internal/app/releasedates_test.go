@@ -80,7 +80,7 @@ func TestReleaseDatesByCountry(t *testing.T) {
 
 	// Spain only (the library language): no flags, no US dates.
 	p := w.page("/calendar?view=agenda")
-	if !strings.Contains(p, "in cinemas") || !strings.Contains(p, "digital") || strings.Contains(p, "DVD / Blu-ray") || strings.Contains(p, `class="flag"`) {
+	if !strings.Contains(p, "<small>in cinemas</small>") || !strings.Contains(p, "<small>digital</small>") || strings.Contains(p, "<small>DVD / Blu-ray</small>") || strings.Contains(p, `class="cflag"`) {
 		t.Fatalf("Spain only: %s", p)
 	}
 	if p := w.page("/settings/general"); !strings.Contains(p, `name="release_countries" value="ES" checked`) {
@@ -92,8 +92,21 @@ func TestReleaseDatesByCountry(t *testing.T) {
 		t.Fatalf("countries %q", got)
 	}
 	p = w.page("/calendar?view=agenda")
-	if strings.Count(p, `class="flag"`) != 4 || !strings.Contains(p, `title="United States"`) || !strings.Contains(p, "DVD / Blu-ray") || !strings.Contains(p, "\U0001F1EA\U0001F1F8") {
+	if strings.Count(p, `class="cflag"`) != 4 || !strings.Contains(p, `title="United States"`) || !strings.Contains(p, "<small>DVD / Blu-ray</small>") || !strings.Contains(p, "\U0001F1EA\U0001F1F8") {
 		t.Fatalf("Spain and US: %s", p)
+	}
+	// The type filter: discs only, kept by the library switch and the views.
+	p = w.page("/calendar?view=agenda&type=physical")
+	if strings.Count(p, `class="cflag"`) != 1 || !strings.Contains(p, "<small>DVD / Blu-ray</small>") || strings.Contains(p, "<small>in cinemas</small>") ||
+		strings.Contains(p, "<small>digital</small>") || !strings.Contains(p, `href="/calendar?view=agenda&amp;type=physical" title="Movies released on disc" aria-current="page"`) ||
+		!strings.Contains(p, `href="/calendar?view=agenda&amp;show=library&amp;type=physical"`) || !strings.Contains(p, `href="/calendar?type=physical"`) {
+		t.Fatalf("discs only: %s", p)
+	}
+	if p := w.page("/calendar?view=agenda&type=tv"); strings.Contains(p, "Upcoming") || !strings.Contains(p, "Nothing in these dates.") {
+		t.Fatalf("episodes only: %s", p)
+	}
+	if p := w.page("/calendar?view=agenda&type=bogus"); strings.Count(p, `class="cflag"`) != 4 {
+		t.Fatalf("unknown type: %s", p)
 	}
 	admin, _ := a.Repo.UserByName(ctx, "admin")
 	tok, hash, _ := auth.NewAPIToken()
@@ -106,6 +119,15 @@ func TestReleaseDatesByCountry(t *testing.T) {
 	resp.Body.Close()
 	if !strings.Contains(string(ics), "SUMMARY:Upcoming (2027) \U0001F1FA\U0001F1F8") {
 		t.Fatalf("ics: %s", ics)
+	}
+	resp, err = http.Get(srv.URL + "/api/v1/calendar.ics?type=theatrical&apikey=" + tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ics, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Count(string(ics), "BEGIN:VEVENT") != 2 || strings.Contains(string(ics), "DESCRIPTION:digital") {
+		t.Fatalf("ics, cinemas only: %s", ics)
 	}
 	// The Update button, on the calendar and the home page, asks again for the period shown,
 	// skipping the cache, and the home page shows it while it runs.

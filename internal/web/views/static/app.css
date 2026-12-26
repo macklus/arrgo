@@ -161,7 +161,10 @@ tr.gchild.inlib td { background: color-mix(in srgb, var(--ok) 12%, var(--surface
 /* Settings → General: countries of the release dates; flags in the calendar */
 .countries { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
 .countries label { display: flex; gap: 6px; align-items: center; }
-.flag { font-size: 0.95em; line-height: 1; }
+/* .cflag, not .flag: arrgo.css's .flag is a 24x16 framed image, which clips an emoji flag. */
+.cflag { display: inline-block; flex: none; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
+  font-size: 1.15em; line-height: 1; vertical-align: -0.1em; font-style: normal; }
+td > .cflag { margin-left: 6px; }
 
 /* Calendar: releases the library does not have, dimmed */
 .ev.notlib { opacity: 0.55; font-style: italic; }
@@ -169,3 +172,4 @@ tr.notlib td:not(:last-child) { opacity: 0.6; }
 
 /* The live search lists a group per kind: it scrolls instead of running off the screen. */
 #live-results { max-height: calc(100vh - 96px); overflow-y: auto; }
+

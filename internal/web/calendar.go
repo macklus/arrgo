@@ -26,8 +26,25 @@ func (s *Server) calendarRoutes(viewer, user *echo.Group, api *echo.Group) {
 }
 
 // calendar lists episodes airing and movies released between from and to: those of the
-// library and, with all, the releases asked to the providers that the library does not have.
-func (s *Server) calendar(ctx context.Context, from, to time.Time, all bool) []views.CalendarEntry {
+// library and, with all, the releases asked to the providers that the library does not have;
+// with typ, only that kind of release (views.ReleaseTypes).
+func (s *Server) calendar(ctx context.Context, from, to time.Time, all bool, typ string) []views.CalendarEntry {
+	out := s.calendarAll(ctx, from, to, all)
+	if typ == "" {
+		return out
+	}
+	return slices.DeleteFunc(out, func(e views.CalendarEntry) bool { return e.Release != typ })
+}
+
+// calendarType is the type filter asked for ("" = all, also for anything unknown).
+func calendarType(c *echo.Context) string {
+	if t := c.QueryParam("type"); views.ValidReleaseType(t) {
+		return t
+	}
+	return ""
+}
+
+func (s *Server) calendarAll(ctx context.Context, from, to time.Time, all bool) []views.CalendarEntry {
 	var out []views.CalendarEntry
 	in := func(d string) (time.Time, bool) {
 		t, err := time.Parse("2006-01-02", d)
@@ -40,8 +57,8 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time, all bool) []v
 		if id := m.IDs["tmdb"]; id != "" {
 			have["movie:"+id] = true
 		}
-		movie := func(d time.Time, what, uid, country string) views.CalendarEntry {
-			return views.CalendarEntry{Date: d, Title: views.EntityTitle(m), What: what, URL: entityURL(m),
+		movie := func(d time.Time, release, what, uid, country string) views.CalendarEntry {
+			return views.CalendarEntry{Date: d, Title: views.EntityTitle(m), What: what, Release: release, URL: entityURL(m),
 				HasFile: s.App.HasFile(ctx, m.ID), UID: uid, Kind: string(m.Kind), Image: m.ImageRefs["poster"], Country: country}
 		}
 		// The dates of the chosen countries; the provider's own dates when none of them has one.
@@ -58,16 +75,17 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time, all bool) []v
 				}
 				known = true
 				if d, ok := in(kd[1]); ok {
-					out = append(out, movie(d, releaseWhat[kd[0]], fmt.Sprintf("arrgo-%d-%s-%s", m.ID, kd[0], strings.ToLower(cc)), flag))
+					out = append(out, movie(d, kd[0], releaseWhat[kd[0]], fmt.Sprintf("arrgo-%d-%s-%s", m.ID, kd[0], strings.ToLower(cc)), flag))
 				}
 			}
 		}
 		if known {
 			continue
 		}
-		for _, key := range []string{"release_date", "digital_release"} {
-			if d, ok := in(m.Extra[key]); ok {
-				out = append(out, movie(d, strings.ReplaceAll(key, "_", " "), fmt.Sprintf("arrgo-%d-%s", m.ID, key), ""))
+		// The provider's release date is the one in cinemas.
+		for _, key := range [][2]string{{"release_date", "theatrical"}, {"digital_release", "digital"}} {
+			if d, ok := in(m.Extra[key[0]]); ok {
+				out = append(out, movie(d, key[1], strings.ReplaceAll(key[0], "_", " "), fmt.Sprintf("arrgo-%d-%s", m.ID, key[0]), ""))
 			}
 		}
 	}
@@ -86,7 +104,7 @@ func (s *Server) calendar(ctx context.Context, from, to time.Time, all bool) []v
 			continue
 		}
 		if d, ok := in(ep.Extra["air_date"]); ok {
-			out = append(out, views.CalendarEntry{Date: d, Title: views.ChildTitle(sr, ep), What: "airs", URL: entityURL(sr),
+			out = append(out, views.CalendarEntry{Date: d, Title: views.ChildTitle(sr, ep), What: "airs", Release: "tv", URL: entityURL(sr),
 				HasFile: s.App.HasFile(ctx, ep.ID), Monitored: ep.Monitored, UID: fmt.Sprintf("arrgo-%d", ep.ID),
 				Kind: string(sr.Kind), Image: sr.ImageRefs["poster"]})
 		}
@@ -119,7 +137,7 @@ func (s *Server) releaseEntries(ctx context.Context, from, to time.Time, countri
 		if r.Year > 0 {
 			title += fmt.Sprintf(" (%d)", r.Year)
 		}
-		e := views.CalendarEntry{Date: d, Title: title, What: releaseWhat[r.What], Kind: r.Kind, Image: r.Poster,
+		e := views.CalendarEntry{Date: d, Title: title, What: releaseWhat[r.What], Release: r.What, Kind: r.Kind, Image: r.Poster,
 			NotInLibrary: true, AddKind: r.Kind, AddKey: "tmdb:" + r.TMDBID, Query: r.Title,
 			UID: fmt.Sprintf("arrgo-r-%s-%s-%s-%s", r.Kind, r.TMDBID, r.What, strings.ToLower(r.Country))}
 		if r.Kind == "tv" {
@@ -127,7 +145,7 @@ func (s *Server) releaseEntries(ctx context.Context, from, to time.Time, countri
 			if r.EpisodeTitle != "" {
 				e.Title += " - " + r.EpisodeTitle
 			}
-			e.What, e.UID = "airs", fmt.Sprintf("arrgo-r-tv-%s-%d-%d", r.TMDBID, r.Season, r.Episode)
+			e.What, e.Release, e.UID = "airs", "tv", fmt.Sprintf("arrgo-r-tv-%s-%d-%d", r.TMDBID, r.Season, r.Episode)
 		}
 		if len(countries) > 1 {
 			e.Country = r.Country
@@ -247,7 +265,7 @@ func calendarRange(c *echo.Context) (time.Time, time.Time) {
 func (s *Server) calendarPage(c *echo.Context) error {
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
 	v := views.CalendarView{Today: today, Agenda: c.QueryParam("view") == "agenda"}
-	v.LibraryOnly = c.QueryParam("show") == "library"
+	v.LibraryOnly, v.Type = c.QueryParam("show") == "library", calendarType(c)
 	var from, to time.Time
 	label := ""
 	if v.Agenda {
@@ -261,7 +279,7 @@ func (s *Server) calendarPage(c *echo.Context) error {
 		// The grid shows whole weeks around the month.
 		from, to, label = v.Month.AddDate(0, 0, -7), v.Month.AddDate(0, 1, 7), v.Month.Format("January 2006")
 	}
-	v.Entries = s.calendar(c.Request().Context(), from, to, !v.LibraryOnly)
+	v.Entries = s.calendar(c.Request().Context(), from, to, !v.LibraryOnly, v.Type)
 	back := "/calendar"
 	if q := c.Request().URL.RawQuery; q != "" {
 		back += "?" + q
@@ -273,8 +291,8 @@ func (s *Server) calendarPage(c *echo.Context) error {
 func (s *Server) apiCalendar(c *echo.Context) error {
 	from, to := calendarRange(c)
 	out := []map[string]any{}
-	for _, e := range s.calendar(c.Request().Context(), from, to, c.QueryParam("show") != "library") {
-		out = append(out, map[string]any{"date": e.Date.Format("2006-01-02"), "title": e.Title, "what": e.What, "has_file": e.HasFile, "country": e.Country, "in_library": !e.NotInLibrary})
+	for _, e := range s.calendar(c.Request().Context(), from, to, c.QueryParam("show") != "library", calendarType(c)) {
+		out = append(out, map[string]any{"date": e.Date.Format("2006-01-02"), "title": e.Title, "what": e.What, "has_file": e.HasFile, "type": e.Release, "country": e.Country, "in_library": !e.NotInLibrary})
 	}
 	return c.JSON(http.StatusOK, out)
 }
@@ -290,7 +308,7 @@ func (s *Server) calendarICS(c *echo.Context) error {
 	var b strings.Builder
 	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//arrgo//calendar//EN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:arrgo\r\n")
 	stamp := nowFunc().UTC().Format("20060102T150405Z")
-	for _, e := range s.calendar(c.Request().Context(), from, to, c.QueryParam("show") != "library") {
+	for _, e := range s.calendar(c.Request().Context(), from, to, c.QueryParam("show") != "library", calendarType(c)) {
 		fmt.Fprintf(&b, "BEGIN:VEVENT\r\nUID:%s@arrgo\r\nDTSTAMP:%s\r\nDTSTART;VALUE=DATE:%s\r\nDTEND;VALUE=DATE:%s\r\nSUMMARY:%s\r\nDESCRIPTION:%s\r\nEND:VEVENT\r\n",
 			e.UID, stamp, e.Date.Format("20060102"), e.Date.AddDate(0, 0, 1).Format("20060102"), icsEscape(e.Title+e.FlagSuffix()), icsEscape(e.What))
 	}

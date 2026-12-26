@@ -79,7 +79,7 @@ Only features that work today are listed here.
 - Import lists (TMDB lists, TMDB popular, plain id lists) and an exclusion list.
 - Calendar page and iCal feed of air and release dates.
 - Movie release dates by country (cinemas, digital, DVD / Blu-ray, from TMDB): the country of the library language by default, more countries in Settings → General, each date with its flag when there are several.
-- Calendar releases not in the library: popular movies (cinemas, digital, DVD / Blu-ray in your countries) and series episodes from TMDB, dimmed with + Add, "All releases / My library" filter; movies, series and minimum popularity in Settings → General.
+- Calendar releases not in the library: popular movies (cinemas, digital, DVD / Blu-ray in your countries) and series episodes from TMDB, dimmed with + Add, "All releases / My library" filter and a type filter (cinemas, digital, DVD / Blu-ray, episodes); movies, series and minimum popularity in Settings → General.
 - Update button on the calendar and the home page: asks TMDB again, without cache, for the releases and dates of the month shown; the home page shows the update while it runs.
 - Prebuilt MusicBrainz and Open Library catalogs, rebuilt weekly by a workflow and published as release assets: downloaded, checked and installed in minutes instead of hours of indexing.
 - Catalogs at start-up: `catalog.autostart` (`ARRGO_CATALOG_AUTOSTART`) enables catalogs without the web and installs their prebuilt database; a first indexing cut by a restart starts again by itself.

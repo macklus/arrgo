@@ -34,7 +34,7 @@ cell of the tables and the notes of what a kind still needs.
 Metadata providers: `.ptiles` / `.ptile` (square tiles, `.on` green, amber otherwise) and `.ppanel` in
 `app.css`; logos in `static/providers/<provider>.svg` (marks drawn for arrgo, replaceable by official SVGs).
 
-Release dates: `.countries` (the grid of country checkboxes in Settings → General) and `.flag` (the emoji
+Release dates: `.countries` (the grid of country checkboxes in Settings → General) and `.cflag` (the emoji
 flag next to a calendar date when several countries are shown) in `app.css`. Releases not in the library:
 `.ev.notlib` and `tr.notlib` (dimmed, italics in the month grid), and the **All releases / My library** `.seg`.
 

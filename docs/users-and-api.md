@@ -97,7 +97,7 @@ Base path `/api/v1`. JSON in and out. Errors: `{"error": "<message>"}` with the 
 | POST | `/requests` | user | Request: `{"kind":"movie","key":"tmdb:329865"}` or `{"kind":"book","title":"Dune","year":1965,"extra":{"author":"Frank Herbert"}}` |
 | POST | `/requests/{id}/approve` | admin | Approve (optional `{"root_id":1,"profile_id":2}`) |
 | POST | `/requests/{id}/decline?note=` | admin | Decline |
-| GET | `/calendar?days=&past=` | viewer | Upcoming episodes and releases (JSON) |
+| GET | `/calendar?days=&past=&show=&type=` | viewer | Upcoming episodes and releases (JSON); `show=library`, `type=theatrical\|digital\|physical\|tv` |
 | GET | `/calendar.ics?apikey=` | viewer | The same as iCalendar |
 | GET | `/newznab/api?t=caps\|search\|movie\|tvsearch&q=&apikey=` | admin | arrgo's index as a Newznab/Torznab API |
 | GET | `/system/status` | viewer | Version and uptime |

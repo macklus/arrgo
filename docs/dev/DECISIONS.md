@@ -872,3 +872,16 @@ published, the dumps otherwise) and records `first` so a restart resumes it. The
 "Import from GitHub failed: …; indexing from the provider instead". A catalog that is off or
 already indexed keeps what it has. Local imports are left as they were: they are chosen by hand
 from Settings → Backups, not left behind by the setup.
+
+## 2026-12-26 — Calendar type filter and flags
+
+The calendar gets a third segmented control, **All / Cinemas / Digital / DVD / Blu-ray /
+Episodes** (`type=theatrical|digital|physical|tv`), one choice at a time like the other two, kept
+in every calendar link and taken by the JSON API and the iCal feed (a feed per kind of release).
+Each entry carries its kind (`CalendarEntry.Release`); a movie with only the provider's own
+`release_date` counts as cinemas, `digital_release` as digital. An unknown `type` shows everything.
+
+The emoji flags used the class `.flag`, which `arrgo.css` already defines for a 24×16 framed flag
+image: the emoji was squeezed into that frame. They now use `.cflag` in `app.css`, with an emoji font
+stack. They stay emoji (no flag images to ship); Windows has no emoji flags and shows the two
+letters, and the country name is in the tooltip and `aria-label` anyway.

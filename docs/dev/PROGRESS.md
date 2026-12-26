@@ -568,6 +568,7 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
 - [x] Catalogs as pure metadata: import never changes settings, plain `meta-<provider>.db` files importable (provider stamped and checked), `catalog.dir` for a volume of their own (`TestCatalogBackupRestore`, `TestCatalogDirApart`)
 - [x] Catalog backups in the owner's private GitHub repository as release assets: weekly upload after updates (draft → publish → older deleted, resumable, retries), import from Settings → Backups or the new optional setup step 3 (`TestCatalogGitHub`, `TestReleaseAssets`, `TestParseRepo`)
 - [x] A failed import from GitHub of a catalog that is on and never indexed indexes it from the provider instead (`TestCatalogGitHubImportFails`)
+- [x] Calendar type filter (All / Cinemas / Digital / DVD / Blu-ray / Episodes, `type=` also in the API and iCal feed); calendar flags no longer squeezed into the designer's 24×16 image frame (`TestReleaseDatesByCountry`)
 
 ### How to test (download sources)
 
@@ -590,6 +591,9 @@ Settings reorganised (DECISIONS 2026-12-22 "Download sources and several Telegra
    Upload again after a new backup: the older release and its tag are gone. On a new installation
    (empty `/config`), setup step 3 → **Connect** → **Import and continue**: the catalog arrives
    without downloading the provider's dump, and step 4 shows it ticked and already indexed.
+9. Calendar: with two countries in Settings → General, each date has an unframed flag; **Cinemas**,
+   **Digital**, **DVD / Blu-ray** and **Episodes** show only that kind, kept when switching Month /
+   Agenda, the month and All releases / My library.
 
 ## Status
 
