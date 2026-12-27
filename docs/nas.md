@@ -4,10 +4,16 @@ arrgo is built so that a NAS can spin its disks down when nobody is using it.
 
 ## Installing on a NAS (Synology and others)
 
-Use **`deploy/docker-compose.prod.yml`** (Container Manager → Project, or `docker compose`),
-not the repository's `docker-compose.yml`: that one is the development environment, which builds
-arrgo from the source tree mounted at `/src`. With the arrgo image it finds no source, and arrgo
-stops at once explaining it (`unexpected argument "/src/deploy/dev/arrgo-dev.sh"`).
+Use the **deployment bundle** of the release (`arrgo-deploy-<version>.tar.gz`, see
+[getting started](getting-started.md#the-deployment-bundle-recommended)): extract it in a shared
+folder, set `PUID`/`PGID` in `.env` to the owner of that folder (on a Synology usually
+`1026:100`) and point `DOCKERCONFDIR` and `DOCKERSTORAGEDIR` to your folders, then create the
+project from its `docker-compose.yml` (Container Manager → Project) or run `docker compose up -d`.
+The image already holds the compiled arrgo; nothing is built on the NAS.
+
+Do not use the repository's `docker-compose.yml`: that one is the development environment, which
+builds arrgo from the source tree mounted at `/src`. With the arrgo image it finds no source, and
+arrgo stops at once explaining it (`unexpected argument "/src/deploy/dev/arrgo-dev.sh"`).
 
 A minimal project for a Synology (adjust the `/volume1/...` folders):
 

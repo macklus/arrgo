@@ -11,15 +11,43 @@ Every release publishes a multi-arch image (`linux/amd64`, `linux/arm64`) to Git
 Registry: `ghcr.io/macklus/arrgo`, tagged with the version (`1.2.3`, `1.2`, `1`) and `latest`
 (pre-releases only get their own tag).
 
+### The deployment bundle (recommended)
+
+Every release also carries **`arrgo-deploy-<version>.tar.gz`** (under *Assets* on the GitHub
+release): the compose file with the image pinned to that version, its `.env` and the folders.
+arrgo is already compiled in the image, so the server builds nothing:
+
+```sh
+tar xzf arrgo-deploy-1.2.3.tar.gz
+cd arrgo
+docker compose up -d
+```
+
+With the defaults the state goes to `config/` and downloads and media to `data/`, next to the
+compose file, and arrgo runs as `1000:1000`. To change that, edit `.env` before starting (all its
+lines are optional):
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `ARRGO_IMAGE` | the bundle's version | `ghcr.io/macklus/arrgo:<tag>`: `latest`, a version, `dev` |
+| `PUID`, `PGID` | `1000` | user and group arrgo runs as: the owner of the folders (`id` prints yours) |
+| `ARRGO_PORT` | `7890` | port of the web interface |
+| `TZ` | `UTC` | time zone |
+| `DOCKERCONFDIR` | `./config` | arrgo's state goes to `<DOCKERCONFDIR>/arrgo` |
+| `DOCKERSTORAGEDIR` | `./data` | downloads and media, one disk |
+| `DOCKERLOGGING_MAXFILE`, `DOCKERLOGGING_MAXSIZE` | `3`, `10m` | Docker's log files |
+
+The same files are in the repository: `deploy/docker-compose.prod.yml` and `deploy/env.example`
+(that compose starts with the defaults too, with the `latest` image). It runs arrgo and trawl;
+add your qBittorrent to the project (or to the same Docker network) and enter it in the setup.
+Development builds keep the same bundle, pinned to `dev-<sha7>`, as an artifact of their
+**Dev image** run. `make bundle IMAGE=… VERSION=…` builds one locally in `bin/`.
+
+### Docker alone
+
 ```sh
 docker run -d --name arrgo -p 7890:7890 -v ./config:/config -v /mnt/nas/data:/data ghcr.io/macklus/arrgo:latest
 ```
-
-`deploy/docker-compose.prod.yml` is an example with arrgo and trawl, written for a NAS stack that
-already runs qBittorrent: it reads its settings from variables (`PUID`, `PGID`, `ARRGO_PORT`, `TZ`,
-`DOCKERCONFDIR`, `DOCKERSTORAGEDIR`, `DOCKERLOGGING_MAXFILE`, `DOCKERLOGGING_MAXSIZE`), for
-example from an `.env` file next to it, and expects a `qbittorrent` service in the same project
-(remove it from `depends_on` otherwise). See [Running on a NAS](nas.md) for a minimal project.
 
 arrgo listens on port 7890. Every setting can also be given as an `ARRGO_*` variable
 (see [configuration](configuration.md)).

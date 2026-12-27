@@ -16,10 +16,11 @@ Docker with Compose v2 and make. Go 1.26 on the host is optional: everything run
 | `make shell` | host | Shell in the running `arrgo` container. |
 | `make it` | host | Start the stack, run `make check` and the integration tests inside `arrgo`, stop the stack. |
 | `make clean` | host | Remove containers, volumes, local images and build artifacts. |
-| `make check` | container/host | gofmt + vet + templ generate + unit tests. |
+| `make check` | container/host | gofmt + vet + templ generate + unit tests, and a test build of the deployment bundle. |
 | `make test` | container/host | Unit tests only. |
 | `make run` | host | Run arrgo with `config.dev.yaml` on :7890 (in the container use `reload.sh`: :7890 is taken). |
 | `make build` | container/host | Static binary in `bin/arrgo`. |
+| `make bundle` | container/host | Deployment bundle of a published image in `bin/` (`IMAGE=ghcr.io/macklus/arrgo:1.2.3 VERSION=1.2.3`), as the image workflows make it. |
 | `make assets` | container/host | Download the pinned `htmx.min.js`. |
 
 Test stack services (ports bound to localhost): arrgo 7890, qBittorrent 8080, Jackett 9117,
@@ -99,6 +100,11 @@ internal/integration integration tests (build tag integration)
    the `apk add` of the final stage) with `VERSION` set to the tag (`arrgo -version` prints it).
 3. Pushed to `ghcr.io/<owner>/<repo>` with the tags `X.Y.Z`, `X.Y`, `X` and `latest`; a
    pre-release (`vX.Y.Z-rc.1`, or marked as pre-release) only gets `X.Y.Z-rc.1`.
+4. `deploy/bundle.sh` packs `arrgo-deploy-X.Y.Z.tar.gz` (`deploy/docker-compose.prod.yml` with the
+   image pinned to `X.Y.Z`, `deploy/env.example` as `.env`, empty `config/` and `data/` folders and
+   a README) and attaches it to the release (permission `contents: write`). A server deploys it
+   with `docker compose up -d`: nothing is compiled there. Only the development environment
+   (`docker-compose.yml`, `deploy/Dockerfile.dev`) builds arrgo from the source.
 
 To release: create a tag `vX.Y.Z` (semver, `v` optional) and publish a release for it on GitHub
 (**Releases → Draft a new release**, or `gh release create vX.Y.Z --generate-notes`). To rebuild an
@@ -111,6 +117,8 @@ with the branch picked in "Use workflow from" (or `gh workflow run dev-image.yml
 GitHub lists manual workflows only once the file is on the default branch. It is tagged `dev` (moving: the last development build) and `dev-<sha7>` (that
 commit), and `arrgo -version` prints `dev-<sha7>`; it never gets a version number or `latest`. Use
 `ghcr.io/<owner>/<repo>:dev` on a test machine and pull it again to update, or pin `:dev-<sha7>`.
+The run keeps the deployment bundle pinned to `dev-<sha7>` as the artifact `arrgo-deploy-dev-<sha7>`
+(30 days; the artifact is a zip around the `.tar.gz`).
 
 **Prebuilt catalogs.** `.github/workflows/prebuilt-catalogs.yml` runs every Sunday and by hand
 (**Actions → Prebuilt catalogs → Run workflow**, one provider or all). For MusicBrainz and Open

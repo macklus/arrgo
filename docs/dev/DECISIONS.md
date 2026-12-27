@@ -1052,3 +1052,25 @@ longer than the spacing, which is the case for big listing pages and Open Librar
   caller so the meta DB keeps one writer.
 - Not changed: IMDb, MusicBrainz and Open Library catalogs come from dumps (one download each,
   already resumable), and Wikidata asks a couple of SPARQL queries.
+
+## 2026-12-26 — Deployment bundle with every published image
+
+Context: the published image already holds the compiled arrgo, but deploying it meant writing a
+compose by hand: `deploy/docker-compose.prod.yml` needed eight variables with no template and
+depended on a `qbittorrent` service it does not define, so it did not start as it was. The owner
+wants a deployment to be only starting the service; compiling stays in the development
+environment.
+
+Decision: `deploy/bundle.sh <image> <version> <out>` packs `arrgo-deploy-<version>.tar.gz` with one
+folder `arrgo/`: `docker-compose.yml` (the production compose with the default image replaced by
+the published one), `.env` (`deploy/env.example`, same image), empty `config/arrgo/` and
+`data/{downloads,media}/…` owned by 1000:1000 in the archive, and a README. `release-image.yml`
+attaches it to the release (`contents: write`); `dev-image.yml` keeps it as a 30-day artifact
+pinned to `dev-<sha7>` (a moving `dev` release would trigger `release-image.yml`). The production
+compose gets a default for every variable (`./config`, `./data`, 1000:1000, 7890, UTC) and keeps
+the owner's variable names, so an existing `.env` still applies; the `qbittorrent` dependency is
+gone (a qBittorrent is added to the project or the network and entered in the setup). The
+bundle carries no `config.yaml`: the setup and defaults cover it, and the example's fake media
+servers would be seeded. `make check` builds a test bundle so a compose edit that breaks the
+image substitution fails before a release.
+

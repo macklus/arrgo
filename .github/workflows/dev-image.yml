@@ -4,7 +4,9 @@
 #   dev              moving tag: the last development build
 #   dev-<sha7>       that exact commit, to pin a test deployment
 #
-# The binary reports the version `dev-<sha7>` (`arrgo -version`). Release tags (X.Y.Z, latest)
+# The binary reports the version `dev-<sha7>` (`arrgo -version`). The run also keeps the artifact
+# arrgo-deploy-dev-<sha7> (deploy/bundle.sh): the compose with the image pinned to dev-<sha7>, its
+# .env and the folders, so a test server only runs `docker compose up -d`. Release tags (X.Y.Z, latest)
 # are only produced by release-image.yml.
 #
 # Runs only by hand: Actions → Dev image → Run workflow, choosing the branch in "Use workflow from"
@@ -103,11 +105,24 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Deployment bundle
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          VERSION: ${{ steps.name.outputs.version }}
+        run: deploy/bundle.sh "${IMAGE}:${VERSION}" "$VERSION" out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arrgo-deploy-${{ steps.name.outputs.version }}
+          path: out/arrgo-deploy-${{ steps.name.outputs.version }}.tar.gz
+          retention-days: 30
+
       - name: Summary
         # Values go through env, never into the script text (a branch name could hold $(...)).
         env:
           REF_NAME: ${{ github.ref_name }}
           TAGS: ${{ steps.meta.outputs.tags }}
+          VERSION: ${{ steps.name.outputs.version }}
         run: |
           {
             echo "### Development image published (${REF_NAME})"
@@ -115,4 +130,6 @@ jobs:
             echo '```'
             echo "${TAGS}"
             echo '```'
+            echo
+            echo "Deployment bundle: artifact arrgo-deploy-${VERSION} of this run."
           } >> "$GITHUB_STEP_SUMMARY"

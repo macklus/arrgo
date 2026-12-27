@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up clean stack down shell it logs generate assets check test build run restart reload
+.PHONY: help up clean stack down shell it logs generate assets check test build bundle run restart reload
 
 help: ## list targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -55,12 +55,19 @@ check: generate assets ## gofmt + vet + tests
 	@test -z "$$(gofmt -l cmd internal | grep -v '_templ.go')" || (gofmt -l cmd internal | grep -v '_templ.go'; echo "gofmt: unformatted files"; exit 1)
 	go vet ./...
 	go test ./...
+	@deploy/bundle.sh ghcr.io/macklus/arrgo:check check bin >/dev/null && rm -f bin/arrgo-deploy-check.tar.gz
 
 test: generate ## unit tests only
 	go test ./...
 
 build: generate assets ## static binary in bin/arrgo
 	go build -trimpath -ldflags="-s -w -X github.com/macklus/arrgo/internal/app.DefaultTMDBKey=$(TMDB_API_KEY)" -o bin/arrgo ./cmd/arrgo
+
+IMAGE ?= ghcr.io/macklus/arrgo:latest
+VERSION ?= latest
+
+bundle: ## deployment bundle of a published image in bin/ (IMAGE=… VERSION=…), as CI attaches it
+	deploy/bundle.sh $(IMAGE) $(VERSION) bin
 
 restart: ## inside the dev container: rebuild and restart the running arrgo
 	pkill -x arrgo-dev || true

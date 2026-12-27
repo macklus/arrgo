@@ -2,6 +2,8 @@
 # (ghcr.io/<owner>/<repo>) every time a GitHub release is published.
 #
 # Tags: v1.2.3 → 1.2.3, 1.2, 1, latest. Pre-releases (v1.3.0-rc.1) only get their own tag.
+# The release also gets arrgo-deploy-<version>.tar.gz (deploy/bundle.sh): the compose with the
+# image pinned to this version, its .env and the folders, so a server only runs `docker compose up -d`.
 # Run it by hand from the Actions tab (with a tag) to rebuild an existing release.
 name: Release image
 
@@ -15,7 +17,7 @@ on:
         required: true
 
 permissions:
-  contents: read
+  contents: write   # attach the deployment bundle to the release
   packages: write
 
 concurrency:
@@ -108,12 +110,28 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Deployment bundle
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: deploy/bundle.sh "${IMAGE}:${VERSION}" "$VERSION" out
+
+      - name: Attach the bundle to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" out/arrgo-deploy-*.tar.gz --clobber
+
       - name: Summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           {
             echo "### Image published"
             echo
             echo '```'
-            echo "${{ steps.meta.outputs.tags }}"
+            echo "${TAGS}"
             echo '```'
+            echo
+            echo "Deployment bundle attached to ${TAG}: $(basename out/arrgo-deploy-*.tar.gz)"
           } >> "$GITHUB_STEP_SUMMARY"
