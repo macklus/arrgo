@@ -159,7 +159,11 @@ func (f LibraryFilter) url(seg, filter string, list bool) string {
 	return "/" + seg + "?" + v.Encode()
 }
 
-var libraryFilters = []struct{ Value, Label string }{{"", "All"}, {"missing", "Missing"}, {"have", "Downloaded"}, {"upgradable", "Upgradable"}, {"unmonitored", "Unmonitored"}}
+var libraryFilters = []struct{ Value, Label string }{{"", "All"}, {"missing", "Missing"}, {"have", "Downloaded"}, {"upgradable", "Upgradable"}, {"unmonitored", "Not looked for"}}
+
+func kindPlural(kind string) string {
+	return map[string]string{"movie": "Movies", "tv": "Series", "music": "Albums", "book": "Books", "game": "Games"}[kind]
+}
 
 func addLabel(kind string) string {
 	return map[string]string{"movie": "Add movie", "tv": "Add series", "music": "Add album", "book": "Add book", "game": "Add game"}[kind]
@@ -224,7 +228,17 @@ templ Library(p Page, kind, seg string, rows []EntityRow, f LibraryFilter) {
 			</div>
 		</div>
 		if len(rows) == 0 {
-			<section><p>Nothing here yet.</p></section>
+			<section>
+				if f.Filter == "" {
+					<p>{ "No " + strings.ToLower(kindPlural(kind)) + " yet." }
+						if p.Can("admin") {
+							Type a title in the search box at the top, or use <a href={ templ.SafeURL("/" + seg + "/add") }>{ addLabel(kind) }</a>.
+						}
+					</p>
+				} else {
+					<p>Nothing matches this filter.</p>
+				}
+			</section>
 		} else if f.List {
 			<div class="box">
 				<table class="stack">
@@ -313,12 +327,16 @@ templ itemActions(p Page, seg string, r EntityRow, back string) {
 
 func monitorLabel(e core.Entity) string {
 	if e.Monitored {
-		return "Monitored: click to stop monitoring " + e.Title
+		return "arrgo looks for " + e.Title + " (and better copies): click to stop"
 	}
-	return "Not monitored: click to monitor " + e.Title
+	return "arrgo does not look for " + e.Title + ": click to look for it"
 }
 
 templ rootProfileFields(f AddForm) {
+	<p><label><input type="checkbox" name="monitored" checked/> Keep looking for it <small>(download it when it appears, and better copies later)</small></label></p>
+	<p><label><input type="checkbox" name="search" checked/> Search now</label></p>
+	<details class="advanced">
+	<summary>More options <small>(folder, quality, which episodes)</small></summary>
 	<p>
 		<label>
 			Root folder
@@ -379,8 +397,7 @@ templ rootProfileFields(f AddForm) {
 			</label>
 		</p>
 	}
-	<p><label><input type="checkbox" name="monitored" checked/> Monitored</label></p>
-	<p><label><input type="checkbox" name="search" checked/> Search now</label></p>
+	</details>
 }
 
 templ Add(p Page, f AddForm) {
@@ -545,12 +562,12 @@ templ Detail(p Page, d EntityDetail) {
 				}
 				<dl>
 					<dt>Year</dt><dd>{ yearText(d.Row.Entity.Year) }</dd>
-					<dt>Monitored</dt><dd>{ yesNo(d.Row.Entity.Monitored) }</dd>
+					<dt>Looked for</dt><dd>{ yesNo(d.Row.Entity.Monitored) }</dd>
 					<dt>Quality profile</dt><dd>{ profileName(d.Profiles, d.Row.Entity.ProfileID) }</dd>
 					if d.Folder != "" {
 						<dt>Folder</dt><dd><code>{ d.Folder }</code></dd>
 					}
-					<dt>Ids</dt><dd>{ ids(d.Row.Entity) }</dd>
+					<dt>Provider IDs</dt><dd>{ ids(d.Row.Entity) }</dd>
 				</dl>
 				if p.Can("user") {
 					<div style="display: flex; gap: 8px; flex-wrap: wrap">
@@ -562,7 +579,7 @@ templ Detail(p Page, d EntityDetail) {
 							</button>
 						</form>
 						if d.Row.Entity.Kind != "tv" {
-							<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/%s/%d/releases?active=1", d.KindPath, d.Row.Entity.ID)) }>Interactive search</a>
+							<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/%s/%d/releases?active=1", d.KindPath, d.Row.Entity.ID)) }>Choose a copy myself</a>
 						}
 						if p.Can("admin") && len(d.Children) > 0 {
 							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tv/%d/refresh", d.Row.Entity.ID)) } class="inline">
@@ -617,7 +634,7 @@ templ Detail(p Page, d EntityDetail) {
 											if p.Can("admin") {
 												<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tv/%d/episodes/%d/monitor", d.Row.Entity.ID, ch.ID)) }>
 													@csrfField(p)
-													<button type="submit" class="ib mon-btn" aria-pressed={ fmt.Sprint(ch.Monitored) } aria-label={ "Toggle monitoring of " + fmt.Sprintf("S%02dE%02d", ch.Season, ch.Episode) } title={ ifElse(ch.Monitored, "Monitored", "Not monitored") }>
+													<button type="submit" class="ib mon-btn" aria-pressed={ fmt.Sprint(ch.Monitored) } aria-label={ "Toggle monitoring of " + fmt.Sprintf("S%02dE%02d", ch.Season, ch.Episode) } title={ ifElse(ch.Monitored, "Looked for", "Not looked for") }>
 														<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4V3Z" fill={ ifElse(ch.Monitored, "currentColor", "none") }></path></svg>
 													</button>
 												</form>
@@ -681,7 +698,7 @@ templ Detail(p Page, d EntityDetail) {
 				<h2>Edit</h2>
 				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/%s/%d/edit", d.KindPath, d.Row.Entity.ID)) }>
 					@csrfField(p)
-					<label><input type="checkbox" name="monitored" checked?={ d.Row.Entity.Monitored }/> Monitored</label>
+					<label><input type="checkbox" name="monitored" checked?={ d.Row.Entity.Monitored }/> Keep looking for it</label>
 					<div class="row2">
 						<label>
 							Quality profile

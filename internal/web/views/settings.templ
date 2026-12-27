@@ -31,11 +31,44 @@ type Dashboard struct {
 	Checks   int // checks that ran
 	Calendar CalendarView // this month
 	Indexing Indexing
+	// Steps is the "getting started" list shown to admins until arrgo can download.
+	Steps []SetupTask
+}
+
+// SetupTask is one step towards the first download.
+type SetupTask struct {
+	Label, Help, Href, Action string
+	Done, Optional        bool
+}
+
+// stepsLeft reports whether a required step is still to do.
+func stepsLeft(ts []SetupTask) bool {
+	for _, t := range ts {
+		if !t.Done && !t.Optional {
+			return true
+		}
+	}
+	return false
 }
 
 // HealthItem is one failing health check.
 type HealthItem struct {
 	Name, Level, Message string
+}
+
+// HealthFix is the page that fixes a health check, by its name ("" = none).
+func HealthFix(name string) string {
+	for _, f := range []struct{ prefix, url string }{
+		{"Root folders", "/settings/roots"}, {"Download client", "/settings/clients"},
+		{"Source", "/settings/sources"}, {"Media server", "/settings/mediaservers"},
+		{"Metadata for", "/settings/providers"}, {"Telegram account", "/settings/sources/telegram"},
+		{"Challenge solver", "/settings/general"}, {"Backups", "/settings/backups"},
+	} {
+		if strings.HasPrefix(name, f.prefix) {
+			return f.url
+		}
+	}
+	return ""
 }
 
 templ statCard(href, n, label, sub, colour string) {
@@ -50,7 +83,41 @@ templ statCard(href, n, label, sub, colour string) {
 
 // DashboardFragment is the home page: counters, what is being indexed, health problems, the
 // month's calendar and the download queue.
+templ gettingStarted(ts []SetupTask) {
+	<section class="box" style="padding: 16px 20px">
+		<h2>Getting started</h2>
+		<p class="hint">A few steps and arrgo downloads by itself what you add.</p>
+		<ol class="plain" style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
+			for _, t := range ts {
+				<li style="display: flex; gap: 12px; align-items: center">
+					<span aria-hidden="true" style={ ifElse(t.Done, "color: var(--ok, green); font-weight: 700", "color: var(--text-2)") }>{ ifElse(t.Done, "✓", "○") }</span>
+					<div style="flex: 1; min-width: 0">
+						<p style="font-weight: 550">
+							{ t.Label }
+							if t.Optional {
+								<small>(optional)</small>
+							}
+							if t.Done {
+								<span class="sr-only">(done)</span>
+							}
+						</p>
+						if !t.Done {
+							<small>{ t.Help }</small>
+						}
+					</div>
+					if !t.Done && t.Href != "" {
+						<a class="btn primary" href={ templ.SafeURL(t.Href) }>{ t.Action }</a>
+					}
+				</li>
+			}
+		</ol>
+	</section>
+}
+
 templ DashboardFragment(d Dashboard) {
+	if stepsLeft(d.Steps) {
+		@gettingStarted(d.Steps)
+	}
 	<div class="stats">
 		@statCard("/movies", fmt.Sprint(d.Movies), "Movies", "", "")
 		@statCard("/tv", fmt.Sprint(d.Series), "Series", "", "")
@@ -75,6 +142,9 @@ templ DashboardFragment(d Dashboard) {
 							<p style="font-weight: 550">{ h.Name }</p>
 							<small>{ h.Message }</small>
 						</div>
+						if u := HealthFix(h.Name); u != "" {
+							<a class="btn" href={ templ.SafeURL(u) }>Fix it</a>
+						}
 					</li>
 				}
 			</ul>
@@ -159,7 +229,7 @@ templ Profiles(p Page, ps []store.Profile) {
 						<td>{ pr.Cutoff }</td>
 						<td>{ yesNo(pr.Upgrades) }</td>
 						<td>
-							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/profiles/%d/delete", pr.ID)) }>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/profiles/%d/delete", pr.ID)) } data-confirm={ "Delete the quality profile " + pr.Name + "?" }>
 								@csrfField(p)
 								<button type="submit">Delete</button>
 							</form>
@@ -302,7 +372,7 @@ func humanBytes(n int64) string {
 templ kindSelect(current string) {
 	<select name="kind">
 		for _, k := range []string{"movie", "tv", "music", "book", "game"} {
-			<option value={ k } selected?={ k == current }>{ k }</option>
+			<option value={ k } selected?={ k == current }>{ kindLabel(k) }</option>
 		}
 	</select>
 }
@@ -327,7 +397,7 @@ templ Roots(p Page, roots []store.RootFolder, ps []store.Profile, names NamingFo
 									<input type="hidden" name="back" value="/settings/roots"/>
 									<button type="submit" title="Read the whole folder: new, changed, moved and deleted files">Scan</button>
 								</form>
-								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/roots/%d/delete", r.ID)) }>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/roots/%d/delete", r.ID)) } data-confirm={ "Remove the folder " + r.Path + " from arrgo? Your files are not touched, but arrgo forgets what it found there." }>
 									@csrfField(p)
 									<button type="submit">Delete</button>
 								</form>
@@ -438,7 +508,7 @@ templ Users(p Page, us []store.User, me int64, acc Access) {
 						</td>
 						<td>
 							if u.ID != me {
-								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/users/%d/delete", u.ID)) }>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/users/%d/delete", u.ID)) } data-confirm={ "Delete the user " + u.Username + "? Their requests and API tokens go too." }>
 									@csrfField(p)
 									<button type="submit">Delete</button>
 								</form>
@@ -699,7 +769,7 @@ templ IndexingSection(x Indexing) {
 							}
 						</div>
 						<progress aria-label={ s.Name + " being read" }></progress>
-						<small>{ ifElse(s.Loading, "Load all: everything the source had before it was added. Sources do not say how much they hold.", "A regular read: it ends in moments.") }</small>
+						<small>{ ifElse(s.Loading, "Reading the full history: everything the source had before it was added. Sources do not say how much they hold.", "A regular read: it ends in moments.") }</small>
 					</li>
 				}
 			</ul>

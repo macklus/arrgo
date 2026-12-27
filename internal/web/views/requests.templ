@@ -106,7 +106,7 @@ templ Requests(p Page, rows []RequestRow, status string, roots []store.RootFolde
 								</form>
 							}
 							if p.Can("admin") || r.Request.Status == "pending" {
-								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/requests/%d/delete", r.Request.ID)) }>
+								<form method="post" action={ templ.SafeURL(fmt.Sprintf("/requests/%d/delete", r.Request.ID)) } data-confirm={ "Remove the request for " + requestTitle(r.Request) + "?" }>
 									@csrfField(p)
 									<button type="submit">Remove</button>
 								</form>
@@ -117,7 +117,7 @@ templ Requests(p Page, rows []RequestRow, status string, roots []store.RootFolde
 			</tbody>
 		</table>
 		if len(rows) == 0 {
-			<p style="padding: 16px">No requests.</p>
+			<p style="padding: 16px">No requests yet. Use <a href="/requests/new">New request</a> to ask for a movie, a series, an album or a book.</p>
 		}
 		</div>
 	}

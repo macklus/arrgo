@@ -9,6 +9,8 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -34,6 +36,9 @@ func (s *Server) dashboard(c *echo.Context) error {
 	wanted, _ := s.App.Jobs(ctx, 0, core.StateWanted)
 	d.Wanted = len(wanted)
 	d.Queue = len(s.queueRows(ctx))
+	if auth.Role(currentUser(c).Role).Can(auth.RoleAdmin) {
+		d.Steps = s.setupTasks(ctx, len(rs) > 0, d.Movies+d.Series+d.Albums+d.Books+d.Games > 0)
+	}
 	if s.B.Health != nil {
 		for _, h := range s.B.Health.Problems() {
 			d.Health = append(d.Health, views.HealthItem{Name: h.Name, Level: h.Level, Message: h.Message})
@@ -46,6 +51,38 @@ func (s *Server) dashboard(c *echo.Context) error {
 		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), true, "")}
 	s.calendarControls(c, &d.Calendar, "/", month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), month.Format("January 2006"))
 	return render(c, http.StatusOK, views.DashboardFragment(d))
+}
+
+// setupTasks are the steps towards the first download, for the home page.
+func (s *Server) setupTasks(ctx context.Context, roots, items bool) []views.SetupTask {
+	enabled := func(table string) (n int, types map[string]bool) {
+		types = map[string]bool{}
+		cs, _ := s.App.Components(ctx, table)
+		for _, c := range cs {
+			if c.Enabled {
+				n++
+				types[c.Type] = true
+			}
+		}
+		return n, types
+	}
+	nSources, srcTypes := enabled(store.TableSources)
+	nClients, _ := enabled(store.TableClients)
+	nMedia, _ := enabled(store.TableMediaServers)
+	// Telegram, YouTube and digital libraries are downloaded by arrgo itself.
+	native := srcTypes["telegram"] || srcTypes["youtube"] || srcTypes["library"]
+	return []views.SetupTask{
+		{Label: "Where your movies and series go", Help: "The folders of your library (the ones Jellyfin or Plex read).",
+			Href: "/settings/roots", Action: "Choose folders", Done: roots},
+		{Label: "Where downloads come from", Help: "Your Prowlarr or Jackett, a Telegram channel, YouTube…",
+			Href: "/settings/sources", Action: "Add a source", Done: nSources > 0},
+		{Label: "The program that downloads", Help: "qBittorrent for torrents (Telegram and YouTube need nothing else).",
+			Href: "/settings/clients", Action: "Connect qBittorrent", Done: nClients > 0 || (native && nSources > 0)},
+		{Label: "Tell Jellyfin or Plex", Help: "So new files show up there at once.", Href: "/settings/mediaservers",
+			Action: "Connect", Done: nMedia > 0, Optional: true},
+		{Label: "Add your first movie or series", Help: "Type a title in the search box at the top and press Download.",
+			Done: items},
+	}
 }
 
 // indexing refreshes the home page's section of the catalogs being indexed.

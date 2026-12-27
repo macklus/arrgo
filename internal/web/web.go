@@ -296,6 +296,12 @@ func (s *Server) page(c *echo.Context, title string) views.Page {
 		p.User, p.Role = u.Username, u.Role
 		p.Open = u.ID == 0
 	}
+	if roots, err := s.App.RootFolders(c.Request().Context(), ""); err == nil && len(roots) > 0 {
+		p.Kinds = map[string]bool{}
+		for _, r := range roots {
+			p.Kinds[string(r.Kind)] = true
+		}
+	}
 	return p
 }
 

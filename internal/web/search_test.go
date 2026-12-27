@@ -9,6 +9,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/library"
+	"github.com/macklus/arrgo/internal/store"
 )
 
 // The header search finds library items of every kind and links to them.
@@ -75,7 +76,7 @@ func TestHomeCalendarAndQueue(t *testing.T) {
 	if strings.Contains(body, "<h2>Health</h2>") {
 		t.Fatal("health is shown only with problems")
 	}
-	if _, body := b.get("/ui/queue"); !strings.Contains(body, "The queue is empty.") {
+	if _, body := b.get("/ui/queue"); !strings.Contains(body, "Nothing is downloading.") {
 		t.Fatalf("queue fragment: %s", body)
 	}
 }
@@ -105,5 +106,31 @@ func TestHomeShowsIndexing(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home lacks %q: %s", want, body)
 		}
+	}
+}
+
+// The home page guides an admin until arrgo can download: folders, a source, a client (not
+// needed for Telegram) and a first title. The menu hides kinds without a folder.
+func TestGettingStarted(t *testing.T) {
+	ts, a := testServer(t)
+	ctx := context.Background()
+	createUser(t, a, "admin", "admin password", "admin")
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	if _, body := b.get("/ui/dashboard"); !strings.Contains(body, "Getting started") || !strings.Contains(body, "Choose folders") {
+		t.Fatal("no getting started on a fresh install")
+	}
+	a.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: t.TempDir()})
+	a.SaveComponent(ctx, store.TableSources, store.Component{Type: "telegram", Name: "Channel", Enabled: true, Config: map[string]string{}})
+	_, body := b.get("/ui/dashboard")
+	if strings.Contains(body, "Choose folders") || strings.Contains(body, "Connect qBittorrent") || !strings.Contains(body, "Add your first movie") {
+		t.Fatal("done steps still asked")
+	}
+	a.SaveEntity(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995})
+	if _, body := b.get("/ui/dashboard"); strings.Contains(body, "Getting started") {
+		t.Fatal("getting started after everything is done")
+	}
+	if _, body := b.get("/"); strings.Contains(body, `href="/music"`) || !strings.Contains(body, `href="/movies"`) {
+		t.Fatal("the menu shows kinds without a folder")
 	}
 }

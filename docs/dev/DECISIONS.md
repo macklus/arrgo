@@ -1145,3 +1145,33 @@ Decision:
 - **Docker image** runs as `1000:1000` with `/config` and `/data` owned by it, `HOME=/config`.
 - iCalendar text escapes `\r`; workflow actions pinned to commit SHAs (tag in a comment).
 
+## 2026-12-27 — Usability for people new to the *arr apps
+
+Context: a review from the point of view of users with little technical knowledge: the setup ends
+without a way to download, the home page does not say what to do, jargon on the main paths,
+deletes without confirmation, empty pages without guidance, a crowded menu that hides Settings on
+phones, every expert option visible.
+
+Decision (this iteration):
+- Home **Getting started** for admins while a required step is missing (folders, an enabled
+  source, an enabled client unless a Telegram/YouTube/digital-library source, a first title;
+  media server optional), computed on each dashboard refresh; health items link to the page that
+  fixes them (`HealthFix`, by check name prefix).
+- Wording: Monitored → "Keep looking for it"/"Looked for"; Interactive search → "Choose a copy
+  myself"; Poll now → "Check now"; Load all → "Read full history"; blocklist → "don't try this copy
+  again"; source tiles "Torrent sites (through Prowlarr or Jackett)", "Usenet"; kinds by their
+  label in selects. Internal names (routes, settings, code) unchanged.
+- `data-confirm` on every remaining delete/remove form, saying what happens to the files.
+- Empty states with the next action; the queue shows one plain sentence (with the waiting or
+  import-retry reason) and keeps release name, quality and client under Details.
+- `core.Field.Advanced`: forms fold those fields (and source interval, client priority) under
+  Advanced; marked: qBittorrent category, save path, ratio, seeding time, path mapping; usenet
+  category; media servers' path mapping. Add forms fold root folder, profile, availability, monitor
+  and series type under More options (the defaults are the root folder's).
+- Menu: kinds without a root folder hidden (shown while on their page); wraps on phones
+  (app.css); Settings also in the user menu. Debug mode left the setup (Settings → General only).
+
+Not done yet, proposed as separate work: a setup rebuilt around the goal (sources and qBittorrent
+as steps, with detection of the usual hosts), Spanish translation of the interface, quality
+presets over the profile editor, qBittorrent bundled and preconfigured in the deployment.
+

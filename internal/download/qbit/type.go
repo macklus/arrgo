@@ -15,12 +15,12 @@ var Type = download.Type{Name: "qbittorrent", Label: "qBittorrent", Fields: []co
 	{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://qbittorrent:8080"},
 	{Key: "username", Label: "Username", Type: "text", Default: "admin"},
 	{Key: "password", Label: "Password", Type: "password"},
-	{Key: "category", Label: "Category", Type: "text", Default: "arrgo"},
-	{Key: "save_path", Label: "Save path (as qBittorrent sees it)", Type: "text", Default: "/data/downloads/torrent"},
-	{Key: "ratio", Label: "Seed ratio limit", Type: "number", Help: "0 keeps qBittorrent's default."},
-	{Key: "seed_minutes", Label: "Seeding time limit (minutes)", Type: "number"},
+	{Key: "category", Label: "Category", Type: "text", Default: "arrgo", Advanced: true},
+	{Key: "save_path", Label: "Save path (as qBittorrent sees it)", Type: "text", Default: "/data/downloads/torrent", Advanced: true},
+	{Key: "ratio", Label: "Seed ratio limit", Type: "number", Help: "0 keeps qBittorrent's default.", Advanced: true},
+	{Key: "seed_minutes", Label: "Seeding time limit (minutes)", Type: "number", Advanced: true},
 	{Key: "remove_after_seeding", Label: "Remove torrents after seeding", Type: "bool", Default: "true"},
-	{Key: "path_map", Label: "Remote path mapping", Type: "textarea", Help: "One \"remote=local\" per line when qBittorrent sees another path."},
+	{Key: "path_map", Label: "Remote path mapping", Type: "textarea", Help: "One \"remote=local\" per line when qBittorrent sees another path.", Advanced: true},
 }, New: func(d download.Deps, c store.Component) (core.Downloader, error) {
 	if c.Get("url") == "" {
 		return nil, errors.New("url is required")

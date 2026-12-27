@@ -182,3 +182,12 @@ tr.notlib td:not(:last-child) { opacity: 0.6; }
 .naming-vars dl { margin: 8px 0; gap: 4px 12px; align-items: baseline; }
 .naming-vars dd { margin: 0; }
 .naming-vars .chip { font-family: var(--mono); font-size: 12px; padding: 2px 8px; min-height: 0; }
+
+/* Phones: the main menu wraps instead of scrolling sideways, so no entry hides off-screen. */
+@media (max-width: 720px) {
+  .nav { flex-wrap: wrap; overflow-x: visible; }
+}
+
+/* Forms: the fields whose defaults work, folded. */
+details.advanced { margin: 12px 0; }
+details.advanced > summary { cursor: pointer; font-weight: 550; }

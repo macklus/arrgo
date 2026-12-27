@@ -219,7 +219,7 @@ templ rulesTable(p Page, rules []store.ParseRule) {
 						</form>
 						if !r.Builtin {
 							<a href={ templ.SafeURL(fmt.Sprintf("/settings/parsing?edit=%d", r.ID)) }>Edit</a>
-							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/delete", r.ID)) }>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/parsing/%d/delete", r.ID)) } data-confirm="Delete this parsing rule?">
 								@csrfField(p)
 								<button type="submit">Delete</button>
 							</form>

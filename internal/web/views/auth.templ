@@ -209,7 +209,6 @@ templ SetupCatalogs(p Page, f SetupCatalogsForm) {
 			if f.Providers.FreeBytes > 0 {
 				<small>Free space for the catalogs (where /config lives): <strong>{ humanSize(f.Providers.FreeBytes) }</strong>.</small>
 			}
-			@debugField(f.Debug)
 			<div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
 				<button type="submit" name="skip" value="1" class="ghost" formnovalidate>Skip for now</button>
 				<button type="submit" class="primary">Continue</button>

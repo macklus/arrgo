@@ -50,24 +50,24 @@ var Specs = append(pluginSpecs(), []Spec{
 	{Table: store.TableMediaServers, Type: "jellyfin", Label: "Jellyfin", Fields: []Field{
 		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://jellyfin:8096"},
 		{Key: "token", Label: "API key", Type: "password", Required: true, Help: "Jellyfin Dashboard → API Keys."},
-		{Key: "path_map", Label: "Path mapping", Type: "textarea", Help: "One \"arrgo path=server path\" per line, e.g. /data/media=/media."},
+		{Key: "path_map", Label: "Path mapping", Type: "textarea", Help: "One \"arrgo path=server path\" per line, e.g. /data/media=/media.", Advanced: true},
 	}},
 	{Table: store.TableMediaServers, Type: "emby", Label: "Emby", Fields: []Field{
 		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://emby:8096"},
 		{Key: "token", Label: "API key", Type: "password", Required: true},
-		{Key: "path_map", Label: "Path mapping", Type: "textarea"},
+		{Key: "path_map", Label: "Path mapping", Type: "textarea", Advanced: true},
 	}},
 	{Table: store.TableMediaServers, Type: "plex", Label: "Plex", Fields: []Field{
 		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://plex:32400"},
 		{Key: "token", Label: "X-Plex-Token", Type: "password", Required: true},
-		{Key: "path_map", Label: "Path mapping", Type: "textarea"},
+		{Key: "path_map", Label: "Path mapping", Type: "textarea", Advanced: true},
 	}},
 	{Table: store.TableMediaServers, Type: "kodi", Label: "Kodi", Fields: []Field{
 		{Key: "url", Label: "URL", Type: "text", Required: true, Default: "http://kodi:8080"},
 		{Key: "user", Label: "Username", Type: "text"},
 		{Key: "password", Label: "Password", Type: "password"},
 		{Key: "audio", Label: "Music library", Type: "bool"},
-		{Key: "path_map", Label: "Path mapping", Type: "textarea"},
+		{Key: "path_map", Label: "Path mapping", Type: "textarea", Advanced: true},
 	}},
 }...)
 

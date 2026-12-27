@@ -11,4 +11,6 @@ type Field struct {
 	Options  []string          // for select
 	Labels   map[string]string // shown for the options of a select (default: the value)
 	Required bool
+	// Advanced fields have a default that works: forms fold them under "Advanced".
+	Advanced bool
 }

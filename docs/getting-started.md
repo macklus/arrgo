@@ -54,10 +54,10 @@ arrgo listens on port 7890. Every setting can also be given as an `ARRGO_*` vari
 
 ## First run: the setup
 
-On the first start every page leads to the setup, five steps (the third is optional) (the catalogs step also offers the
-**debug mode**: each catalog and each source indexes only 20 items, to try arrgo in minutes; turn
-it off later in Settings → General, and every catalog it cut is indexed again in full, in the
-background; until then its tile reads "(debug mode)"). The setup opens at once for a browser
+On the first start every page leads to the setup, five steps (the third is optional). The
+**debug mode** (each catalog and each source indexes only 20 items, to try arrgo in minutes) is in
+Settings → General, not in the setup; turned off, every catalog it cut is indexed again in full, in
+the background, and until then its tile reads "(debug mode)". The setup opens at once for a browser
 on the local network (loopback or private addresses) that reaches arrgo directly. Any other browser,
 from outside or through a reverse proxy that is not in `trusted_proxies` (where every visitor seems
 to come from the proxy's local address), is asked for the **setup code** arrgo writes in its log
@@ -112,7 +112,12 @@ first:
    for IMDb or TMDB, music for MusicBrainz, books for Open Library, games for the Retro games catalog), so they are identified against
    the catalog instead of being left without a match; the page says which catalogs are indexing.
 
-You land on the home page. The setup is closed from then on.
+You land on the home page. The setup is closed from then on. Until arrgo can download by itself,
+the home page shows **Getting started** to the administrator: the library folders, where downloads
+come from (Prowlarr or Jackett, a Telegram channel, YouTube…), the program that downloads
+(qBittorrent; Telegram and YouTube need none), Jellyfin or Plex (optional) and the first title, each
+with a button to the page that does it. Health problems on the home page have a **Fix it** button
+too.
 
 On the first start arrgo also creates default quality profiles and one root folder per kind under
 `/data/media` (unless `config.yaml` lists its own). Check them in **Settings → Quality profiles** and

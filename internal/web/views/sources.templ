@@ -22,9 +22,9 @@ type SourceKind struct {
 
 // SourceKinds are the kinds of download source, in the order of the tiles.
 var SourceKinds = []SourceKind{
-	{Type: "torznab", Label: "Torznab", Sub: "Jackett, Prowlarr", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
+	{Type: "torznab", Label: "Torrent sites", Sub: "Through Prowlarr or Jackett", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
 		About: "Torrent indexers reached through Jackett or Prowlarr. Import every indexer of Jackett or Prowlarr at once: each one becomes a source of its own, that you can edit, disable or delete."},
-	{Type: "newznab", Label: "Newznab", Sub: "Usenet indexers", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
+	{Type: "newznab", Label: "Usenet", Sub: "Usenet indexers (Newznab)", AddLabel: "Add indexer", Noun: "indexer", Nouns: "indexers",
 		About: "Usenet indexers, with their API address and key. Their releases are NZB files: they are downloaded with SABnzbd or NZBGet."},
 	{Type: "rss", Label: "RSS feed", Sub: "Any feed of releases", AddLabel: "Add feed", Noun: "feed", Nouns: "feeds",
 		About: "A feed of releases: the RSS of a tracker, of a showRSS list, of a site. arrgo reads it every cycle and keeps what is new; a feed cannot be searched, so older releases are not found. Tick “Items are NZB files” for usenet feeds."},
@@ -32,7 +32,7 @@ var SourceKinds = []SourceKind{
 		About: "Public and private Telegram channels, read and downloaded with Telegram user accounts. Log in with an account first, then add the channels it can see."},
 	{Type: "youtube", Label: "YouTube", Sub: "Channels and playlists", AddLabel: "Add channel or playlist", Noun: "channel", Nouns: "channels",
 		About: "Videos of YouTube channels and playlists, downloaded with yt-dlp. A YouTube source without an address only searches YouTube when you look for something."},
-	{Type: "site", Label: "Web site", Sub: "Custom connector", AddLabel: "Add site", Noun: "site", Nouns: "sites",
+	{Type: "site", Label: "Web site", Sub: "Advanced: CSS selectors", AddLabel: "Add site", Noun: "site", Nouns: "sites",
 		About: "A site without an API, read with CSS selectors you write: the page of the latest releases, the search page, and where each release has its title and its download link."},
 	{Type: "library", Label: "Digital library", Sub: "Free books", AddLabel: "Add library", Noun: "library", Nouns: "libraries",
 		About: "Free book libraries (Project Gutenberg, Internet Archive), searched when you look for a book."},
@@ -204,7 +204,7 @@ func capitalize(s string) string {
 
 templ loadAllHint(d Sources, comps []store.Component) {
 	if canLoad(d, comps) {
-		<p class="hint"><strong>Load all</strong> reads everything a source already had before you added it (the whole history of a Telegram channel, every page of an indexer). It can take a long time and the provider may rate-limit arrgo; arrgo waits and continues by itself, also after a restart.</p>
+		<p class="hint"><strong>Read full history</strong> reads everything a source already had before you added it (the whole history of a Telegram channel, every page of an indexer). It can take a long time and the provider may rate-limit arrgo; arrgo waits and continues by itself, also after a restart.</p>
 	}
 }
 
@@ -290,7 +290,7 @@ templ sourcesTable(p Page, d Sources, comps []store.Component, withType bool) {
 										data-confirm="Load everything this source already has? It reads its whole history page by page and can take a long time (hours for big channels or indexers). The provider may rate-limit arrgo: arrgo then waits and goes on by itself.">
 										@csrfField(p)
 										<input type="hidden" name="back" value={ p.Path }/>
-										<button type="submit" disabled?={ d.Status[c.ID].Loading } title="Read everything the source already has, not only what is new">Load all</button>
+										<button type="submit" disabled?={ d.Status[c.ID].Loading } title="Read everything the source already has, not only what is new">Read full history</button>
 									</form>
 								}
 								<a class="btn" href={ templ.SafeURL(fmt.Sprintf("/settings/sources/%d", c.ID)) }>Edit</a>

@@ -284,7 +284,7 @@ templ Exclusions(p Page, ex []store.Exclusion) {
 						<td>{ e.Key }</td>
 						<td>{ when(e.CreatedAt) }</td>
 						<td>
-							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/exclusions/%d/delete", e.ID)) }>
+							<form method="post" action={ templ.SafeURL(fmt.Sprintf("/settings/exclusions/%d/delete", e.ID)) } data-confirm={ "Stop excluding " + e.Title + "? Import lists may add it again." }>
 								@csrfField(p)
 								<button type="submit">Remove</button>
 							</form>

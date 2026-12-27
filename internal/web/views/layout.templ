@@ -18,6 +18,13 @@ type Page struct {
 	Path    string // request path: marks the active menu entry
 	Sub     string // small text next to the title
 	Open    bool   // login is off: no account, no logout
+	// Kinds are the kinds with a root folder: the menu hides the others (nil = show all).
+	Kinds map[string]bool
+}
+
+// showKind reports whether the menu shows a kind: it has a root folder, or it is open now.
+func (p Page) showKind(kind, sec string) bool {
+	return p.Kinds == nil || p.Kinds[kind] || section(p.Path) == sec
 }
 
 // Can reports whether the current user has at least the given role.
@@ -231,8 +238,12 @@ templ header(p Page) {
 					if p.Open {
 						<p class="hint" style="padding: 8px 10px">Login is off: anyone who reaches arrgo is the administrator.</p>
 						<hr/>
+						<a href="/settings" role="menuitem">Settings</a>
 						<a href="/settings/users" role="menuitem">Turn on login</a>
 					} else {
+						if p.Can("admin") {
+							<a href="/settings" role="menuitem">Settings</a>
+						}
 						<a href="/account" role="menuitem">Account</a>
 						<hr/>
 						<form method="post" action="/logout">
@@ -246,11 +257,21 @@ templ header(p Page) {
 		<nav class="nav" aria-label="Main">
 			<a href="/" { current(section(p.Path) == "home")... }>Home</a>
 			<a href="/calendar" { current(section(p.Path) == "calendar")... }>Calendar</a>
-			<a href="/movies" { current(section(p.Path) == "movies")... }>Movies</a>
-			<a href="/tv" { current(section(p.Path) == "tv")... }>TV</a>
-			<a href="/music" { current(section(p.Path) == "music")... }>Music</a>
-			<a href="/books" { current(section(p.Path) == "books")... }>Books</a>
-			<a href="/games" { current(section(p.Path) == "games")... }>Games</a>
+			if p.showKind("movie", "movies") {
+				<a href="/movies" { current(section(p.Path) == "movies")... }>Movies</a>
+			}
+			if p.showKind("tv", "tv") {
+				<a href="/tv" { current(section(p.Path) == "tv")... }>TV</a>
+			}
+			if p.showKind("music", "music") {
+				<a href="/music" { current(section(p.Path) == "music")... }>Music</a>
+			}
+			if p.showKind("book", "books") {
+				<a href="/books" { current(section(p.Path) == "books")... }>Books</a>
+			}
+			if p.showKind("game", "games") {
+				<a href="/games" { current(section(p.Path) == "games")... }>Games</a>
+			}
 			<a href="/queue" { current(section(p.Path) == "activity")... }>Activity</a>
 			<a href="/requests" { current(section(p.Path) == "requests")... }>Requests</a>
 			<a href="/available" { current(section(p.Path) == "available")... }>Available</a>
