@@ -16,7 +16,7 @@ Only features that work today are listed here.
 - Designed interface: header with the search, main menu, light/dark/system theme, poster grids or lists, month calendar, mobile layout.
 - Home page progress of what is being indexed: library folders being scanned and probed (files done of the total), sources being read (Load all with the releases read so far) and local catalogs: a bar for the catalog indexing now with the share done and left, the current step and an estimate of the time left (live while the tab is visible), and the ones waiting their turn in a single *Next:* line under it, in the order they will run; catalogs whose size the provider does not tell show the titles read. It says when the work is paused because the machine is busy.
 - Machine load control: catalogs index one at a time, and the background work (indexing, scans, probes, identification) pauses while the machine is short of CPU, disk or memory; helper programs run at low priority.
-- Debug mode (setup and Settings → General): each local catalog and each source indexes only 20 items, to try arrgo in minutes; turning it off indexes the cut catalogs again in full.
+- Debug mode (Settings → General): each local catalog and each source indexes only 20 items, to try arrgo in minutes; turning it off indexes the cut catalogs again in full.
 - First-run setup: access (login with a single administrator, or open access without login), library language, the local catalogs to download (their first indexing starts at once), and the folders of the existing library (typed or picked with a folder browser), scanned once the catalogs of their kind are indexed. Access can be switched later in Settings → Users. The setup opens directly from the local network; from outside or behind an untrusted reverse proxy it asks for the setup code written in the log. Open access answers only the local network.
 - Library language: titles and overviews from TMDB translations; folders and files forced to that language for existing and new items, or only for new ones (Settings → General; the setup offers only new ones for now, renaming existing items is shown as coming soon). Releases named in that language match too.
 - Login/logout with server-side sessions stored in SQLite, CSRF protection on every form, a Content-Security-Policy without inline scripts or eval, HSTS behind HTTPS.
@@ -149,7 +149,7 @@ make clean   # removes volumes, local images and build artifacts
 
 Ports (localhost only): arrgo 7890, qBittorrent 8080, Jackett 9117, Jellyfin 8096, trawl 8191.
 
-Installation for real use: [`docs/getting-started.md`](docs/getting-started.md).
+Installation for real use: [`docs/getting-started.md`](docs/getting-started.md). Changes per version: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Developing with Claude Code
 
