@@ -27,7 +27,11 @@ FROM alpine:3.22
 # ffprobe verifies real qualities; yt-dlp for YouTube; bash for `docker exec -it arrgo bash`.
 RUN apk add --no-cache ffmpeg ca-certificates tzdata yt-dlp bash
 COPY --from=build /arrgo /usr/local/bin/arrgo
-ENV ARRGO_CONFIG=/config/config.yaml
+# Not root: arrgo unpacks and probes files from the internet. 1000:1000 owns the volumes
+# (new named volumes copy this ownership); compose's `user:` (PUID:PGID) may pick another.
+RUN mkdir -p /config /data && chown 1000:1000 /config /data
+USER 1000:1000
+ENV ARRGO_CONFIG=/config/config.yaml HOME=/config
 VOLUME ["/config", "/data"]
 EXPOSE 7890
 # No HEALTHCHECK: a periodic probe makes dockerd write the container state every time, which

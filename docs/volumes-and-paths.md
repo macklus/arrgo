@@ -2,6 +2,11 @@
 
 arrgo uses two volumes.
 
+The image runs arrgo as user and group `1000:1000`, not root: both folders must belong to that user
+(`sudo chown -R 1000:1000 config data`), or give compose another one with `user: "PUID:PGID"` (the
+production compose and the deployment bundle do, from `.env`). Named Docker volumes created by
+the image already belong to `1000:1000`.
+
 ## `/config` — state
 
 ```

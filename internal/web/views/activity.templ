@@ -31,7 +31,7 @@ type SourceStatus struct {
 // reloads itself every 5 seconds.
 templ SourceItems(id int64, st SourceStatus) {
 	if st.Polling || st.Loading {
-		<td data-label="Items" id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML">
+		<td data-label="Items" id={ fmt.Sprintf("items-%d", id) } hx-get={ fmt.Sprintf("/settings/sources/%d/items", id) } hx-trigger="every 5s" data-poll-visible hx-swap="outerHTML">
 			{ fmt.Sprint(st.Items) }
 			if st.Loading {
 				<span class="hint" role="status">loading all… { fmt.Sprint(st.Loaded) } read</span>
@@ -75,7 +75,7 @@ templ Queue(p Page, rows []QueueRow) {
 		<div class="toolbar">
 			<span class="live">Auto-refresh every 3 s</span>
 		</div>
-		<div id="queue" class="box" hx-get="/ui/queue" hx-trigger="every 3s [document.visibilityState==='visible']" hx-swap="innerHTML">
+		<div id="queue" class="box" hx-get="/ui/queue" hx-trigger="every 3s" data-poll-visible hx-swap="innerHTML">
 			@QueueTable(p, rows)
 		</div>
 	}

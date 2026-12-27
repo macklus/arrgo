@@ -2,8 +2,12 @@ package web
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -98,5 +102,63 @@ func TestBodyLimit(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Fatalf("5 MiB login: %d", resp.StatusCode)
+	}
+}
+
+// Every page carries a CSP without inline scripts, and no template brings one back: no
+// <script> without src, no on…= handlers, no eval-based htmx trigger filters.
+func TestContentSecurityPolicy(t *testing.T) {
+	ts, _ := testServer(t)
+	resp, err := http.Get(ts.URL + "/setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	csp := resp.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src 'self';") || strings.Contains(csp, "unsafe-eval") || !strings.Contains(csp, "frame-ancestors 'self'") {
+		t.Fatalf("CSP %q", csp)
+	}
+	if !strings.Contains(string(body), `"allowEval":false`) {
+		t.Fatal("htmx may still eval")
+	}
+	files, _ := filepath.Glob("views/*.templ")
+	inline := regexp.MustCompile(`<script(\s[^>]*)?>|\son[a-z]+="|\[document\.`)
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		for _, m := range inline.FindAllString(string(b), -1) {
+			if strings.Contains(m, "<script") && strings.Contains(m, "src=") {
+				continue
+			}
+			t.Errorf("%s: %q is blocked by the CSP", f, m)
+		}
+	}
+}
+
+// A password change revokes the user's API tokens when asked, and only then.
+func TestPasswordChangeRevokesTokens(t *testing.T) {
+	ts, a := testServer(t)
+	ctx := context.Background()
+	createUser(t, a, "admin", "admin password", "admin")
+	uid := createUser(t, a, "bob", "bob password!", "user")
+	b := newBrowser(t, ts.URL)
+	b.login("bob", "bob password!")
+	tok := b.csrf("/account")
+	b.post("/account/tokens", url.Values{"_csrf": {tok}, "name": {"script"}})
+	b.post("/account/password", url.Values{"_csrf": {tok}, "current": {"bob password!"}, "password": {"a new long password"}})
+	if toks, _ := a.Tokens(ctx, uid); len(toks) != 1 {
+		t.Fatalf("tokens after a plain change: %d", len(toks))
+	}
+	tok = b.csrf("/account")
+	b.post("/account/password", url.Values{"_csrf": {tok}, "current": {"a new long password"}, "password": {"another long password"}, "revoke_tokens": {"on"}})
+	if toks, _ := a.Tokens(ctx, uid); len(toks) != 0 {
+		t.Fatalf("tokens after revoking: %d", len(toks))
+	}
+}
+
+// A title with line breaks cannot start a new iCalendar property.
+func TestICSEscape(t *testing.T) {
+	if got := icsEscape("Show\r\nX-EVIL:1\rY;Z,W\\"); got != `Show\nX-EVIL:1\nY\;Z\,W\\` {
+		t.Fatalf("%q", got)
 	}
 }

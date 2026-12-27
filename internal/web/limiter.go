@@ -64,7 +64,19 @@ func (l *LoginLimiter) Attempt(ip string) (bool, time.Duration) {
 		return true, f[0].Add(l.Window).Sub(l.now())
 	}
 	l.fails[ip] = append(f, l.now())
+	l.sweep()
 	return false, 0
+}
+
+// sweep drops the addresses whose failures all left the window, now and then, so addresses
+// that never come back (rotating IPv6) do not pile up.
+func (l *LoginLimiter) sweep() {
+	if len(l.fails) < 1024 {
+		return
+	}
+	for ip := range l.fails {
+		l.prune(ip)
+	}
 }
 
 // Fail records a failed attempt.
@@ -75,6 +87,7 @@ func (l *LoginLimiter) Fail(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.fails[ip] = append(l.prune(ip), l.now())
+	l.sweep()
 }
 
 // Reset forgets the failures of ip (after a successful login).

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -44,6 +45,13 @@ func (s *Server) loginSubmit(c *echo.Context) error {
 			"Too many failed attempts. Try again in "+wait.Round(time.Second).String()+"."))
 	}
 	user, pw := c.FormValue("username"), c.FormValue("password")
+	userKey := "user:" + strings.ToLower(strings.TrimSpace(user))
+	if blocked, wait := s.UserLimiter.Attempt(userKey); blocked {
+		s.Log.Warn("login blocked for the user", "user", user, "ip", ip)
+		c.Response().Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		return render(c, http.StatusTooManyRequests, views.Login(s.page(c, "Log in"),
+			"Too many failed attempts. Try again in "+wait.Round(time.Second).String()+"."))
+	}
 	u, err := s.App.UserByName(ctx, user)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return err
@@ -65,6 +73,7 @@ func (s *Server) loginSubmit(c *echo.Context) error {
 		return render(c, http.StatusUnauthorized, views.Login(s.page(c, "Log in"), "Wrong username or password"))
 	}
 	s.Limiter.Reset(ip)
+	s.UserLimiter.Reset(userKey)
 	_ = s.App.TouchLogin(ctx, u.ID)
 	return s.startSession(c, u.ID)
 }

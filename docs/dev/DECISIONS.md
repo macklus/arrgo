@@ -1108,3 +1108,40 @@ Decision:
 - Blocklisting stays by source+GUID or title: the remaining Telegram failures (message gone, bad
   content) are the release's fault.
 
+## 2026-12-27 — Security review fixes
+
+Context: a code-level security review found nothing critical; the core (argon2id, sessions,
+CSRF, parameterised SQL, argv-only commands, templ escaping, zip-slip checks, signed packs) is
+sound. It found one high item and several hardening ones.
+
+Decision:
+- **Setup behind a proxy.** The setup opens directly only for a local client with no proxy
+  headers (`X-Forwarded-For`, `X-Real-Ip`, `Forwarded`, `X-Forwarded-Host`, `CF-Connecting-IP`,
+  `True-Client-IP`) unless `trusted_proxies` is set (then the extracted address is real). Anyone
+  else enters a 12-character setup code (no look-alike letters) logged at start while the setup is
+  not done; a right code marks the session; wrong codes count in the login limiter. Chosen over a
+  code for everyone so a novice on the LAN never needs the logs.
+- **Open access** answers only the same "directly local" clients (UI and token-less API).
+- **Logins** are also limited per username (20 in 15 minutes) besides per address; the limiter
+  map is swept when it passes 1024 addresses.
+- **Pack uploads**: the 512 MiB body limit applies only when the request already carries an
+  admin session (read from the cookie before the session middleware) or comes from an allowed
+  open-access client; everyone else gets the 4 MiB limit before the form is parsed.
+- **CSP** `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'
+  https: http: data:; …; frame-ancestors 'self'`, Referrer-Policy same-origin, HSTS when
+  `secure_cookie`. Inline scripts and handlers moved to `theme.js`/`arrgo.js` (`data-shows`,
+  `data-hides`, `data-remove-closest`, `data-noimg`); htmx trigger filters (which use eval) became
+  `data-poll-visible`, and htmx runs with `allowEval: false`. Inline styles stay (the designer's
+  markup uses them). A test fails on any inline script, handler or eval filter in the templates.
+- **Links from sources** (`fetch.LinkOK`): a remote source's download or detail links to local
+  addresses are dropped unless on the source's own host; a source on the local network is
+  trusted (the user's Jackett/Prowlarr). Only http(s) and magnets. DNS names resolving to local
+  addresses are not caught (no resolver at index time). Direct downloads stop at 200 GB.
+- **Prebuilt catalogs** never read more than the manifest announces (part and database).
+- **SSE**: health events go to admins only; each ping rechecks the session, so a disabled or
+  logged-out user's stream ends.
+- **Password change** can revoke the user's API tokens (opt-in checkbox: integrations would break
+  silently otherwise).
+- **Docker image** runs as `1000:1000` with `/config` and `/data` owned by it, `HOME=/config`.
+- iCalendar text escapes `\r`; workflow actions pinned to commit SHAs (tag in a comment).
+

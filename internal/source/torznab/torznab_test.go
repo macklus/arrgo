@@ -103,3 +103,17 @@ func TestNewznab(t *testing.T) {
 		t.Fatalf("%+v %v", items, err)
 	}
 }
+
+// A remote indexer's links into the local network are dropped; its own and public ones stay.
+func TestSafeLinks(t *testing.T) {
+	items := []core.Item{
+		{Title: "a", Ref: "torrent+https://indexer.example/dl/1.torrent"},
+		{Title: "b", Ref: "torrent+http://192.168.1.1/cgi-bin/reboot"},
+		{Title: "c", Ref: "magnet:?xt=urn:btih:abc"},
+		{Title: "d", Ref: "nzb+http://localhost:8080/x"},
+	}
+	got := SafeLinks(items, "https://indexer.example/api")
+	if len(got) != 2 || got[0].Title != "a" || got[1].Title != "c" {
+		t.Fatalf("%+v", got)
+	}
+}

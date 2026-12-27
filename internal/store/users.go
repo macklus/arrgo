@@ -185,6 +185,12 @@ func (a App) Tokens(ctx context.Context, userID int64) ([]APIToken, error) {
 	return out, rows.Err()
 }
 
+// DeleteTokens removes every token of a user.
+func (a App) DeleteTokens(ctx context.Context, userID int64) error {
+	_, err := a.W.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id = ?`, userID)
+	return err
+}
+
 // DeleteToken removes a token owned by userID.
 func (a App) DeleteToken(ctx context.Context, userID, id int64) error {
 	_, err := a.W.ExecContext(ctx, `DELETE FROM api_tokens WHERE id = ? AND user_id = ?`, id, userID)

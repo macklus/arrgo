@@ -22,6 +22,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/fetch"
 )
 
 // Layout says where a site lists its releases and how to read them.
@@ -176,6 +177,9 @@ func (s *Source) read(ctx context.Context, path, stop string) ([]core.Item, erro
 		if err != nil {
 			continue
 		}
+		if !fetch.LinkOK(info.String(), s.BaseURL) {
+			continue // a remote site's link into the local network: never fetched
+		}
 		it.InfoURL, it.GUID = info.String(), info.RequestURI()
 		if it.GUID == stop {
 			break
@@ -206,6 +210,9 @@ func (s *Source) read(ctx context.Context, path, stop string) ([]core.Item, erro
 			continue
 		}
 		it.Ref = Ref(info, dl)
+		if !fetch.LinkOK(string(it.Ref), s.BaseURL) {
+			continue // a remote site's link into the local network
+		}
 		out = append(out, it)
 	}
 	return out, nil

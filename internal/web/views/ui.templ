@@ -58,7 +58,7 @@ templ noImageIcon() {
 templ art(href, src, status, missing string) {
 	if src != "" {
 		<a class="art" href={ templ.SafeURL(href) }>
-			<img src={ src } alt="" loading="lazy" onerror="this.parentNode.classList.add('noimg');this.remove()"/>
+			<img src={ src } alt="" loading="lazy" data-noimg/>
 			<span class={ barClass(status) }></span>
 		</a>
 	} else {

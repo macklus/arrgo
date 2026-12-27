@@ -69,6 +69,12 @@ func (s *Server) accountPassword(c *echo.Context) error {
 		return err
 	}
 	s.Sessions.Put(ctx, sessPwTag, pwTag(h)) // this session goes on, the others end
+	if formBool(c, "revoke_tokens") {
+		if err := s.App.DeleteTokens(ctx, u.ID); err != nil {
+			return err
+		}
+		return s.redirect(c, "/account", "Password changed. Your API tokens are revoked.")
+	}
 	return s.redirect(c, "/account", "Password changed.")
 }
 

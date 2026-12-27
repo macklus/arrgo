@@ -98,11 +98,11 @@ templ languageFields(f LanguageForm, setup bool) {
 			</label>
 		} else {
 			<label>
-				<input type="radio" name="force_language" value="all" checked?={ f.Force == ForceAll } onchange="document.getElementById('force-all-note').hidden=!this.checked"/>
+				<input type="radio" name="force_language" value="all" checked?={ f.Force == ForceAll } data-shows="force-all-note"/>
 				<span>For what I have and what is new<br/><small>Existing folders and files are renamed after the first scan; new items are named in this language.</small></span>
 			</label>
 			<label>
-				<input type="radio" name="force_language" value="new" checked?={ f.Force != ForceAll } onchange="document.getElementById('force-all-note').hidden=this.checked"/>
+				<input type="radio" name="force_language" value="new" checked?={ f.Force != ForceAll } data-hides="force-all-note"/>
 				<span>Only for what is new<br/><small>What you already have keeps its names.</small></span>
 			</label>
 			<p role="alert" id="force-all-note" hidden?={ f.Force != ForceAll }>
@@ -143,7 +143,7 @@ templ SetupAccess(p Page, f SetupAccessForm) {
 		<form method="post" action="/setup">
 			@csrfField(p)
 			<label>
-				<input type="checkbox" name="require_login" id="require_login" checked?={ f.RequireLogin } onchange="document.getElementById('admin-fields').hidden=!this.checked"/>
+				<input type="checkbox" name="require_login" id="require_login" checked?={ f.RequireLogin } data-shows="admin-fields"/>
 				<span>Require a login<br/><small>Only users with an account can open arrgo. Without it anyone who reaches arrgo has full access: use that only on a trusted network.</small></span>
 			</label>
 			<fieldset id="admin-fields" hidden?={ !f.RequireLogin }>
@@ -393,7 +393,7 @@ templ SetupFolderBrowser(kind string, l FolderListing, picked *SetupFolder) {
 		</ul>
 		<div class="fs-f">
 			<small>Paths as arrgo sees them (inside the container)</small>
-			<button type="button" onclick="this.closest('.fs').remove()">Done</button>
+			<button type="button" data-remove-closest=".fs">Done</button>
 		</div>
 	</div>
 	if picked != nil {
@@ -403,12 +403,31 @@ templ SetupFolderBrowser(kind string, l FolderListing, picked *SetupFolder) {
 
 templ Home(p Page) {
 	@layout(p) {
-		<div id="dashboard" hx-get="/ui/dashboard" hx-trigger="load, every 60s [document.visibilityState==='visible']" style="display: flex; flex-direction: column; gap: 20px">
+		<div id="dashboard" hx-get="/ui/dashboard" hx-trigger="load, every 60s" data-poll-visible style="display: flex; flex-direction: column; gap: 20px">
 			<div class="stats">
 				for range 6 {
 					<div class="stat"><span class="skel" style="height: 32px; width: 60px"></span><span class="skel" style="height: 14px; width: 90px"></span></div>
 				}
 			</div>
 		</div>
+	}
+}
+
+// SetupCode asks for the setup code written in arrgo's log, when the setup is opened through
+// a reverse proxy or from outside the local network.
+templ SetupCode(p Page, errMsg string) {
+	@authLayout(p, false) {
+		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
+			<h1>Setup code</h1>
+			<small>arrgo is being set up through a proxy or from outside your local network, so it asks for the code it wrote in its log when it started. See it with <code>docker logs arrgo</code> (the line with <code>setup_code</code>), or open arrgo directly from your local network instead.</small>
+		</div>
+		if errMsg != "" {
+			<p role="alert">{ errMsg }</p>
+		}
+		<form method="post" action="/setup/code">
+			@csrfField(p)
+			<label>Setup code <input name="code" autocomplete="one-time-code" placeholder="ABCD-EFGH-JKLM" required autofocus/></label>
+			<button type="submit" class="primary">Continue</button>
+		</form>
 	}
 }

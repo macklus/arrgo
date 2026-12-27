@@ -32,9 +32,18 @@ type Client struct {
 	Dir   string       // /data/downloads/http
 	Fetch core.Fetcher // Cloudflare-aware fetcher; nil = net/http
 	Log   *slog.Logger
+	// MaxBytes caps one download (0 = 200 GB): a link that never ends must not fill the disk.
+	MaxBytes int64
 
 	mu   sync.Mutex
 	jobs map[string]*job
+}
+
+func (c *Client) maxBytes() int64 {
+	if c.MaxBytes > 0 {
+		return c.MaxBytes
+	}
+	return 200 << 30
 }
 
 type job struct {
@@ -176,6 +185,11 @@ func (c *Client) run(ctx context.Context, id, ref string, j *job) {
 		if resp.ContentLength < 0 {
 			total = -1
 		}
+		if total > c.maxBytes() {
+			resp.Body.Close()
+			fail(fmt.Errorf("the file is larger than the limit of %d bytes", c.maxBytes()))
+			return
+		}
 		c.mu.Lock()
 		j.total, j.done = total, have
 		c.mu.Unlock()
@@ -185,7 +199,7 @@ func (c *Client) run(ctx context.Context, id, ref string, j *job) {
 			fail(err)
 			return
 		}
-		n, err := io.Copy(f, &counter{r: resp.Body, add: func(n int) {
+		n, err := io.Copy(f, &counter{r: io.LimitReader(resp.Body, c.maxBytes()-have+1), add: func(n int) {
 			c.mu.Lock()
 			j.done += int64(n)
 			c.mu.Unlock()
@@ -195,6 +209,10 @@ func (c *Client) run(ctx context.Context, id, ref string, j *job) {
 			err = cerr
 		}
 		have += n
+		if have > c.maxBytes() {
+			fail(fmt.Errorf("the file is larger than the limit of %d bytes", c.maxBytes()))
+			return
+		}
 		if err == nil && total >= 0 && have != total {
 			err = fmt.Errorf("got %d of %d bytes", have, total) // cut connection: resume with Range
 		}

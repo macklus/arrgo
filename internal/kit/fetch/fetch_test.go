@@ -202,3 +202,26 @@ func TestRedact(t *testing.T) {
 		t.Fatalf("RedactErr: %v", err)
 	}
 }
+
+func TestLinkOK(t *testing.T) {
+	for _, c := range []struct {
+		link, source string
+		want         bool
+	}{
+		{"magnet:?xt=urn:btih:abc", "https://tracker.example", true},
+		{"torrent+https://tracker.example/dl/1.torrent", "https://tracker.example/api", true},
+		{"torrent+https://cdn.other.example/1.torrent", "https://tracker.example/api", true},
+		{"torrent+http://192.168.1.1/admin", "https://tracker.example/api", false},
+		{"http://localhost:8080/api/v2/app/shutdown", "https://site.example", false},
+		{"ytdl+http://router/cgi-bin/x", "https://site.example", false},
+		{"http://100.100.1.1/x", "https://site.example", false},
+		{"file:///config/db/app.db", "https://site.example", false},
+		{"torrent+http://jackett:9117/dl/x", "http://jackett:9117/api", true},      // its own host
+		{"torrent+http://192.168.1.10:9117/dl/x", "http://jackett:9117/api", true}, // a local indexer is trusted
+		{"nzb+http://[::1]/x", "https://indexer.example", false},
+	} {
+		if got := LinkOK(c.link, c.source); got != c.want {
+			t.Errorf("LinkOK(%q, %q) = %v", c.link, c.source, got)
+		}
+	}
+}

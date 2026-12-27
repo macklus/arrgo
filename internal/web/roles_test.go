@@ -219,3 +219,51 @@ func TestSSE(t *testing.T) {
 		t.Fatalf("anonymous /events: %d", resp2.StatusCode)
 	}
 }
+
+// Viewers do not receive health events, and a stream ends once its user is disabled.
+func TestSSEFollowsTheRole(t *testing.T) {
+	old := ssePing
+	ssePing = 50 * time.Millisecond
+	t.Cleanup(func() { ssePing = old })
+	db := testDB(t)
+	createUser(t, db, "admin", "admin password", "admin")
+	vid := createUser(t, db, "guest", "guest password", "viewer")
+	s := New(Options{App: db, Log: quietLog()})
+	ts := newTS(t, s)
+	b := newBrowser(t, ts.URL)
+	b.login("guest", "guest password")
+	resp, err := b.c.Get(ts.URL + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	r.ReadString('\n')
+	r.ReadString('\n')
+	deadline := time.Now().Add(2 * time.Second)
+	for s.Events.Subscribers() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.Events.Publish("health", map[string]string{"message": "secret error"})
+	s.Events.Publish("queue", map[string]int{"id": 7})
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(line, "health") {
+			t.Fatal("a viewer received a health event")
+		}
+		if line == "event: queue\n" {
+			break
+		}
+	}
+	db.UpdateUser(context.Background(), vid, "viewer", true)
+	done := make(chan struct{})
+	go func() { io.Copy(io.Discard, r); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the stream of a disabled user goes on")
+	}
+}

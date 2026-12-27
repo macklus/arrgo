@@ -53,6 +53,7 @@ func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, 
 	if err != nil {
 		return nil, cursor, err
 	}
+	items = torznab.SafeLinks(items, s.URL)
 	last, _ := strconv.ParseInt(cursor, 10, 64)
 	newest := last
 	out := items[:0]

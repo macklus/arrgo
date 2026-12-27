@@ -28,7 +28,7 @@ Booleans accept `true/false/1/0`.
 | `secure_cookie` | `false` | Mark the session and CSRF cookies `Secure`. Set to `true` behind an HTTPS reverse proxy. |
 | `base_url` | empty | Public URL of the instance, used in links sent outside (feeds, iCal, notifications). Its host name is also accepted without login (see `allowed_hosts`). |
 | `allowed_hosts` | empty | Comma separated host names arrgo is reached under. Only checked with **no login**: IP addresses, `localhost`, single-label names and `.local`, `.lan`, `.home.arpa`, `.internal` names are always accepted; any other name must be listed here or in `base_url`. This stops a web page on another domain from driving arrgo through your browser (DNS rebinding). |
-| `trusted_proxies` | empty | Comma separated IPs or CIDRs of your reverse proxies. Only requests from them may set the client address with `X-Forwarded-For` (used by the login limiter). Empty: the connection's address is used. |
+| `trusted_proxies` | empty | Comma separated IPs or CIDRs of your reverse proxies. Only requests from them may set the client address with `X-Forwarded-For` (used by the login limiter, the setup and open access). Empty: the connection's address is used, and requests carrying proxy headers are not taken as local (the setup asks for its code, open access refuses them). |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `config_dir` | `/config` | State folder: databases, Telegram sessions, keys, packs, backups, logs. |
 | `data_dir` | `/data` | Downloads and media. Must be a single mount (hardlinks). |

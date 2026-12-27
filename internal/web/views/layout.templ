@@ -90,7 +90,8 @@ templ head(p Page) {
 		<meta charset="utf-8"/>
 		<meta name="viewport" content="width=device-width, initial-scale=1"/>
 		<title>{ p.Title } · arrgo</title>
-		<script>try{var t=localStorage.getItem("arrgo-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+		<meta name="htmx-config" content='{"allowEval":false}'/>
+		<script src="/static/theme.js"></script>
 		<link rel="icon" type="image/svg+xml" href="/static/logo.svg"/>
 		<link rel="stylesheet" href="/static/arrgo.css"/>
 		<link rel="stylesheet" href="/static/app.css"/>

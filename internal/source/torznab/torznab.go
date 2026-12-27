@@ -289,6 +289,7 @@ func (s *Source) Poll(ctx context.Context, cursor string) ([]core.Item, string, 
 	if err != nil {
 		return nil, cursor, err
 	}
+	items = SafeLinks(items, s.URL)
 	last, _ := strconv.ParseInt(cursor, 10, 64)
 	newest := last
 	out := items[:0]
@@ -327,7 +328,8 @@ func (s *Source) Backfill(ctx context.Context, token string) ([]core.Item, strin
 	if len(items) == 0 {
 		return nil, "", nil
 	}
-	return items, strconv.Itoa(off + len(items)), nil
+	next := strconv.Itoa(off + len(items))
+	return SafeLinks(items, s.URL), next, nil
 }
 
 var _ core.Backfiller = (*Source)(nil)
@@ -407,7 +409,20 @@ func (s *Source) Search(ctx context.Context, q core.Query) ([]core.Item, error) 
 	if err != nil {
 		return nil, err
 	}
-	return ParseRSS(body, s.ID, s.Usenet)
+	items, err := ParseRSS(body, s.ID, s.Usenet)
+	return SafeLinks(items, s.URL), err
+}
+
+// SafeLinks drops the items whose download link a remote source points into the local
+// network (fetch.LinkOK).
+func SafeLinks(items []core.Item, source string) []core.Item {
+	out := items[:0]
+	for _, it := range items {
+		if fetch.LinkOK(string(it.Ref), source) {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 func yearStr(y int) string {

@@ -17,14 +17,14 @@ Only features that work today are listed here.
 - Home page progress of what is being indexed: library folders being scanned and probed (files done of the total), sources being read (Load all with the releases read so far) and local catalogs: a bar for the catalog indexing now with the share done and left, the current step and an estimate of the time left (live while the tab is visible), and the ones waiting their turn in a single *Next:* line under it, in the order they will run; catalogs whose size the provider does not tell show the titles read. It says when the work is paused because the machine is busy.
 - Machine load control: catalogs index one at a time, and the background work (indexing, scans, probes, identification) pauses while the machine is short of CPU, disk or memory; helper programs run at low priority.
 - Debug mode (setup and Settings → General): each local catalog and each source indexes only 20 items, to try arrgo in minutes; turning it off indexes the cut catalogs again in full.
-- First-run setup: access (login with a single administrator, or open access without login), library language, the local catalogs to download (their first indexing starts at once), and the folders of the existing library (typed or picked with a folder browser), scanned once the catalogs of their kind are indexed. Access can be switched later in Settings → Users.
+- First-run setup: access (login with a single administrator, or open access without login), library language, the local catalogs to download (their first indexing starts at once), and the folders of the existing library (typed or picked with a folder browser), scanned once the catalogs of their kind are indexed. Access can be switched later in Settings → Users. The setup opens directly from the local network; from outside or behind an untrusted reverse proxy it asks for the setup code written in the log. Open access answers only the local network.
 - Library language: titles and overviews from TMDB translations; folders and files forced to that language for existing and new items, or only for new ones (Settings → General; the setup offers only new ones for now, renaming existing items is shown as coming soon). Releases named in that language match too.
-- Login/logout with server-side sessions stored in SQLite, CSRF protection on every form.
+- Login/logout with server-side sessions stored in SQLite, CSRF protection on every form, a Content-Security-Policy without inline scripts or eval, HSTS behind HTTPS.
 - Roles `admin`, `user` and `viewer`.
 - Per-user API tokens (`X-Api-Key`), stored hashed, managed from the Account page.
 - User management for admins (create, role, disable, reset password, delete; the last admin is protected).
-- Per-IP login limiter with `Retry-After`.
-- Live updates over Server-Sent Events (`/events`).
+- Login limiter per address and per username with `Retry-After`; a password change can revoke the user's API tokens.
+- Live updates over Server-Sent Events (`/events`); health events for admins only, streams end when their session does.
 - User requests with admin approval (or auto-approve per user), availability tracking and notifications.
 - REST API for profiles, root folders, users, library items, lookup, search, queue, wanted, history and blocklist.
 

@@ -18,7 +18,9 @@ The setup asks whether arrgo requires a login (see [getting started](getting-sta
   The administrator cannot be demoted, disabled or deleted.
 - **Login off (open access).** Nobody logs in: every visitor, and every API call without a token,
   acts as the administrator. There are no accounts (no Account page, no logout). Use it only on a
-  trusted network. API calls that change something without a token are refused when a browser
+  trusted network. arrgo then answers only the local network reached directly: a visitor from
+  outside, or through a reverse proxy not listed in `trusted_proxies`, is refused with a message
+  saying to turn the login on. API calls that change something without a token are refused when a browser
   sends them from another web site (so a page you visit cannot drive arrgo); scripts such as
   `curl` are not affected, and a token always works.
 
@@ -26,8 +28,17 @@ The setup asks whether arrgo requires a login (see [getting started](getting-sta
 (or creates it when there is none); turning it off asks for confirmation.
 
 Every user changes their own password and manages their API tokens in **Account** (`/account`).
-Changing a password, or an admin resetting it, logs that user out everywhere else; the browser
-where it was changed stays logged in. Wrong current passwords are throttled like failed logins.
+Changing a password, or an admin resetting it, logs that user out everywhere else (live update
+streams too); the browser where it was changed stays logged in. Tick **Also revoke my API tokens**
+when the password may have leaked: the tokens stop working at once. Wrong current passwords are
+throttled like failed logins.
+
+Failed logins are limited per address (10 in 15 minutes) and per username (20 in 15 minutes, as
+behind a proxy every visitor may share one address).
+
+Every page is served with a Content-Security-Policy that allows scripts only from arrgo's own
+files, and with HSTS when `secure_cookie` is on (HTTPS). Health results, which carry the errors of
+sources and clients, reach administrators only.
 
 ## Requests
 

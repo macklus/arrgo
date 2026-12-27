@@ -57,6 +57,11 @@ type Server struct {
 
 	settingsSections []views.Link
 	allowedHosts     []string
+	trustsProxies    bool   // trusted_proxies is set: X-Forwarded-For gives the real client
+	setupCode        string // asked by the setup from clients not directly on the local network
+	// UserLimiter counts failed logins per username (behind a proxy every client may share
+	// one address).
+	UserLimiter *LoginLimiter
 	// hashing bounds the password checks running at once (argon2id takes 64 MiB each).
 	hashing chan struct{}
 }
@@ -125,6 +130,17 @@ func New(o Options) *Server {
 	s.allowedHosts = allowedHostList(o.BaseURL, o.AllowedHosts)
 	s.hashing = make(chan struct{}, 2)
 	e.IPExtractor = ipExtractor(o.TrustedProxies)
+	for _, t := range o.TrustedProxies {
+		if strings.TrimSpace(t) != "" {
+			s.trustsProxies = true
+		}
+	}
+	s.UserLimiter = NewLoginLimiter(20, 15*time.Minute)
+	s.setupCode = newSetupCode()
+	if s.setupStep(context.Background()) != stepDone {
+		s.Log.Warn("first-run setup: open arrgo from your local network; through a proxy or from elsewhere it asks for this setup code",
+			"setup_code", s.setupCode)
+	}
 	e.HTTPErrorHandler = s.errorHandler
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
@@ -138,11 +154,26 @@ func New(o Options) *Server {
 	// Forms and API bodies are small; only an uploaded index pack is big (compressed, at most
 	// the uncompressed limit of a pack). Without a limit a client could send gigabytes before
 	// the login is even checked.
-	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{LimitBytes: 4 << 20,
-		Skipper: func(c *echo.Context) bool { return c.Request().URL.Path == "/settings/packs/import" }}))
+	// The large limit only for an administrator's pack upload, checked before a byte of the
+	// body is read: anyone else gets the small one.
+	bigUpload := func(c *echo.Context) bool {
+		return c.Request().URL.Path == "/settings/packs/import" && s.adminRequest(c)
+	}
+	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{LimitBytes: 4 << 20, Skipper: bigUpload}))
 	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{LimitBytes: pack.MaxPackBytes,
-		Skipper: func(c *echo.Context) bool { return c.Request().URL.Path != "/settings/packs/import" }}))
-	e.Use(middleware.Secure())
+		Skipper: func(c *echo.Context) bool { return !bigUpload(c) }}))
+	// Content-Security-Policy: scripts only from arrgo's own files (no inline scripts or
+	// handlers, no eval: htmx runs with allowEval off), images also from the providers.
+	// Inline styles stay allowed (the design uses them). HSTS when cookies are secure (HTTPS).
+	sec := middleware.DefaultSecureConfig
+	sec.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' https: http: data:; connect-src 'self'; font-src 'self' data:; object-src 'none'; " +
+		"base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+	sec.ReferrerPolicy = "same-origin"
+	if o.SecureCookie {
+		sec.HSTSMaxAge = 365 * 24 * 3600
+	}
+	e.Use(middleware.SecureWithConfig(sec))
 	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
 		Skipper: func(c *echo.Context) bool { return c.Request().URL.Path == "/events" },
 	}))
@@ -180,6 +211,7 @@ func New(o Options) *Server {
 	}
 	e.GET("/static/*", echo.WrapHandler(http.StripPrefix("/static/", http.FileServerFS(staticFS))))
 	ui.GET("/setup", s.setupForm, s.localOnly)
+	ui.POST("/setup/code", s.setupCodeSubmit)
 	ui.POST("/setup", s.setupSubmit, s.localOnly)
 	ui.GET("/setup/language", s.setupLanguageForm, s.localOnly)
 	ui.POST("/setup/language", s.setupLanguageSubmit, s.localOnly)
@@ -282,10 +314,10 @@ func (s *Server) requireUser(min auth.Role) echo.MiddlewareFunc {
 				return c.Redirect(http.StatusSeeOther, setupPath(st))
 			}
 			if s.authMode(ctx) == AuthOpen {
-				// No login: whoever reaches arrgo is the administrator, but only under a known
-				// host name (DNS rebinding).
-				if !s.hostAllowed(c.Request().Host) {
-					return openHostError
+				// No login: whoever reaches arrgo is the administrator, so only from the local
+				// network and under a known host name (DNS rebinding).
+				if err := s.openOK(c); err != nil {
+					return err
 				}
 				c.Set(ctxUser, openUser)
 				return next(c)
@@ -303,6 +335,29 @@ func (s *Server) requireUser(min auth.Role) echo.MiddlewareFunc {
 	}
 }
 
+// adminRequest reports whether a request comes from an administrator, reading its session
+// cookie itself (it runs before the session middleware): an open instance's local client, or
+// a session of an admin user.
+func (s *Server) adminRequest(c *echo.Context) bool {
+	ctx := c.Request().Context()
+	if s.setupStep(ctx) != stepDone {
+		return false
+	}
+	if s.authMode(ctx) == AuthOpen {
+		return s.openOK(c) == nil
+	}
+	ck, err := c.Request().Cookie(s.Sessions.Cookie.Name)
+	if err != nil {
+		return false
+	}
+	sctx, err := s.Sessions.Load(ctx, ck.Value)
+	if err != nil {
+		return false
+	}
+	u, ok := s.sessionUser(sctx)
+	return ok && auth.Role(u.Role).Can(auth.RoleAdmin)
+}
+
 func (s *Server) requireAPIToken(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		tok := c.Request().Header.Get("X-Api-Key")
@@ -311,8 +366,8 @@ func (s *Server) requireAPIToken(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		if tok == "" {
 			if s.authMode(c.Request().Context()) == AuthOpen {
-				if !s.hostAllowed(c.Request().Host) {
-					return openHostError
+				if err := s.openOK(c); err != nil {
+					return err
 				}
 				if crossSite(c.Request()) {
 					return echo.NewHTTPError(http.StatusForbidden, "cross-site API request refused: send an API key")

@@ -1,13 +1,21 @@
 package web
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
+
+	"github.com/macklus/arrgo/internal/web/views"
 )
+
+// sessSetupCode marks a browser that entered the setup code.
+const sessSetupCode = "setup_code"
 
 // ipExtractor reads the client address from the connection, or from X-Forwarded-For only
 // when the connection comes from one of the trusted proxies (CIDRs or single addresses).
@@ -87,20 +95,101 @@ func allowedHostList(baseURL string, extra []string) []string {
 var openHostError = echo.NewHTTPError(http.StatusForbidden,
 	"arrgo has no login and this host name is not known: add it to allowed_hosts (or base_url) in config.yaml")
 
-// localOnly lets through only clients on the local network (loopback, private, link-local):
-// the first-run setup chooses the access mode and creates the administrator, so an instance
-// exposed to the internet must not be claimable by whoever finds it first.
+// proxyHeaders are set by reverse proxies. Behind one that is not in trusted_proxies, every
+// client seems to come from the proxy's (private) address, so its address proves nothing.
+var proxyHeaders = []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded", "X-Forwarded-Host", "Cf-Connecting-Ip", "True-Client-Ip"}
+
+// directLocal reports whether the client is on the local network and reached arrgo directly
+// (or through a trusted proxy, which then gave its real address).
+func (s *Server) directLocal(c *echo.Context) bool {
+	if !localIP(c.RealIP()) {
+		return false
+	}
+	if !s.trustsProxies {
+		for _, h := range proxyHeaders {
+			if c.Request().Header.Get(h) != "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// localOnly guards the first-run setup, which chooses the access mode and creates the
+// administrator: an instance exposed to the internet must not be claimable by whoever finds it
+// first. A client on the local network reaching arrgo directly goes on; any other (outside, or
+// behind an untrusted reverse proxy) must enter the setup code written in arrgo's log.
 func (s *Server) localOnly(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		if !localIP(c.RealIP()) {
-			return echo.NewHTTPError(http.StatusForbidden, "finish the setup from your local network")
-		}
 		if !s.hostAllowed(c.Request().Host) { // a rebinding page must not claim the setup
 			return openHostError
 		}
-		return next(c)
+		if s.directLocal(c) || s.Sessions.GetBool(c.Request().Context(), sessSetupCode) {
+			return next(c)
+		}
+		if c.Request().Method != http.MethodGet {
+			return echo.NewHTTPError(http.StatusForbidden, "enter the setup code first")
+		}
+		return render(c, http.StatusForbidden, views.SetupCode(s.page(c, "Setup code"), ""))
 	}
 }
+
+// setupCodeSubmit checks the setup code; a right one opens the setup for this browser.
+func (s *Server) setupCodeSubmit(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if !s.hostAllowed(c.Request().Host) {
+		return openHostError
+	}
+	if s.setupStep(ctx) == stepDone {
+		return c.Redirect(http.StatusSeeOther, "/")
+	}
+	ip := c.RealIP()
+	if blocked, wait := s.Limiter.Attempt(ip); blocked {
+		return render(c, http.StatusTooManyRequests, views.SetupCode(s.page(c, "Setup code"),
+			"Too many wrong codes: try again in "+wait.Round(time.Second).String()+"."))
+	}
+	norm := func(v string) string {
+		return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(v)))
+	}
+	if subtle.ConstantTimeCompare([]byte(norm(c.FormValue("code"))), []byte(norm(s.setupCode))) != 1 {
+		return render(c, http.StatusForbidden, views.SetupCode(s.page(c, "Setup code"), "That is not the code in the log."))
+	}
+	s.Limiter.Reset(ip)
+	if err := s.Sessions.RenewToken(ctx); err != nil {
+		return err
+	}
+	s.Sessions.Put(ctx, sessSetupCode, true)
+	return c.Redirect(http.StatusSeeOther, "/setup")
+}
+
+// newSetupCode is a random code of 12 letters and digits without look-alikes, in groups of 4.
+func newSetupCode() string {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	for i := range b {
+		b[i] = alphabet[int(b[i])%len(alphabet)]
+	}
+	return string(b[:4]) + "-" + string(b[4:8]) + "-" + string(b[8:])
+}
+
+// openOK reports whether a client may use arrgo without login: only from the local network,
+// reached directly. Whoever reaches an open instance is its administrator.
+func (s *Server) openOK(c *echo.Context) error {
+	if !s.hostAllowed(c.Request().Host) {
+		return openHostError
+	}
+	if !s.directLocal(c) {
+		return openRemoteError
+	}
+	return nil
+}
+
+// openRemoteError answers clients outside the local network when there is no login.
+var openRemoteError = echo.NewHTTPError(http.StatusForbidden,
+	"arrgo has no login, so it only answers your local network: turn on the login in Settings › Users › Access (from your local network) to use it from elsewhere")
 
 // crossSite reports whether a request that changes something comes from another web site.
 // Browsers send Sec-Fetch-Site (and Origin on cross-origin posts); scripts send neither and

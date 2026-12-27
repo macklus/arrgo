@@ -95,7 +95,7 @@ templ DashboardFragment(d Dashboard) {
 			<h2>Queue</h2>
 			<a href="/queue" style="font-size: 13px; font-weight: 550">Activity</a>
 		</div>
-		<div id="home-queue" class="box" hx-get="/ui/queue" hx-trigger="load, every 5s [document.visibilityState==='visible']" hx-swap="innerHTML">
+		<div id="home-queue" class="box" hx-get="/ui/queue" hx-trigger="load, every 5s" data-poll-visible hx-swap="innerHTML">
 			<p style="padding: 16px" class="hint">Loading the queue…</p>
 		</div>
 	</section>
@@ -476,6 +476,7 @@ templ Account(p Page, toks []store.APIToken, newToken string) {
 					<label>Current password <input type="password" name="current" autocomplete="current-password" required/></label>
 					<label>New password <input type="password" name="password" autocomplete="new-password" minlength="10" required/><span class="hint">At least 10 characters.</span></label>
 				</div>
+				<label><input type="checkbox" name="revoke_tokens"/> <span>Also revoke my API tokens<br/><small>If you change it because it may have leaked: scripts and feeds using your tokens stop working until you give them new ones.</small></span></label>
 				<p><button type="submit" class="primary">Change password</button></p>
 			</form>
 		</section>
@@ -614,7 +615,7 @@ templ IndexingSection(x Indexing) {
 	if x.empty() {
 		<section id="indexing" hidden></section>
 	} else {
-		<section id="indexing" class="box" hx-get="/ui/indexing" hx-trigger="every 5s [document.visibilityState==='visible']" hx-swap="outerHTML" aria-live="polite">
+		<section id="indexing" class="box" hx-get="/ui/indexing" hx-trigger="every 5s" data-poll-visible hx-swap="outerHTML" aria-live="polite">
 			<div class="toolbar">
 				<h2>{ x.title() }</h2>
 				<span style="display: flex; gap: 14px">

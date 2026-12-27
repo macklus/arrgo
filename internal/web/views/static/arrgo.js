@@ -130,5 +130,39 @@
     if (window.htmx) window.htmx.trigger(input, "naming-insert");
   });
 
-  document.addEventListener("DOMContentLoaded", function () { applyTheme(storedTheme()); });
+  // --- what used to be inline handlers (the CSP allows no inline scripts) ---
+  // <input data-shows="id">: #id is shown while it is checked; data-hides: hidden while checked.
+  document.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (!el.dataset) return;
+    var show = el.dataset.shows && document.getElementById(el.dataset.shows);
+    if (show) show.hidden = !el.checked;
+    var hide = el.dataset.hides && document.getElementById(el.dataset.hides);
+    if (hide) hide.hidden = el.checked;
+  });
+  // <button data-remove-closest=".fs">: removes that ancestor.
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-remove-closest]");
+    if (!b) return;
+    var t = b.closest(b.dataset.removeClosest);
+    if (t) t.remove();
+  });
+  // <img data-noimg>: a poster that fails to load leaves the "no image" look of its link.
+  function noImage(img) { if (img.parentNode) img.parentNode.classList.add("noimg"); img.remove(); }
+  document.addEventListener("error", function (ev) {
+    var img = ev.target;
+    if (img.tagName === "IMG" && img.hasAttribute("data-noimg")) noImage(img);
+  }, true);
+  // Polling (hx-trigger="every 5s" data-poll-visible) only while the tab is visible.
+  document.addEventListener("htmx:beforeRequest", function (ev) {
+    var el = ev.detail && ev.detail.elt;
+    if (el && el.hasAttribute && el.hasAttribute("data-poll-visible") && document.visibilityState !== "visible") ev.preventDefault();
+  });
+
+  document.addEventListener("DOMContentLoaded", function () {
+    applyTheme(storedTheme());
+    document.querySelectorAll("img[data-noimg]").forEach(function (img) {
+      if (img.complete && img.naturalWidth === 0) noImage(img); // failed before this script ran
+    });
+  });
 })();

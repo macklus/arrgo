@@ -253,7 +253,9 @@ func Download(ctx context.Context, client *http.Client, base string, m Manifest,
 	}
 	defer dec.Close()
 	sum := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, sum), dec)
+	// Never more than the manifest announces: a tampered part must not fill the disk before
+	// the checks at the end catch it.
+	n, err := io.Copy(io.MultiWriter(out, sum), io.LimitReader(dec, m.Size+1))
 	pr.CloseWithError(errStopped)
 	perr := <-done
 	switch {
@@ -277,7 +279,7 @@ func copyPart(ctx context.Context, client *http.Client, base string, p Part, w i
 	}
 	defer body.Close()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h, countWriter(counted)), body)
+	n, err := io.Copy(io.MultiWriter(w, h, countWriter(counted)), io.LimitReader(body, p.Size+1))
 	if err != nil {
 		return fmt.Errorf("prebuilt %s: %w", p.Name, err)
 	}

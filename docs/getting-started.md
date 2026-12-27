@@ -57,9 +57,13 @@ arrgo listens on port 7890. Every setting can also be given as an `ARRGO_*` vari
 On the first start every page leads to the setup, five steps (the third is optional) (the catalogs step also offers the
 **debug mode**: each catalog and each source indexes only 20 items, to try arrgo in minutes; turn
 it off later in Settings → General, and every catalog it cut is indexed again in full, in the
-background; until then its tile reads "(debug mode)"). The setup only answers browsers on
-the local network (loopback or private addresses), so an instance reachable from the internet cannot
-be claimed by whoever finds it first:
+background; until then its tile reads "(debug mode)"). The setup opens at once for a browser
+on the local network (loopback or private addresses) that reaches arrgo directly. Any other browser,
+from outside or through a reverse proxy that is not in `trusted_proxies` (where every visitor seems
+to come from the proxy's local address), is asked for the **setup code** arrgo writes in its log
+when it starts (`docker logs arrgo`, the line with `setup_code`; it changes on every start until the
+setup is done). So an instance reachable from the internet cannot be claimed by whoever finds it
+first:
 
 1. **Access.** Tick **Require a login** to protect arrgo: enter the administrator's username and a
    password of at least 10 characters (twice). This is the only administrator; users you add later

@@ -218,6 +218,12 @@ Prowlarr** does the same for Prowlarr.
   `Retry-After` from the indexer is honoured. The error is shown in **Settings → Download sources**.
 - On start-up every source is polled at once (catch-up).
 - Items that match nothing in the library are removed after `index.retention_days` (180).
+- A source on the internet (an indexer, a feed, a web site) cannot make arrgo fetch addresses of
+  your local network: releases whose download or page link points to a local address (a private
+  IP, `localhost`, a name without a dot or under `.local`/`.lan`…) are dropped, unless the link is
+  on the source's own host. A source that is itself on the local network (your Jackett or
+  Prowlarr) is trusted. Only `http`, `https` and magnet links are followed, and a direct download
+  stops at 200 GB.
 
 ## Cloudflare and trawl
 

@@ -298,7 +298,7 @@ func (s *Server) apiCalendar(c *echo.Context) error {
 }
 
 func icsEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\n", `\n`).Replace(s)
+	return strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\r\n", `\n`, "\n", `\n`, "\r", `\n`).Replace(s)
 }
 
 // calendarICS serves the calendar as iCalendar for phone and desktop calendars:

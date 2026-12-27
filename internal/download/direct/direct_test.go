@@ -124,3 +124,21 @@ func TestCutConnectionAndUnsafeName(t *testing.T) {
 		}
 	}
 }
+
+// A download larger than the limit fails instead of filling the disk, announced or not.
+func TestDownloadLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chunked.mkv" {
+			w.(http.Flusher).Flush() // no Content-Length
+		}
+		w.Write([]byte(strings.Repeat("x", 4096)))
+	}))
+	defer srv.Close()
+	for _, p := range []string{"/sized.mkv", "/chunked.mkv"} {
+		c := &Client{Dir: t.TempDir(), MaxBytes: 1000}
+		id, _ := c.Add(context.Background(), core.Release{Item: core.Item{Ref: core.SourceRef(srv.URL + p)}})
+		if got := wait(t, c, id); !got.Failed || !strings.Contains(got.Message, "limit") {
+			t.Fatalf("%s: %+v", p, got)
+		}
+	}
+}
