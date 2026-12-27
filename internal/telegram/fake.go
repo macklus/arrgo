@@ -22,6 +22,10 @@ type Fake struct {
 	FloodAfter  int // History fails with a flood wait after this many calls (0 = never)
 	// Creds, when set, decides Configured as the real client does.
 	Creds func() (appID int, appHash string)
+	// DownloadErr, when set, can fail a Download (network errors in tests).
+	DownloadErr func(msgID int) error
+	// Offsets are the offsets Download was called with.
+	Offsets []int64
 
 	authorized  bool
 	pendingPass bool
@@ -171,7 +175,12 @@ func (f *Fake) Download(ctx context.Context, ch Channel, msgID int, path string,
 	data, ok := f.Contents[fmt.Sprintf("%d/%d", ch.ID, msgID)]
 	f.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("message %d has no file", msgID)
+		return fmt.Errorf("message %d: %w", msgID, ErrNoDocument)
+	}
+	if f.DownloadErr != nil {
+		if err := f.DownloadErr(msgID); err != nil {
+			return err
+		}
 	}
 	fh, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -179,6 +188,12 @@ func (f *Fake) Download(ctx context.Context, ch Channel, msgID int, path string,
 	}
 	defer fh.Close()
 	if _, err := fh.WriteAt(data[offset:], offset); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.Offsets = append(f.Offsets, offset)
+	f.mu.Unlock()
+	if err := SaveMark(path, int64(len(data))); err != nil {
 		return err
 	}
 	if progress != nil {

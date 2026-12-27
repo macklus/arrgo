@@ -5,12 +5,12 @@ package telegram
 import (
 	"context"
 	"fmt"
-	"mime"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/macklus/arrgo/internal/core"
 	tg "github.com/macklus/arrgo/internal/telegram"
@@ -26,6 +26,12 @@ type Source struct {
 	MaxPerPoll int
 	// OnPack receives messages tagged #arrgo-index with a pack file (index packs).
 	OnPack func(ctx context.Context, ch tg.Channel, m tg.Message)
+
+	// SplitWait is how long the newest part of a split release may be before its release is
+	// indexed (0 = 10 minutes): parts still being posted are left for the next poll, so every
+	// part ends up in one item. Now is the clock (tests).
+	SplitWait time.Duration
+	Now       func() time.Time
 
 	more atomic.Bool // the last poll stopped at MaxPerPoll: history is left
 }
@@ -99,6 +105,24 @@ func (s *Source) read(ctx context.Context, after int) ([]core.Item, int, bool, e
 		msgs = append(msgs, page...)
 		after = page[len(page)-1].ID
 	}
+	more := len(msgs) >= limit
+	start := after
+	if len(msgs) > 0 {
+		start = msgs[0].ID - 1
+	}
+	if cut, ok := s.openSplit(msgs, more); ok {
+		if cut-1 > start || !more {
+			// Leave the open release (and what follows it) for the next poll.
+			keep := msgs[:0]
+			for _, m := range msgs {
+				if m.ID < cut {
+					keep = append(keep, m)
+				}
+			}
+			msgs, more = keep, false
+			after = max(cut-1, start)
+		}
+	}
 	var docs []tg.Message
 	for _, m := range msgs {
 		if s.OnPack != nil && m.File != nil && tg.IsPackMessage(m) {
@@ -107,7 +131,55 @@ func (s *Source) read(ctx context.Context, after int) ([]core.Item, int, bool, e
 		}
 		docs = append(docs, m)
 	}
-	return GroupItems(s.ID, ch.ID, docs), after, len(msgs) >= limit, nil
+	return GroupItems(s.ID, ch.ID, docs), after, more, nil
+}
+
+// openSplit finds split releases that may still be getting parts: the newest part was posted
+// less than SplitWait ago, or the page limit cut the read right after it. It returns the
+// first message id of the earliest one.
+func (s *Source) openSplit(msgs []tg.Message, pageCut bool) (int, bool) {
+	wait := s.SplitWait
+	if wait <= 0 {
+		wait = 10 * time.Minute
+	}
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	type span struct {
+		first, last int
+		newest      time.Time
+	}
+	groups := map[string]*span{}
+	lastDoc := 0
+	for _, m := range msgs {
+		if m.File == nil {
+			continue
+		}
+		lastDoc = m.ID
+		base, part := partOf(m.File.Name)
+		if part == 0 {
+			continue
+		}
+		g, ok := groups[base]
+		if !ok {
+			g = &span{first: m.ID}
+			groups[base] = g
+		}
+		g.last = m.ID
+		if m.Date.After(g.newest) {
+			g.newest = m.Date
+		}
+	}
+	cut := 0
+	for _, g := range groups {
+		if now.Sub(g.newest) < wait || (pageCut && g.last == lastDoc) {
+			if cut == 0 || g.first < cut {
+				cut = g.first
+			}
+		}
+	}
+	return cut, cut > 0
 }
 
 // Search is not supported: channels are indexed whole and searched locally.
@@ -172,11 +244,7 @@ func GroupItems(sourceID, channelID int64, msgs []tg.Message) []core.Item {
 			continue
 		}
 		if m.File.Name == "" {
-			ext := ".bin"
-			if exts, _ := mime.ExtensionsByType(m.File.MIME); len(exts) > 0 {
-				ext = exts[0]
-			}
-			m.File.Name = "file" + ext
+			m.File.Name = "file" + tg.ExtFor(m.File.MIME)
 		}
 		base, part := partOf(m.File.Name)
 		key := strconv.Itoa(m.ID)

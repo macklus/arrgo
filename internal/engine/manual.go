@@ -42,11 +42,14 @@ func (e *Engine) ImportFile(ctx context.Context, entityID int64, src, quality st
 		}
 		pl.EntityID = entityID
 		dst = filepath.Join(t.root.Path, pl.Rel)
-		upgraded, err := e.recycleReplaced(ctx, t, []core.Placement{pl})
+		old, upgraded, err := e.replaced(ctx, t, []core.Placement{pl})
 		if err != nil {
 			return "", err
 		}
 		if _, err := e.place(ctx, t, pl, dst, core.Release{}, upgraded[entityID]); err != nil {
+			return "", err
+		}
+		if err := e.recycleOld(ctx, old); err != nil {
 			return "", err
 		}
 	}

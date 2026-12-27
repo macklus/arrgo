@@ -3,6 +3,8 @@ package telegram
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -52,5 +54,28 @@ func TestLoginFlowWith2FA(t *testing.T) {
 	}
 	if name, err := f.Self(ctx); err != nil || !strings.Contains(name, "Test") {
 		t.Fatalf("self %q %v", name, err)
+	}
+}
+
+// Blocks written out of order: the mark only covers what is complete from the start.
+func TestMarkWriterCoversOnlyTheCompleteStart(t *testing.T) {
+	part := filepath.Join(t.TempDir(), "f.part")
+	fh, err := os.Create(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fh.Close()
+	w := &markWriter{f: fh, part: part}
+	blk := make([]byte, PartSize)
+	w.WriteAt(blk, 0)
+	w.WriteAt(blk, 2*PartSize) // block 1 still missing
+	w.flush()
+	if got := ResumeOffset(part); got != PartSize {
+		t.Fatalf("resume at %d", got)
+	}
+	w.WriteAt(blk, PartSize)
+	w.flush()
+	if got := ResumeOffset(part); got != 3*PartSize {
+		t.Fatalf("resume at %d", got)
 	}
 }

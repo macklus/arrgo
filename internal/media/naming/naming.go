@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/media"
@@ -334,8 +335,47 @@ type Values map[string]string
 
 var reEmptyBrackets = regexp.MustCompile(`\(\s*\)|\[\s*\]|\{\s*\}`)
 
-// render fills one segment.
+// MaxSegment is the longest folder or file name arrgo writes, in bytes, before the extension:
+// file systems stop at 255 (encrypted Synology shares at 143), and temporary names add a few.
+const MaxSegment = 110
+
+// render fills one segment, shortening its longest value (an episode title, say) when the
+// name would be longer than MaxSegment.
 func render(seg string, v Values) string {
+	out := renderFull(seg, v)
+	for try := 0; len(out) > MaxSegment && try < 4; try++ {
+		longest := ""
+		for _, t := range tokens(seg) {
+			if t.name != "" && len(v[t.name]) > len(v[longest]) {
+				longest = t.name
+			}
+		}
+		if longest == "" {
+			break
+		}
+		cut := len(v[longest]) - (len(out) - MaxSegment)
+		w := Values{}
+		for k, val := range v {
+			w[k] = val
+		}
+		w[longest] = strings.TrimRight(cutUTF8(v[longest], max(cut, 0)), " -–_.,")
+		v, out = w, renderFull(seg, w)
+	}
+	return strings.TrimRight(cutUTF8(out, MaxSegment), " -–_.")
+}
+
+// cutUTF8 keeps at most n bytes of s without splitting a character.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+func renderFull(seg string, v Values) string {
 	var b strings.Builder
 	for _, t := range tokens(seg) {
 		if t.name == "" {

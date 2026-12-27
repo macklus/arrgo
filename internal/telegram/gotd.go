@@ -101,6 +101,11 @@ func (g *GotdAPI) conn(ctx context.Context) (*gotd.Client, *tg.Client, error) {
 	go func() {
 		err := c.Run(runCtx, func(ctx context.Context) error {
 			close(ready)
+			// A saved session: ask for the update state, or Telegram pushes no new messages
+			// until the next login (sources would only be read at their interval).
+			if st, err := c.Auth().Status(ctx); err == nil && st.Authorized {
+				_, _ = c.API().UpdatesGetState(ctx)
+			}
 			<-ctx.Done()
 			return ctx.Err()
 		})
@@ -431,19 +436,93 @@ func (g *GotdAPI) Download(ctx context.Context, ch Channel, msgID int, path stri
 			break
 		}
 		loc := &tg.InputDocumentFileLocation{ID: doc.ID, AccessHash: doc.AccessHash, FileReference: doc.FileReference}
-		b := downloader.NewDownloader().Download(api, loc).WithThreads(4)
+		offset -= offset % PartSize
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		w := &markWriter{f: f, part: path, done: offset, saved: offset}
+		b := downloader.NewDownloader().Download(api, loc).WithThreads(4).WithSize(doc.Size)
 		if offset > 0 {
 			b = b.WithOffset(offset)
 		}
 		if progress != nil {
-			b = b.WithProgress(func(done, total int64) { progress(offset + done) })
+			// gotd counts from the start of the file, the offset included.
+			b = b.WithProgress(func(done, total int64) { progress(done) })
 		}
-		if _, err := b.ToPath(ctx, path); err != nil {
+		_, err = b.Parallel(ctx, w)
+		w.flush()
+		if err != nil {
 			return flood(err)
 		}
-		return nil
+		if err := f.Truncate(doc.Size); err != nil {
+			return err
+		}
+		return f.Sync()
 	}
-	return fmt.Errorf("message %d has no document", msgID)
+	return fmt.Errorf("message %d: %w", msgID, ErrNoDocument)
+}
+
+// markWriter writes the blocks of a parallel download and keeps, in the .part's mark, how
+// much of the file is complete from the start, so a resume never leaves a hole behind.
+type markWriter struct {
+	f    *os.File
+	part string
+
+	mu      sync.Mutex
+	done    int64           // complete from the start
+	saved   int64           // what the mark says
+	pending map[int64]int64 // blocks written past done: start → end
+}
+
+func (w *markWriter) WriteAt(p []byte, off int64) (int, error) {
+	n, err := w.f.WriteAt(p, off)
+	if n > 0 {
+		w.wrote(off, off+int64(n))
+	}
+	return n, err
+}
+
+func (w *markWriter) wrote(from, to int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.pending == nil {
+		w.pending = map[int64]int64{}
+	}
+	if from > w.done {
+		w.pending[from] = max(w.pending[from], to)
+		return
+	}
+	w.done = max(w.done, to)
+	for moved := true; moved; {
+		moved = false
+		for s, e := range w.pending {
+			if s <= w.done {
+				w.done = max(w.done, e)
+				delete(w.pending, s)
+				moved = true
+			}
+		}
+	}
+	if w.done-w.saved >= 32<<20 {
+		w.saveLocked()
+	}
+}
+
+func (w *markWriter) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.done != w.saved {
+		w.saveLocked()
+	}
+}
+
+// saveLocked syncs the data first: the mark never claims bytes that are not on disk.
+func (w *markWriter) saveLocked() {
+	if w.f.Sync() == nil && SaveMark(w.part, w.done) == nil {
+		w.saved = w.done
+	}
 }
 
 // SendFile uploads a file and posts it to the channel with a caption.

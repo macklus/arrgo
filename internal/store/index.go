@@ -268,22 +268,48 @@ func (x Index) CountBySource(ctx context.Context) map[int64]int {
 // that are not identified as one of keepIDs ("<provider>:<id>": releases of a library item
 // under another title). Identifications left without items go too.
 func (x Index) Purge(ctx context.Context, cutoff time.Time, keep, keepIDs []string) (int64, error) {
-	q := `DELETE FROM items WHERE seen_at < ?`
-	args := []any{cutoff.Unix()}
-	if len(keep) > 0 {
-		q += ` AND title_norm NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(keep)), ",") + `)`
-		for _, k := range keep {
-			args = append(args, k)
+	// The lists go to temporary tables: a large library would pass SQLite's limit of
+	// variables in one statement.
+	conn, err := x.W.Conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	defer conn.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS temp.purge_keep; DROP TABLE IF EXISTS temp.purge_ids`)
+	for _, q := range []string{
+		`DROP TABLE IF EXISTS temp.purge_keep`, `DROP TABLE IF EXISTS temp.purge_ids`,
+		`CREATE TEMP TABLE purge_keep (v TEXT PRIMARY KEY) WITHOUT ROWID`,
+		`CREATE TEMP TABLE purge_ids (v TEXT PRIMARY KEY) WITHOUT ROWID`,
+	} {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return 0, err
 		}
 	}
-	if len(keepIDs) > 0 {
-		q += ` AND subject NOT IN (SELECT subject FROM ident_ids WHERE provider || ':' || pid IN (` +
-			strings.TrimSuffix(strings.Repeat("?,", len(keepIDs)), ",") + `))`
-		for _, k := range keepIDs {
-			args = append(args, k)
+	fill := func(table string, vals []string) error {
+		for len(vals) > 0 {
+			n := min(len(vals), 500)
+			args := make([]any, n)
+			for i, v := range vals[:n] {
+				args[i] = v
+			}
+			q := `INSERT OR IGNORE INTO ` + table + ` (v) VALUES ` + strings.TrimSuffix(strings.Repeat("(?),", n), ",")
+			if _, err := conn.ExecContext(ctx, q, args...); err != nil {
+				return err
+			}
+			vals = vals[n:]
 		}
+		return nil
 	}
-	res, err := x.W.ExecContext(ctx, q, args...)
+	if err := fill("temp.purge_keep", keep); err != nil {
+		return 0, err
+	}
+	if err := fill("temp.purge_ids", keepIDs); err != nil {
+		return 0, err
+	}
+	res, err := conn.ExecContext(ctx, `DELETE FROM items WHERE seen_at < ?
+		AND title_norm NOT IN (SELECT v FROM temp.purge_keep)
+		AND subject NOT IN (SELECT subject FROM ident_ids WHERE provider || ':' || pid IN (SELECT v FROM temp.purge_ids))`,
+		cutoff.Unix())
 	if err != nil {
 		return 0, err
 	}
@@ -295,7 +321,7 @@ func (x Index) Purge(ctx context.Context, cutoff time.Time, keep, keepIDs []stri
 		`DELETE FROM idents WHERE NOT EXISTS (SELECT 1 FROM items WHERE items.subject = idents.subject)`,
 		`DELETE FROM ident_ids WHERE NOT EXISTS (SELECT 1 FROM idents WHERE idents.subject = ident_ids.subject)`,
 	} {
-		if _, err := x.W.ExecContext(ctx, q); err != nil {
+		if _, err := conn.ExecContext(ctx, q); err != nil { // the writer's only connection: conn
 			return n, err
 		}
 	}

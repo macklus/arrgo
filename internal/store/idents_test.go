@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -169,5 +170,25 @@ func TestPurgeKeepsIdentifiedReleases(t *testing.T) {
 	ids, _ := x.Idents(ctx, []string{"movie|other film|2001||", "movie|el club de la lucha|1999||"})
 	if _, ok := ids["movie|other film|2001||"]; ok || len(ids) != 1 {
 		t.Fatalf("identifications left = %+v", ids)
+	}
+}
+
+// A library larger than SQLite's limit of variables per statement still purges.
+func TestPurgeLargeLibrary(t *testing.T) {
+	x := Index{openTest(t, "index")}
+	ctx := context.Background()
+	if _, err := x.UpsertParsed(ctx, []core.Item{movieItem("b", "Other.Film.2001.1080p", "Other Film", 2001)}, 1); err != nil {
+		t.Fatal(err)
+	}
+	keep := make([]string, 40000)
+	for i := range keep {
+		keep[i] = fmt.Sprintf("title %d", i)
+	}
+	n, err := x.Purge(ctx, time.Now().Add(time.Hour), keep, keep)
+	if err != nil || n != 1 {
+		t.Fatalf("purged %d %v", n, err)
+	}
+	if _, err := x.Purge(ctx, time.Now().Add(time.Hour), nil, nil); err != nil { // temp tables dropped
+		t.Fatal(err)
 	}
 }

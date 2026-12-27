@@ -21,7 +21,8 @@ func TestSourcePollsHistoryAndGroupsParts(t *testing.T) {
 		f.Post(ch.ID, "chatter", "", nil)
 	}
 	f.Post(ch.ID, "Blade Runner", "Blade.Runner.1982.720p.BluRay-GRP.mkv", []byte("br"))
-	s := &Source{ID: 5, Ref: "https://t.me/+AbCdEf123", Peers: peers}
+	later := func() time.Time { return time.Now().Add(time.Hour) } // every split release complete
+	s := &Source{ID: 5, Ref: "https://t.me/+AbCdEf123", Peers: peers, Now: later}
 	items, cur, err := s.Poll(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
@@ -81,5 +82,49 @@ func TestPackMessagesAreHandedOver(t *testing.T) {
 	items, _, _ := s.Poll(context.Background(), "")
 	if len(items) != 1 || len(packs) != 1 {
 		t.Fatalf("items %d packs %d", len(items), len(packs))
+	}
+}
+
+// The parts of a split release posted one after another, with a poll in between (a push
+// update after the first part), still become one item.
+func TestSplitReleaseWaitsForItsParts(t *testing.T) {
+	f, peers, ch := tg.FakeChannel()
+	f.Post(ch.ID, "", "Dune.2021.1080p.WEB-DL-GRP.mkv", []byte("dune"))
+	f.Post(ch.ID, "", "Big.Movie.2020.2160p.BluRay-GRP.7z.001", []byte("part1"))
+	now := time.Now()
+	s := &Source{ID: 1, Ref: "AbCdEf123", Peers: peers, Now: func() time.Time { return now }}
+	items, cur, err := s.Poll(context.Background(), "")
+	if err != nil || len(items) != 1 || items[0].Title != "Dune.2021.1080p.WEB-DL-GRP" || cur != "1" {
+		t.Fatalf("first poll: %d items, cursor %s, %v", len(items), cur, err)
+	}
+	f.Post(ch.ID, "", "Big.Movie.2020.2160p.BluRay-GRP.7z.002", []byte("part2"))
+	items, cur, _ = s.Poll(context.Background(), cur)
+	if len(items) != 0 || cur != "1" {
+		t.Fatalf("parts still arriving: %d items, cursor %s", len(items), cur)
+	}
+	now = now.Add(11 * time.Minute)
+	items, cur, _ = s.Poll(context.Background(), cur)
+	if len(items) != 1 || items[0].Ref != "tg://1001/2,3" || cur != "3" {
+		t.Fatalf("complete release: %+v, cursor %s", items, cur)
+	}
+}
+
+// A release cut by the page limit is read whole by the next page.
+func TestSplitReleaseAcrossPages(t *testing.T) {
+	f, peers, ch := tg.FakeChannel()
+	for i := 0; i < 99; i++ {
+		f.Post(ch.ID, "chatter", "", nil)
+	}
+	f.Post(ch.ID, "", "Big.Movie.2020.2160p.BluRay-GRP.7z.001", []byte("part1")) // message 100
+	f.Post(ch.ID, "", "Big.Movie.2020.2160p.BluRay-GRP.7z.002", []byte("part2"))
+	later := func() time.Time { return time.Now().Add(time.Hour) }
+	s := &Source{ID: 1, Ref: "AbCdEf123", Peers: peers, MaxPerPoll: 100, Now: later}
+	items, cur, _ := s.Poll(context.Background(), "")
+	if len(items) != 0 || cur != "99" {
+		t.Fatalf("first page: %d items, cursor %s", len(items), cur)
+	}
+	items, cur, _ = s.Poll(context.Background(), cur)
+	if len(items) != 1 || items[0].Ref != "tg://1001/100,101" || cur != "101" {
+		t.Fatalf("next page: %+v, cursor %s", items, cur)
 	}
 }

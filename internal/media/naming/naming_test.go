@@ -3,6 +3,7 @@ package naming
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/macklus/arrgo/internal/core"
 )
@@ -151,5 +152,20 @@ func TestFolderDepthAndParse(t *testing.T) {
 	music := spec(t, core.KindMusic)
 	if v, ok := music.Parse("", "Daft Punk/Discovery (2001)/01 - One More Time"); !ok || v["album"] != "Discovery" || v["artist"] != "Daft Punk" {
 		t.Fatalf("parse music: %v %v", v, ok)
+	}
+}
+
+// Long names are shortened (the episode title first) so every folder and file name fits the
+// file system, without splitting a character.
+func TestLongNamesFit(t *testing.T) {
+	s, _ := For(core.KindTV)
+	v := Values{"title": "Show", "year": "2020", "season": "1", "episode": "2",
+		"episode_title": strings.Repeat("Ünïcode words ", 20), "quality": "WEBDL-1080p"}
+	got := s.Inside("{title} - S{season:00}E{episode:00} - {episode_title} [{quality}]", v)
+	if len(got) > MaxSegment || !utf8.ValidString(got) || !strings.HasPrefix(got, "Show - S01E02 - Ünïcode") || !strings.HasSuffix(got, "[WEBDL-1080p]") {
+		t.Fatalf("%d bytes: %q", len(got), got)
+	}
+	if short := s.Inside("{title} - S{season:00}E{episode:00}", v); short != "Show - S01E02" {
+		t.Fatalf("short name changed: %q", short)
 	}
 }

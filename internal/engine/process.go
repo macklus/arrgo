@@ -43,6 +43,8 @@ func (e *Engine) process(ctx context.Context, row *store.JobRow) {
 	if row.State != core.StateDownloaded {
 		row.State = core.StateDownloaded
 	}
+	retrying := strings.HasPrefix(row.Error, "import failed")
+	row.WaitUntil, row.Error = time.Time{}, ""
 	var cleanup func()
 	defer func() {
 		if cleanup != nil {
@@ -68,6 +70,10 @@ func (e *Engine) process(ctx context.Context, row *store.JobRow) {
 	job := row.Job
 	if err := p.Run(ctx, &job); err != nil {
 		row.Job = job
+		if retryable(err) {
+			e.retryImport(ctx, row, t, err, !retrying)
+			return
+		}
 		e.Fail(ctx, row, err.Error(), true)
 		return
 	}
@@ -75,6 +81,51 @@ func (e *Engine) process(ctx context.Context, row *store.JobRow) {
 	e.removeImported(ctx, row)
 	_ = e.App.SaveJob(ctx, row)
 	e.Events.Publish(events.TopicLibrary, map[string]any{"entity_id": t.ent.ID, "action": "imported"})
+}
+
+// ImportRetry is how long a job whose import failed for a reason of this machine (disk full,
+// permissions, a root folder not mounted) waits before the import is tried again.
+const ImportRetry = 30 * time.Minute
+
+// errNotHere marks import errors of this machine, not of the release.
+type errNotHere struct{ error }
+
+func (e errNotHere) Unwrap() error { return e.error }
+
+// retryable reports errors a retry can fix once the machine is fixed: the download is kept
+// and the release is not blocklisted.
+func retryable(err error) bool {
+	var nh errNotHere
+	if errors.As(err, &nh) {
+		return true
+	}
+	for _, en := range []error{syscall.ENOSPC, syscall.EDQUOT, syscall.EACCES, syscall.EPERM, syscall.EROFS,
+		syscall.EIO, syscall.ENAMETOOLONG, syscall.EBUSY, syscall.ESTALE, syscall.ENOTCONN, syscall.EHOSTDOWN} {
+		if errors.Is(err, en) {
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error()) // unpackers do not always wrap the system error
+	for _, s := range []string{"no space left", "disk quota", "read-only file system", "permission denied", "input/output error"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// retryImport keeps a finished download whose import failed on this machine and tries again
+// later; the queue shows why.
+func (e *Engine) retryImport(ctx context.Context, row *store.JobRow, t target, err error, announce bool) {
+	at := e.now().Add(ImportRetry)
+	e.Log.Warn("import failed, trying again later", "job_id", row.ID, "release", row.Release.Title, "err", err, "at", at)
+	row.State, row.WaitUntil = core.StateDownloaded, at
+	row.Error = "import failed, trying again at " + at.Format("15:04") + ": " + err.Error()
+	if announce { // once, not every retry
+		e.announce(ctx, core.EventFailure, "Import failed: "+t.label(), row.Error)
+	}
+	_ = e.App.SaveJob(ctx, row)
+	e.publish(row, t.label())
 }
 
 // removeImported deletes the finished download of a client nothing seeds from (direct links,
@@ -133,7 +184,7 @@ func (e *Engine) verify(t target, j *core.Job) error {
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		if t.handler.MediaFile(f, info.Size()) || unpack.IsArchive(f) {
+		if t.handler.MediaFile(f, info.Size()) || unpack.IsArchive(f) || unpack.IsRawPart(f) {
 			if info.Size() == 0 {
 				if t.ent.Kind == core.KindGame {
 					continue // game folders may hold empty files; they are not the game
@@ -152,9 +203,13 @@ func (e *Engine) verify(t target, j *core.Job) error {
 
 // unpack extracts archives when the download has no media files of its own.
 func (e *Engine) unpack(ctx context.Context, t target, j *core.Job) (func(), error) {
-	var media, archives []string
+	var media, archives, pieces []string
 	keeper, _ := t.handler.(core.ArchiveKeeper)
 	for _, f := range j.Files {
+		if unpack.IsRawPart(f) {
+			pieces = append(pieces, f)
+			continue
+		}
 		if unpack.IsArchive(f) && (keeper == nil || !keeper.KeepArchive(f)) {
 			if unpack.FirstVolume(f) {
 				archives = append(archives, f)
@@ -162,6 +217,29 @@ func (e *Engine) unpack(ctx context.Context, t target, j *core.Job) (func(), err
 			continue
 		}
 		media = append(media, f)
+	}
+	if len(pieces) > 0 && len(media) == 0 {
+		// A video cut in byte pieces (Movie.mkv.001…): joined into a temporary folder.
+		dir := filepath.Join(filepath.Dir(pieces[0]), ".arrgo-join")
+		if e.DataDir != "" {
+			dir = filepath.Join(e.DataDir, ".tmp", "join", strconv.FormatInt(j.ID, 10))
+		}
+		_ = os.RemoveAll(dir)
+		cleanup := func() { _ = os.RemoveAll(dir) }
+		joined, err := unpack.JoinParts(dir, pieces)
+		if err != nil {
+			return cleanup, err
+		}
+		for _, f := range joined {
+			if info, err := os.Stat(f); err == nil && t.handler.MediaFile(f, info.Size()) {
+				media = append(media, f)
+			}
+		}
+		if len(media) == 0 {
+			return cleanup, errors.New("no media files in the joined pieces")
+		}
+		j.Files = media
+		return cleanup, nil
 	}
 	if len(archives) == 0 || len(media) > 0 {
 		j.Files = media
@@ -192,6 +270,12 @@ func (e *Engine) unpack(ctx context.Context, t target, j *core.Job) (func(), err
 
 // importFiles places the files in the library (hardlink or copy), records them and notifies.
 func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
+	if fi, err := os.Stat(t.root.Path); err != nil || !fi.IsDir() {
+		return errNotHere{fmt.Errorf("the root folder %s is not reachable (is its disk mounted?)", t.root.Path)}
+	}
+	if ents, err := os.ReadDir(t.root.Path); err == nil && len(ents) == 0 && e.App.CountFilesInRoot(ctx, t.root.ID) > 0 {
+		return errNotHere{fmt.Errorf("the root folder %s is empty but has files recorded (is its disk mounted?)", t.root.Path)}
+	}
 	siblings := []core.Entity{}
 	if t.parent != nil {
 		siblings, _ = e.App.Entities(ctx, store.EntityFilter{ParentID: t.parent.ID})
@@ -212,7 +296,7 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 		}
 		keep = append(keep, pl)
 	}
-	upgraded, err := e.recycleReplaced(ctx, t, keep)
+	old, upgraded, err := e.replaced(ctx, t, keep)
 	if err != nil {
 		return err
 	}
@@ -235,6 +319,10 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 		e.closeWanted(ctx, pl.EntityID, j.ID)
 		j.Imported = append(j.Imported, dst)
 	}
+	// The new files are in place: only now the replaced ones go to the recycle bin.
+	if err := e.recycleOld(ctx, old); err != nil {
+		return err
+	}
 	// Remember the folder of a top-level entity created on first import.
 	top := t.ent
 	if t.parent != nil {
@@ -256,11 +344,25 @@ func (e *Engine) importFiles(ctx context.Context, t target, j *core.Job) error {
 	return nil
 }
 
-// place imports one file: moves the old file of the entity to the recycle bin (upgrade),
-// hardlinks (or copies) the new one, records it and writes history.
-// recycleReplaced moves to the recycle bin the files of the entities being imported that
-// the new placements replace, once per entity. It reports which entities were upgraded.
-func (e *Engine) recycleReplaced(ctx context.Context, t target, plan []core.Placement) (map[int64]bool, error) {
+// recycleOld moves replaced files to the recycle bin and forgets them.
+func (e *Engine) recycleOld(ctx context.Context, old []oldFile) error {
+	for _, f := range old {
+		if err := e.recycle(f.path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("recycle old file: %w", err)
+		}
+		_ = e.App.DeleteFile(ctx, f.id)
+	}
+	return nil
+}
+
+type oldFile struct {
+	id   int64
+	path string
+}
+
+// replaced lists the files of the entities being imported that the new placements replace
+// (they go to the recycle bin once the new ones are in place), and which entities are upgraded.
+func (e *Engine) replaced(ctx context.Context, t target, plan []core.Placement) ([]oldFile, map[int64]bool, error) {
 	dsts := map[string]bool{}
 	entities := map[int64]bool{}
 	for _, pl := range plan {
@@ -268,10 +370,11 @@ func (e *Engine) recycleReplaced(ctx context.Context, t target, plan []core.Plac
 		entities[pl.EntityID] = true
 	}
 	upgraded := map[int64]bool{}
+	var out []oldFile
 	for id := range entities {
 		old, err := e.App.FilesForEntity(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, f := range old {
 			if f.EntityID != id {
@@ -288,14 +391,11 @@ func (e *Engine) recycleReplaced(ctx context.Context, t target, plan []core.Plac
 			if dsts[oldPath] {
 				continue // the same destination: handled by place (resumed import or same name)
 			}
-			if err := e.recycle(oldPath); err != nil && !os.IsNotExist(err) {
-				return nil, fmt.Errorf("recycle old file: %w", err)
-			}
-			_ = e.App.DeleteFile(ctx, f.ID)
+			out = append(out, oldFile{id: f.ID, path: oldPath})
 			upgraded[id] = true
 		}
 	}
-	return upgraded, nil
+	return out, upgraded, nil
 }
 
 // place imports one file: hardlinks (or copies) it, records it, probes it and writes history.
@@ -307,12 +407,20 @@ func (e *Engine) place(ctx context.Context, t target, pl core.Placement, dst str
 		upgrade = true
 	}
 	if !sameFile(dst, pl.Src) {
+		// The new file is staged next to its destination first: a failed copy never leaves
+		// the entity without its old file.
+		tmp := dst + ".arrgo-new"
+		if err := linkOrCopy(pl.Src, tmp); err != nil {
+			return 0, fmt.Errorf("import %s: %w", filepath.Base(pl.Src), err)
+		}
 		if _, err := os.Lstat(dst); err == nil {
 			if err := e.recycle(dst); err != nil {
+				os.Remove(tmp)
 				return 0, fmt.Errorf("recycle existing file: %w", err)
 			}
 		}
-		if err := linkOrCopy(pl.Src, dst); err != nil {
+		if err := os.Rename(tmp, dst); err != nil {
+			os.Remove(tmp)
 			return 0, fmt.Errorf("import %s: %w", filepath.Base(pl.Src), err)
 		}
 	}
@@ -409,6 +517,7 @@ func sameFile(a, b string) bool {
 
 // linkOrCopy hardlinks src to dst, or copies it when they are on different filesystems.
 func linkOrCopy(src, dst string) error {
+	os.Remove(dst) // a leftover of an interrupted import
 	if err := os.Link(src, dst); err == nil {
 		return nil
 	}

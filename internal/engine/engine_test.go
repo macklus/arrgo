@@ -32,6 +32,8 @@ type fakeClient struct {
 	added    []string
 	empty    map[string]bool // releases that produce an empty file (fail at verify)
 	rar      map[string]bool // releases delivered as a RAR archive
+	pieces   map[string]bool // releases delivered as a video cut in byte pieces (.mkv.001…)
+	waiting  string          // Status says the client holds the download on purpose
 	seedDone bool
 	seeding  time.Duration
 	removed  []string
@@ -58,6 +60,11 @@ func (f *fakeClient) Add(_ context.Context, r core.Release) (string, error) {
 		}
 		return r.Title, nil
 	}
+	if f.pieces[r.Title] {
+		os.WriteFile(filepath.Join(dir, r.Title+".mkv.001"), []byte("video "), 0o644)
+		os.WriteFile(filepath.Join(dir, r.Title+".mkv.002"), []byte("data"), 0o644)
+		return r.Title, nil
+	}
 	if f.rar[r.Title] {
 		unpack.WriteStoredRAR(filepath.Join(dir, r.Title+".rar"), map[string][]byte{r.Title + ".mkv": data})
 		os.WriteFile(filepath.Join(dir, r.Title+".nfo"), []byte("info"), 0o644)
@@ -77,6 +84,9 @@ func (f *fakeClient) Status(_ context.Context, ref string) (core.Progress, error
 		if r == ref {
 			return core.Progress{}, core.ErrNotFound
 		}
+	}
+	if f.waiting != "" {
+		return core.Progress{Waiting: true, Message: f.waiting, Percent: 40}, nil
 	}
 	return core.Progress{Done: true, Percent: 100, Path: filepath.Join(f.dir, ref), SeedDone: f.seedDone, Seeding: f.seeding}, nil
 }
@@ -127,7 +137,7 @@ func setup(t *testing.T) *env {
 	if _, err := app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: root, ProfileID: pid}); err != nil {
 		t.Fatal(err)
 	}
-	client := &fakeClient{dir: filepath.Join(data, "downloads"), empty: map[string]bool{}, rar: map[string]bool{}}
+	client := &fakeClient{dir: filepath.Join(data, "downloads"), empty: map[string]bool{}, rar: map[string]bool{}, pieces: map[string]bool{}}
 	q := &queue{}
 	tvRoot := filepath.Join(data, "media", "tv")
 	os.MkdirAll(tvRoot, 0o755)
@@ -651,5 +661,123 @@ func TestMinimumSeedingOfTheSource(t *testing.T) {
 	v.e.CleanupSeeded(ctx)
 	if !v.client.wasRemoved(j.ClientRef) {
 		t.Fatal("the imported torrent stays after its minimum")
+	}
+}
+
+// A video cut in byte pieces is joined and imported whole.
+func TestByteSplitVideoIsJoined(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.client.pieces["Heat.1995.1080p.WEB-DL-GRP"] = true
+	v.index(t, "Heat.1995.1080p.WEB-DL-GRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	j := v.waitJob(t, id)
+	b, err := os.ReadFile(j.Imported[0])
+	if err != nil || string(b) != "video data" || filepath.Ext(j.Imported[0]) != ".mkv" {
+		t.Fatalf("imported %v %q %v", j.Imported, b, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(v.data, ".tmp", "join", "*")); len(left) != 0 {
+		t.Fatalf("joined copy left behind: %v", left)
+	}
+}
+
+// An import that fails on this machine (root folder not mounted) keeps the download, does
+// not blocklist the release and is tried again later.
+func TestImportRetriesWhenTheRootIsGone(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	v.e.Now = func() time.Time { return now }
+	v.index(t, "Heat.1995.1080p.WEB-DL-GRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	if err := os.Rename(v.root, v.root+".unmounted"); err != nil { // the disk goes away
+		t.Fatal(err)
+	}
+	var j store.JobRow
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		v.e.Tick(ctx)
+		j, _ = v.e.App.ActiveJob(ctx, id)
+		if strings.HasPrefix(j.Error, "import failed") && !v.e.isBusy(j.ID) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if j.State != core.StateDownloaded || !strings.Contains(j.Error, "not reachable") || j.WaitUntil.IsZero() {
+		t.Fatalf("job %s %q %v", j.State, j.Error, j.WaitUntil)
+	}
+	if v.e.App.Blocked(ctx, 1, "Heat.1995.1080p.WEB-DL-GRP", "Heat.1995.1080p.WEB-DL-GRP") || len(v.client.removed) != 0 {
+		t.Fatalf("blocked or removed: %v", v.client.removed)
+	}
+	v.e.Tick(ctx) // before its time: nothing
+	if jj, _ := v.e.App.Job(ctx, j.ID); jj.State != core.StateDownloaded {
+		t.Fatalf("retried too early: %s", jj.State)
+	}
+	os.Rename(v.root+".unmounted", v.root)
+	now = now.Add(ImportRetry + time.Minute)
+	if got := v.waitJob(t, id); got.State != core.StateImported || got.Error != "" {
+		t.Fatalf("after the retry %s %q", got.State, got.Error)
+	}
+}
+
+// An upgrade whose new file cannot be written keeps the old file and its record.
+func TestFailedUpgradeKeepsTheOldFile(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	v.index(t, "Heat.1995.720p.WEB-DL-GRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	first := v.waitJob(t, id)
+	// The staging name of the new file is taken by a folder: placing it fails, the old file
+	// could still be recycled.
+	folder := filepath.Dir(first.Imported[0])
+	os.MkdirAll(filepath.Join(folder, "Heat (1995) [Bluray-1080p].mkv.arrgo-new", "x"), 0o755)
+	v.index(t, "Heat.1995.1080p.BluRay-GRP")
+	items, _ := v.e.Index.Recent(ctx, 0, 1)
+	v.e.RSSSync(ctx, items)
+	var j store.JobRow
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		v.e.Tick(ctx)
+		j, _ = v.e.App.ActiveJob(ctx, id)
+		if jobs, _ := v.e.App.JobsForEntity(ctx, id); len(jobs) > 0 && jobs[0].Attempts > 0 || j.Error != "" && !v.e.isBusy(j.ID) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(first.Imported[0]); err != nil {
+		t.Fatal("the old file went before the new one was in place")
+	}
+	if files, _ := v.e.App.FilesForEntity(ctx, id); len(files) != 1 || v.e.App.BestQuality(ctx, id) != "WEBDL-720p" {
+		t.Fatalf("library files %+v", files)
+	}
+}
+
+// A download its client holds on purpose (queued, retrying) is not failed as stalled.
+func TestWaitingDownloadIsNotStalled(t *testing.T) {
+	v := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	v.e.Now = func() time.Time { return now }
+	v.e.StalledAfter = time.Hour
+	v.client.waiting = "retrying at 18:00: connection reset"
+	v.index(t, "Heat.1995.1080p.WEB-DL-GRP")
+	id, _ := v.e.Add(ctx, core.Entity{Kind: core.KindMovie, Title: "Heat", Year: 1995, Monitored: true}, false)
+	v.e.SearchEntity(ctx, id, false)
+	for i := 0; i < 5; i++ {
+		now = now.Add(50 * time.Minute)
+		v.e.Tick(ctx)
+	}
+	j, _ := v.e.App.ActiveJob(ctx, id)
+	if j.State != core.StateDownloading || j.Error != v.client.waiting {
+		t.Fatalf("job %s %q", j.State, j.Error)
+	}
+	v.client.mu.Lock()
+	v.client.waiting = ""
+	v.client.mu.Unlock()
+	if got := v.waitJob(t, id); got.Error != "" {
+		t.Fatalf("message left: %q", got.Error)
 	}
 }

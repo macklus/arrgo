@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -155,4 +157,78 @@ func ParseMessageRef(ref string) (int64, []int, error) {
 		ids = append(ids, id)
 	}
 	return ch, ids, nil
+}
+
+// mimeExt are the extensions of the MIME types channels post, so a nameless file keeps a
+// name arrgo recognises (the system table may be missing in the container).
+var mimeExt = map[string]string{
+	"video/mp4": ".mp4", "video/x-matroska": ".mkv", "video/webm": ".webm", "video/quicktime": ".mov",
+	"video/x-msvideo": ".avi", "video/mpeg": ".mpg", "video/x-m4v": ".m4v", "video/mp2t": ".ts",
+	"audio/mpeg": ".mp3", "audio/flac": ".flac", "audio/x-flac": ".flac", "audio/mp4": ".m4a",
+	"audio/ogg": ".ogg", "audio/opus": ".opus", "audio/wav": ".wav", "audio/x-wav": ".wav",
+	"application/epub+zip": ".epub", "application/pdf": ".pdf", "application/x-mobipocket-ebook": ".mobi",
+	"application/zip": ".zip", "application/x-zip-compressed": ".zip", "application/vnd.rar": ".rar",
+	"application/x-rar-compressed": ".rar", "application/x-7z-compressed": ".7z",
+}
+
+// ExtFor is the file extension of a MIME type, ".bin" when unknown (".mp4" for any video).
+func ExtFor(mimeType string) string {
+	t, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mimeType)), ";")
+	if e, ok := mimeExt[t]; ok {
+		return e
+	}
+	if exts, _ := mime.ExtensionsByType(t); len(exts) > 0 {
+		return exts[0]
+	}
+	if strings.HasPrefix(t, "video/") {
+		return ".mp4"
+	}
+	return ".bin"
+}
+
+// FileName is the name a document is saved under: its own name, or message-<id> with the
+// extension of its MIME type.
+func FileName(m Message) string {
+	if m.File != nil && m.File.Name != "" {
+		return m.File.Name
+	}
+	mt := ""
+	if m.File != nil {
+		mt = m.File.MIME
+	}
+	return "message-" + strconv.Itoa(m.ID) + ExtFor(mt)
+}
+
+// ErrNoDocument: the message no longer carries a file (deleted or edited): retrying is useless.
+var ErrNoDocument = errors.New("the message has no file")
+
+// PartSize is the block Telegram serves files in; resume offsets are multiples of it.
+const PartSize = 512 * 1024
+
+// markPath is the file next to a .part holding how many bytes of it are complete from the
+// start. Downloads write blocks out of order, so the .part's size says nothing about holes.
+func markPath(part string) string { return part + ".ok" }
+
+// SaveMark records that the first n bytes of part are complete.
+func SaveMark(part string, n int64) error {
+	return os.WriteFile(markPath(part), []byte(strconv.FormatInt(n, 10)), 0o644)
+}
+
+// DropMark removes the mark of a finished part.
+func DropMark(part string) { os.Remove(markPath(part)) }
+
+// ResumeOffset is where the download of part continues: the complete bytes recorded by its
+// mark, rounded down to a block, never beyond the file. A part without a mark starts over.
+func ResumeOffset(part string) int64 {
+	b, err := os.ReadFile(markPath(part))
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	fi, serr := os.Stat(part)
+	if err != nil || serr != nil || n <= 0 {
+		return 0
+	}
+	n = min(n, fi.Size())
+	return n - n%PartSize
 }

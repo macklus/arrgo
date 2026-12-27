@@ -96,6 +96,13 @@ func (e *Engine) Tick(ctx context.Context) (active bool, next time.Time) {
 			e.track(ctx, j)
 		default: // downloaded, verifying, unpacking, importing
 			active = true
+			if j.State == core.StateDownloaded && e.now().Before(j.WaitUntil) {
+				// An import that failed on this machine: tried again later.
+				if next.IsZero() || j.WaitUntil.Before(next) {
+					next = j.WaitUntil
+				}
+				continue
+			}
 			if e.claim(j.ID) {
 				go func(j store.JobRow) {
 					defer e.release(j.ID)
@@ -158,6 +165,9 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 		return
 	}
 	changed := j.State != prev || p.Percent != j.Progress
+	if msg := waitMessage(p); msg != j.Error {
+		j.Error, changed = msg, true
+	}
 	if p.Percent > j.Progress+0.01 || j.ProgressAt.IsZero() {
 		j.ProgressAt = e.now()
 	}
@@ -179,7 +189,12 @@ func (e *Engine) track(ctx context.Context, j *store.JobRow) {
 		}
 		return
 	}
-	if e.StalledAfter > 0 && e.now().Sub(j.ProgressAt) > e.StalledAfter {
+	if p.Waiting {
+		// Waiting on purpose is not a stall: the clock restarts (saved every few minutes).
+		if e.now().Sub(j.ProgressAt) > 5*time.Minute {
+			j.ProgressAt, changed = e.now(), true
+		}
+	} else if e.StalledAfter > 0 && e.now().Sub(j.ProgressAt) > e.StalledAfter {
 		e.Fail(ctx, j, "stalled: no progress for "+e.StalledAfter.String(), true)
 		return
 	}
@@ -361,4 +376,12 @@ func (e *Engine) releaseHolds(ctx context.Context) {
 		_ = e.App.DropSeedHold(ctx, h.Client, h.ClientRef)
 		e.Log.Info("minimum seeding reached, kept download removed", "release", h.Title, "days", h.MinDays)
 	}
+}
+
+// waitMessage is what a downloading job shows: why its client holds it, or nothing.
+func waitMessage(p core.Progress) string {
+	if p.Waiting {
+		return p.Message
+	}
+	return ""
 }

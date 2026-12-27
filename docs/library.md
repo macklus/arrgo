@@ -112,9 +112,18 @@ What happens after **Search** (or an automatic search) finds something:
    and the release is not blocklisted.
 3. **The download** goes to the client that handles the release (qBittorrent, SABnzbd/NZBGet,
    direct link, YouTube, Telegram). Activity shows its progress.
-4. **Import.** The download is checked (no suspicious files), archives are unpacked and the media
-   files are placed by the pattern: a hardlink on the same filesystem, a copy otherwise. A file
-   being replaced (an upgrade) goes to the recycle bin. Media servers are told about the new files.
+4. **Import.** The download is checked (no suspicious files), archives are unpacked, videos cut in
+   pieces (`.mkv.001`, `.mkv.002`…) are joined, and the media files are placed by the pattern: a
+   hardlink on the same filesystem, a copy otherwise. A file being replaced (an upgrade) goes to the
+   recycle bin only once the new one is in place, so a failed copy never leaves the item without
+   its file. Media servers are told about the new files. Folder and file names longer than 110
+   bytes are shortened (the episode title first) so they fit every file system.
+   - A release that turns out to be wrong (no media files, a broken or incomplete archive,
+     suspicious files) is blocklisted and the next one is searched.
+   - An import that fails because of **this machine** (disk full, no permission, the root folder
+     not mounted or empty while files are recorded in it) is not the release's fault: the download
+     is kept, nothing is blocklisted, a notification is sent once and the queue shows "import
+     failed, trying again at 18:30: …". The import is tried again every 30 minutes until it works.
 5. **Clean-up.** Downloads nothing seeds (direct links, YouTube, Telegram) are deleted once imported,
    so the file ends up moved into the library. Torrents keep seeding and are removed when their
    goals are met if **Remove after seeding** is on, never before the source's minimum seeding

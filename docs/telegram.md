@@ -70,8 +70,15 @@ that account and never leave your instance.
   interval of the source is only a fallback.
 - Every message with a document becomes an item. The release name is the file name (or the first
   line of the caption when the file name says nothing, like `video.mp4`).
-- Files bigger than 2 GB are usually posted in parts (`.7z.001`, `.7z.002`, `.partN.rar`): the parts
-  of one release posted together become one item that references all its messages.
+- Files bigger than 2 GB are usually posted in parts (`.7z.001`, `.7z.002`, `.partN.rar`, or a video
+  cut in plain pieces, `.mkv.001`): the parts of one release become one item that references all
+  its messages. While parts may still be arriving (the newest one is less than 10 minutes old, or the
+  2000-message page ended on it) the release is left for the next poll, so a poll in the middle of
+  the posting never splits it.
+- A video posted without a file name is named after its message and its type
+  (`message-123.mp4`); its release name comes from the caption.
+- Each message is indexed once. Like every indexed item, one that matches nothing in your library
+  is dropped after `index.retention_days` (180), even if it is still in the channel.
 - Messages with the `#arrgo-index` tag and a `.tar.zst` file are index packs: they are not indexed
   as releases but imported as packs (see [packs](packs.md)).
 
@@ -80,8 +87,18 @@ that account and never leave your instance.
 References look like `tg://<channel_id>/<message>[,<message>...]` and are downloaded by arrgo itself
 (no external client) into `/data/downloads/telegram/<channel>_<message>/`, with the account that
 read the channel. Each part is fetched
-again right before downloading (file references expire), downloads resume after a restart, and split
-archives are unpacked by the normal pipeline.
+again right before downloading (file references expire), downloads resume after a restart from the
+last complete block (a `.part.ok` file next to each `.part` records it: blocks arrive out of order,
+so the size of the `.part` says nothing about holes), split archives are unpacked and videos cut in
+pieces joined by the normal pipeline.
+
+- Two Telegram downloads run at a time; the others wait in the queue ("waiting for another
+  Telegram download to finish").
+- A network, disk or Telegram error is not a failure: the download is tried again after a growing
+  pause (30 seconds up to 15 minutes, again and again), and the queue shows why it waits
+  ("retrying at 18:05: …"). It is never blocklisted or deleted for that, because the channel's copy
+  is often the only one. Only a message that is gone from the channel, or has no file any more,
+  fails the download. **Cancel** in the queue stops it.
 
 ## FloodWait
 

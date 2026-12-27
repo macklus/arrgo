@@ -1074,3 +1074,37 @@ bundle carries no `config.yaml`: the setup and defaults cover it, and the exampl
 servers would be seeded. `make check` builds a test bundle so a compose edit that breaks the
 image substitution fails before a release.
 
+## 2026-12-27 — Telegram flow: nothing lost, nothing blocklisted for the machine's faults
+
+Context: a review of the whole flow (Telegram index → match → grab → download → import) before a
+fresh install found that split releases broke when a poll landed between their parts, nameless
+videos and videos cut in byte pieces were never importable, a resume after a restart could leave
+holes (gotd writes blocks out of order and arrgo resumed from the size of the `.part`), and any
+download or import error blocklisted the release by title and deleted the download, although on
+Telegram the channel copy is often the only one.
+
+Decision:
+- The source leaves a split release for the next poll while it may still be getting parts (its
+  newest part under `SplitWait`, 10 minutes, or the page limit ended on it); the cursor stops
+  before it, so it is read whole later. No merging of items across polls.
+- A nameless document is saved as `message-<id>` plus the extension of its MIME type (an explicit
+  table, as the container may have no system MIME table; any `video/*` falls back to `.mp4`).
+- `.mkv.001`-style pieces are joined in order (all from 001, none missing) into
+  `/data/.tmp/join/<job>` by the unpack step.
+- The gotd download writes through a writer that tracks the contiguous complete start and saves it
+  (after an fsync) every 32 MB and at the end in `<file>.part.ok`; a resume starts there rounded
+  down to 512 KB; a `.part` without a mark starts over. Four threads are kept.
+- The Telegram downloader retries every error except "message gone" or "no file" with a pause of
+  30 s, 1, 2, 5 and then 15 minutes forever, reporting `core.Progress.Waiting` with the reason; the
+  engine shows it in the job's error and does not count it as a stall. Two downloads at a time.
+- The import step classifies errors: a machine error (ENOSPC, EACCES, EROFS, EIO, ENAMETOOLONG,
+  stale NFS…, or the root folder missing or empty while files are recorded) puts the job back to
+  *downloaded* with `wait_until` 30 minutes later and "import failed, trying again at …", announced
+  once; the download is kept and nothing is blocklisted. Release errors (no media, broken archive,
+  suspicious files) still blocklist.
+- Upgrades stage the new file as `<dst>.arrgo-new`, then recycle what it replaces, then rename;
+  the files of other names replaced by the upgrade are recycled after all new files are placed.
+- Folder and file names are capped at 110 bytes, shortening the longest value of the segment first.
+- Blocklisting stays by source+GUID or title: the remaining Telegram failures (message gone, bad
+  content) are the release's fault.
+

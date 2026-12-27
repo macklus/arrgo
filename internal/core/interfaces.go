@@ -63,6 +63,9 @@ type Progress struct {
 	SeedDone bool
 	// Seeding is how long it has seeded (torrents; 0 = unknown or not seeding yet).
 	Seeding time.Duration
+	// Waiting: the client holds the download on purpose (queued behind others, or retrying
+	// after a network or disk error) and says why in Message. It is not stalled.
+	Waiting bool
 }
 
 // Downloader sends and tracks downloads. Chosen by the SourceRef scheme.
