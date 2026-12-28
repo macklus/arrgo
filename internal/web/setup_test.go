@@ -20,7 +20,10 @@ type fakeCatalogs struct {
 	calls   []string
 	enabled map[string]bool
 	indexed bool // the imdb catalog has finished importing
+	working []views.Catalog
 }
+
+func (f *fakeCatalogs) CatalogActivity(context.Context) []views.Catalog { return f.working }
 
 func (f *fakeCatalogs) CatalogInfo(context.Context) views.Providers {
 	c := views.Catalog{Provider: "imdb", Label: "IMDb", Enabled: f.enabled["imdb"]}
@@ -140,5 +143,38 @@ func TestHomeNoSourcesWarning(t *testing.T) {
 		if resp, body := br.get("/ui/dashboard"); resp.StatusCode != http.StatusOK || strings.Contains(body, "nosrc") {
 			t.Fatalf("warning with an enabled source: %d", resp.StatusCode)
 		}
+	}
+}
+
+// While the catalogs imported from GitHub download, the next steps show a bar for each that
+// refreshes itself; once they finish the panel is empty and stops polling.
+func TestSetupProgress(t *testing.T) {
+	cs := &fakeCatalogs{enabled: map[string]bool{"imdb": true}, working: []views.Catalog{
+		{Provider: "imdb", Label: "IMDb", Running: true, Phase: "Importing from GitHub: 1.0 GiB of 4.0 GiB", Fraction: 0.25},
+		{Provider: "musicbrainz", Label: "MusicBrainz", Running: true, Waiting: true, Fraction: -1},
+	}}
+	b, a := setupAtGitHub(t, cs)
+	a.SetSetting(context.Background(), SettingSetupStep, stepCatalogs)
+	_, body := b.get("/setup/catalogs")
+	for _, want := range []string{`id="setup-progress"`, `hx-get="/setup/progress"`, `class="spin"`, `value="25"`,
+		"Importing from GitHub: 1.0 GiB of 4.0 GiB", "<strong>Next:</strong> MusicBrainz"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("catalogs step lacks %q: %s", want, body)
+		}
+	}
+	if resp, body := b.get("/setup/progress"); resp.StatusCode != http.StatusOK || !strings.Contains(body, `value="25"`) || strings.Contains(body, "<html") {
+		t.Fatalf("progress fragment: %d %s", resp.StatusCode, body)
+	}
+	a.SetSetting(context.Background(), SettingSetupStep, stepLibrary)
+	if _, body := b.get("/setup/library"); !strings.Contains(body, `hx-get="/setup/progress"`) {
+		t.Fatal("library step without the progress panel")
+	}
+	cs.working = nil
+	if _, body := b.get("/setup/progress"); !strings.Contains(body, `id="setup-progress" hidden`) || strings.Contains(body, "hx-get") {
+		t.Fatalf("finished: %s", body)
+	}
+	a.SetSetting(context.Background(), SettingSetupStep, stepDone)
+	if resp, _ := b.get("/setup/progress"); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("after the setup: %d", resp.StatusCode)
 	}
 }

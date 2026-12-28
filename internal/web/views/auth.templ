@@ -50,6 +50,7 @@ type SetupLibraryForm struct {
 	ScanNow  bool // scan the library folders when the setup ends (off: never by itself)
 	Error    string
 	Indexing []string // catalogs running their first indexing (started in the previous step)
+	Progress Indexing // the catalogs at work, with their progress
 }
 
 // SetupCatalogsForm is step 3 of the setup: the local catalogs to download first.
@@ -59,6 +60,41 @@ type SetupCatalogsForm struct {
 	Prebuilt  map[string]bool // provider → download its prebuilt catalog
 	Debug     bool            // index only a few items of each catalog and source
 	Error     string
+	Progress  Indexing // the catalogs at work (an import from GitHub, its update), with their progress
+}
+
+// SetupProgress is the setup's panel of the catalogs at work: a bar for each, refreshed every
+// few seconds until they all finish. Nothing at work: an empty, hidden placeholder.
+templ SetupProgress(x Indexing) {
+	if len(x.Catalogs)+len(x.Next) == 0 {
+		<section id="setup-progress" hidden></section>
+	} else {
+		<section id="setup-progress" class="box setup-progress" hx-get="/setup/progress" hx-trigger="every 3s" data-poll-visible hx-swap="outerHTML" aria-live="polite" aria-busy="true">
+			<strong><span class="spin" aria-hidden="true"></span> Working in the background</strong>
+			for _, c := range x.Catalogs {
+				<div class="setup-progress-row">
+					<div style="display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap">
+						<span>{ c.Label } <small>catalog</small></span>
+						if c.Fraction >= 0 {
+							<span><strong>{ fmt.Sprintf("%d%%", c.Percent()) }</strong></span>
+						} else if c.Read > 0 {
+							<span>{ thousands(int(c.Read)) } titles read</span>
+						}
+					</div>
+					if c.Fraction >= 0 {
+						<progress max="100" value={ fmt.Sprint(c.Percent()) } aria-label={ c.Label + fmt.Sprintf(" %d percent", c.Percent()) }></progress>
+					} else {
+						<progress aria-label={ c.Label + " working" }></progress>
+					}
+					<small>{ c.SetupDetail(x.Now) }</small>
+				</div>
+			}
+			if len(x.Next) > 0 {
+				<small><strong>Next:</strong> { strings.Join(x.Next, ", ") }</small>
+			}
+			<small class="hint">You can go on with the setup meanwhile: this goes on by itself.</small>
+		</section>
+	}
 }
 
 templ setupSteps(step int) {
@@ -166,6 +202,7 @@ templ SetupCatalogs(p Page, f SetupCatalogsForm) {
 			<h1>Local catalogs</h1>
 			<small>Download the complete catalog of a provider to this server: your library and the releases of your sources are then identified locally, without asking the provider every time. The indexing runs in the background, and your library is scanned against it once it finishes. You can change this later in Settings › Metadata providers.</small>
 		</div>
+		@SetupProgress(f.Progress)
 		if f.Error != "" {
 			<p role="alert">{ f.Error }</p>
 		}
@@ -184,7 +221,7 @@ templ SetupCatalogs(p Page, f SetupCatalogsForm) {
 								if c.Indexed() {
 									<small class="ok-text">✓ Already indexed ({ fmt.Sprintf("%d titles", c.Items) })</small>
 								} else if c.Running {
-									<small>Indexing now…</small>
+									<small>Working on it now: see the progress above.</small>
 								} else {
 									<small>Downloads { c.Download }; database { c.Disk }.</small>
 								}
@@ -316,6 +353,7 @@ templ SetupLibrary(p Page, f SetupLibraryForm) {
 		if f.Error != "" {
 			<p role="alert">{ f.Error }</p>
 		}
+		@SetupProgress(f.Progress)
 		if len(f.Indexing) > 0 {
 			<p role="note">{ strings.Join(f.Indexing, ", ") } { ifElse(len(f.Indexing) == 1, "is", "are") } indexing in the background. The folders of the kinds { ifElse(len(f.Indexing) == 1, "it covers", "they cover") } are scanned when { ifElse(len(f.Indexing) == 1, "it finishes", "they finish") }, so they are identified against the catalog; the others are scanned at once.</p>
 		}

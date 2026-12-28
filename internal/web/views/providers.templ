@@ -163,6 +163,21 @@ func (c Catalog) IndexingDetail(now time.Time) string {
 	return strings.Join(parts, " · ")
 }
 
+// SetupDetail is the line under a catalog's bar in the setup: what it is doing (importing
+// from GitHub, updating, indexing) and the time left when it can tell.
+func (c Catalog) SetupDetail(now time.Time) string {
+	parts := []string{"Starting…"}
+	if c.Phase != "" {
+		parts[0] = c.Phase
+	} else if c.Stage != "" {
+		parts[0] = c.Stage
+	}
+	if l := c.Left(now); l != "" {
+		parts = append(parts, l)
+	}
+	return strings.Join(parts, " · ")
+}
+
 // Left estimates the time to the end from the pace so far ("" while it cannot tell).
 func (c Catalog) Left(now time.Time) string {
 	if c.Fraction < 0.02 || c.Fraction >= 1 || c.Since.IsZero() {

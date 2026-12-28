@@ -195,3 +195,8 @@ details.advanced > summary { cursor: pointer; font-weight: 550; }
 /* Home page: no enabled download source. */
 .nosrc { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 14px 18px; border: 1px solid color-mix(in srgb, var(--miss) 45%, transparent); border-left-width: 4px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--miss) 12%, var(--surface)); }
 .nosrc > div { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+
+/* Setup: the catalogs at work (an import from GitHub, its update), with a bar each. */
+.setup-progress { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.setup-progress > strong { display: flex; align-items: center; gap: 8px; }
+.setup-progress-row { display: flex; flex-direction: column; gap: 6px; }

@@ -86,7 +86,10 @@ first:
    ticked. **Import and continue** turns the ticked catalogs on and downloads and checks them in the
    background instead of downloading them from the provider; right after its import, each one
    downloads what changed at the provider since its backup, so you start with the latest data (a
-   TMDB catalog does so once its key is given in the next step). Nothing of
+   TMDB catalog does so once its key is given in the next step). While they download and
+   update, the next steps show a **Working in the background** panel with a bar for each catalog
+   (the share done, what it is doing and the time left), refreshed every 3 seconds; you can go on
+   with the setup meanwhile. Nothing of
    your settings comes with them. On a first installation, **Skip** (an empty repository offers
    nothing to import; the catalogs are uploaded there after their first indexing). If an import
    fails, a catalog you tick in the next step is indexed from the provider instead.

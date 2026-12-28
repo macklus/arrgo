@@ -223,6 +223,7 @@ func New(o Options) *Server {
 	ui.POST("/setup/library", s.setupLibrarySubmit, s.localOnly)
 	ui.GET("/setup/naming", s.setupNamingPreview, s.localOnly)
 	ui.GET("/setup/browse", s.setupBrowse, s.localOnly)
+	ui.GET("/setup/progress", s.setupProgress, s.localOnly)
 	ui.GET("/login", s.loginForm)
 	ui.POST("/login", s.loginSubmit)
 	ui.POST("/logout", s.logout)

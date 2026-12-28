@@ -1193,4 +1193,24 @@ Decision:
   download source is enabled, distinguishing none added from all disabled; admins get a button
   to Settings → Download sources, other users are told to ask the administrator. It sits above
   Getting started, which still lists the source step.
+- Setup progress: steps 4 and 5 show `SetupProgress` (the catalogs running or waiting, from
+  `CatalogActivity`, with the phase and share the import/update already report), polled every 3 s
+  from `/setup/progress` (local only, setup admin of the current step; 204 once the setup is
+  done). Empty: a hidden placeholder that stops polling. Uses the designer's `.spin`.
+
+## 2026-12-28 — TMDB catalog: passing failures do not fail the run
+
+Context: one title timing out (`Client.Timeout exceeded while awaiting headers`) failed a whole
+TMDB catalog run, and a catalog with an error is no longer updated by the schedule until it is
+started by hand.
+
+Decision:
+- `core.TemporaryError` / `core.IsTemporary`: the TMDB client wraps transport errors (not when
+  the caller's context ended) and 5xx answers in it; 4xx stays permanent, 404 and 429 as before.
+- `TMDBSource.fetch` asks a title again on a temporary error up to 4 times, waiting 2 s doubling
+  (only that worker waits; a 429 still pauses everyone). Still failing: skipped with a warning and
+  a per-kind count in the log; the run succeeds. 50 skipped in a row means TMDB is down: the run
+  stops with the error, keeping what arrived. A skipped title is fetched again when it next
+  appears in /changes (a skipped first-seed title waits for a new seed): accepted, because
+  failing the run would block every scheduled update instead.
 

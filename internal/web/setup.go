@@ -289,7 +289,7 @@ func (s *Server) setupCatalogsForm(c *echo.Context) error {
 	}
 	d := cs.CatalogInfo(c.Request().Context())
 	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{},
-		Debug: s.App.DebugLimit(c.Request().Context()) > 0}
+		Debug: s.App.DebugLimit(c.Request().Context()) > 0, Progress: s.catalogsWorking(c.Request().Context())}
 	any := false
 	for _, cat := range d.Catalogs {
 		// One imported (or importing) in the step before is ticked: it only needs turning on.
@@ -325,7 +325,8 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 		}
 	}
 	d := cs.CatalogInfo(ctx)
-	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{}, Debug: formBool(c, "debug")}
+	f := views.SetupCatalogsForm{Providers: d, Pick: map[string]bool{}, Prebuilt: map[string]bool{}, Debug: formBool(c, "debug"),
+		Progress: s.catalogsWorking(ctx)}
 	for _, cat := range d.Catalogs {
 		f.Pick[cat.Provider] = formBool(c, "cat_"+cat.Provider)
 		f.Prebuilt[cat.Provider] = cat.Prebuilt && formBool(c, "prebuilt_"+cat.Provider)
@@ -387,6 +388,20 @@ func (s *Server) setupCatalogsDone(c *echo.Context) error {
 	return c.Redirect(http.StatusSeeOther, setupPath(stepLibrary))
 }
 
+// setupProgress refreshes the setup's panel of the catalogs at work (an import from GitHub,
+// its update, a first indexing), shown on the steps after the GitHub one.
+func (s *Server) setupProgress(c *echo.Context) error {
+	ctx := c.Request().Context()
+	st := s.setupStep(ctx)
+	if st == stepDone || st == stepAccess {
+		return c.NoContent(http.StatusNoContent) // nothing more to poll
+	}
+	if ok, err := s.setupAdmin(c, st); !ok {
+		return err
+	}
+	return render(c, http.StatusOK, views.SetupProgress(s.catalogsWorking(ctx)))
+}
+
 // catalogsIndexing lists the catalogs running their first indexing.
 func (s *Server) catalogsIndexing(ctx context.Context) []string {
 	var out []string
@@ -437,7 +452,7 @@ func (s *Server) setupLibraryForm(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 	roots, _ := s.App.RootFolders(ctx, "")
-	f := views.SetupLibraryForm{Monitor: true, Indexing: s.catalogsIndexing(ctx)}
+	f := views.SetupLibraryForm{Monitor: true, Indexing: s.catalogsIndexing(ctx), Progress: s.catalogsWorking(ctx)}
 	for _, k := range setupKinds {
 		row := views.SetupFolder{Kind: string(k.Kind), Label: k.Label, Hint: k.Hint, Path: "/data/media/" + kindPaths[k.Kind]}
 		for _, r := range roots {
@@ -460,7 +475,8 @@ func (s *Server) setupLibrarySubmit(c *echo.Context) error {
 	if c.FormValue("skip") == "" {
 		roots, _ := s.App.RootFolders(ctx, "")
 		profiles, _ := s.App.Profiles(ctx)
-		f := views.SetupLibraryForm{Monitor: formBool(c, "monitor"), ScanNow: formBool(c, "scan_now"), Indexing: s.catalogsIndexing(ctx)}
+		f := views.SetupLibraryForm{Monitor: formBool(c, "monitor"), ScanNow: formBool(c, "scan_now"), Indexing: s.catalogsIndexing(ctx),
+			Progress: s.catalogsWorking(ctx)}
 		var save []store.RootFolder
 		failed := false
 		for _, k := range setupKinds {

@@ -103,9 +103,9 @@ func (s *Server) indexing(c *echo.Context) error {
 	return render(c, http.StatusOK, views.IndexingSection(s.indexingNow(c.Request().Context())))
 }
 
-// indexingNow lists the local catalogs with a sync running, the sources being read and the
-// library folders being scanned, and whether that work waits for a busy machine.
-func (s *Server) indexingNow(ctx context.Context) views.Indexing {
+// catalogsWorking lists the local catalogs with a run going on (indexing, importing,
+// updating) and, by label, the ones waiting their turn.
+func (s *Server) catalogsWorking(ctx context.Context) views.Indexing {
 	x := views.Indexing{Now: nowFunc()}
 	if cs := s.catalogs(); cs != nil {
 		var next []views.Catalog
@@ -123,6 +123,13 @@ func (s *Server) indexingNow(ctx context.Context) views.Indexing {
 			x.Next = append(x.Next, c.Label)
 		}
 	}
+	return x
+}
+
+// indexingNow lists the local catalogs with a sync running, the sources being read and the
+// library folders being scanned, and whether that work waits for a busy machine.
+func (s *Server) indexingNow(ctx context.Context) views.Indexing {
+	x := s.catalogsWorking(ctx)
 	if s.B != nil && s.B.Indexer != nil {
 		for _, st := range s.B.Indexer.Statuses() {
 			if st.Polling || st.Loading {
