@@ -10,7 +10,7 @@ import (
 func TestIndexingSection(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	cats := []Catalog{
-		{Label: "IMDb", Running: true, Since: now.Add(-10 * time.Minute), Fraction: 0.4, Stage: "Step 2 of 4: title.basics.tsv.gz", Items: 1500},
+		{Label: "IMDb", Running: true, Task: "backing up", Since: now.Add(-10 * time.Minute), Fraction: 0.4, Stage: "Step 2 of 4: title.basics.tsv.gz", Items: 1500},
 		{Label: "TVmaze", Running: true, Fraction: -1, Read: 2500},
 	}
 	var b strings.Builder
@@ -19,7 +19,7 @@ func TestIndexingSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := b.String()
-	for _, want := range []string{"Indexing 2 catalogs, 2 sources", "1,234 releases read", "Reading the newest releases", `href="/settings/sources"`, "<strong>40%</strong> done · 60% left", `value="40"`,
+	for _, want := range []string{"Working on 2 catalogs, 2 sources", "IMDb <small>catalog · backing up</small>", "TVmaze <small>catalog · working</small>", "1,234 releases read", "Reading the newest releases", `href="/settings/sources"`, "<strong>40%</strong> done · 60% left", `value="40"`,
 		"Step 2 of 4: title.basics.tsv.gz", "about 15 min left", "1,500 titles indexed", "2,500 titles read", `hx-get="/ui/indexing"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q in %s", want, html)
@@ -35,7 +35,7 @@ func TestIndexingSection(t *testing.T) {
 	b.Reset()
 	IndexingSection(Indexing{Catalogs: cats[:1], Next: []string{"TVmaze", "Trakt"}, Now: now}).Render(context.Background(), &b)
 	html = b.String()
-	for _, want := range []string{"Indexing 3 catalogs", "<strong>Next:</strong> TVmaze, Trakt"} {
+	for _, want := range []string{"Working on 3 catalogs", "<strong>Next:</strong> TVmaze, Trakt"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q in %s", want, html)
 		}

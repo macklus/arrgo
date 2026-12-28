@@ -150,14 +150,14 @@ func TestHomeNoSourcesWarning(t *testing.T) {
 // refreshes itself; once they finish the panel is empty and stops polling.
 func TestSetupProgress(t *testing.T) {
 	cs := &fakeCatalogs{enabled: map[string]bool{"imdb": true}, working: []views.Catalog{
-		{Provider: "imdb", Label: "IMDb", Running: true, Phase: "Importing from GitHub: 1.0 GiB of 4.0 GiB", Fraction: 0.25},
-		{Provider: "musicbrainz", Label: "MusicBrainz", Running: true, Waiting: true, Fraction: -1},
+		{Provider: "imdb", Label: "IMDb", Running: true, Task: "importing", Phase: "Importing from GitHub: 1.0 GiB of 4.0 GiB", Fraction: 0.25},
+		{Provider: "musicbrainz", Label: "MusicBrainz", Running: true, Waiting: true, Task: "backing up", Fraction: -1},
 	}}
 	b, a := setupAtGitHub(t, cs)
 	a.SetSetting(context.Background(), SettingSetupStep, stepCatalogs)
 	_, body := b.get("/setup/catalogs")
 	for _, want := range []string{`id="setup-progress"`, `hx-get="/setup/progress"`, `class="spin"`, `value="25"`,
-		"Importing from GitHub: 1.0 GiB of 4.0 GiB", "<strong>Next:</strong> MusicBrainz"} {
+		"Importing from GitHub: 1.0 GiB of 4.0 GiB", "<strong>Next:</strong> MusicBrainz (backing up)", "IMDb <small>catalog · importing</small>"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("catalogs step lacks %q: %s", want, body)
 		}

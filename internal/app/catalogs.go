@@ -92,6 +92,29 @@ type catalogRunner struct {
 	turn     chan struct{}                // held by the catalog indexing now: one at a time
 	counts   map[string]catalogCount      // cached title counts (catalogItems)
 	uploads  map[string]catalogUpload     // uploads to GitHub in progress
+	task     map[string]string            // what a run does, for the pages: catalogTask*
+}
+
+// What a catalog run is doing, as the home page names it.
+const (
+	catalogTaskIndexing  = "indexing"
+	catalogTaskUpdating  = "updating"
+	catalogTaskImporting = "importing"
+	catalogTaskBackingUp = "backing up"
+	catalogTaskUploading = "uploading to GitHub"
+)
+
+func (a *App) setCatalogTask(prov, task string) {
+	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
+	if a.catalogs.task == nil {
+		a.catalogs.task = map[string]string{}
+	}
+	if task == "" {
+		delete(a.catalogs.task, prov)
+	} else {
+		a.catalogs.task[prov] = task
+	}
 }
 
 // catalogWaiting is the phase of a catalog waiting for another to finish.
@@ -265,6 +288,16 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 	}
 	a.catalogs.running[prov] = time.Now()
 	a.catalogs.mu.Unlock()
+	switch {
+	case run.backup:
+		a.setCatalogTask(prov, catalogTaskBackingUp)
+	case importing:
+		a.setCatalogTask(prov, catalogTaskImporting)
+	case a.MetaDBs[prov].State(context.Background(), "last_sync") == "":
+		a.setCatalogTask(prov, catalogTaskIndexing)
+	default:
+		a.setCatalogTask(prov, catalogTaskUpdating)
+	}
 	if db := a.MetaDBs[prov]; !run.backup && !importing && db.State(context.Background(), "last_sync") == "" {
 		// Remembered so a first indexing cut by a restart starts again the same way.
 		_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "first"), firstMethod(prebuilt))
@@ -285,6 +318,7 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			a.catalogs.mu.Lock()
 			delete(a.catalogs.running, prov)
 			delete(a.catalogs.counts, prov) // the sync changed what it holds
+			delete(a.catalogs.task, prov)
 			a.catalogs.mu.Unlock()
 			// The library folders a scan postponed for this catalog are scanned now (a
 			// failed first indexing ends the wait too, as in the setup).
@@ -343,6 +377,14 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 					a.Log.Info("catalog restored; not updated now", "provider", prov, "why", why)
 					return
 				}
+			}
+		}
+		if importing || prebuilt {
+			// The import is done (or failed and the catalog is indexed instead).
+			if a.MetaDBs[prov].State(ctx, "last_sync") == "" {
+				a.setCatalogTask(prov, catalogTaskIndexing)
+			} else {
+				a.setCatalogTask(prov, catalogTaskUpdating)
 			}
 		}
 		if prebuilt {
@@ -545,12 +587,16 @@ type catalogSnapshot struct {
 	running  map[string]time.Time
 	phase    map[string]string
 	progress map[string]metanode.Progress
+	task     map[string]string
 }
 
 func (a *App) catalogSnapshot() catalogSnapshot {
 	a.catalogs.mu.Lock()
 	defer a.catalogs.mu.Unlock()
-	snap := catalogSnapshot{running: map[string]time.Time{}, phase: map[string]string{}, progress: map[string]metanode.Progress{}}
+	snap := catalogSnapshot{running: map[string]time.Time{}, phase: map[string]string{}, progress: map[string]metanode.Progress{}, task: map[string]string{}}
+	for k, v := range a.catalogs.task {
+		snap.task[k] = v
+	}
 	for k, v := range a.catalogs.running {
 		snap.running[k] = v
 	}
@@ -609,7 +655,7 @@ func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapsho
 	}
 	c.Kinds = strings.Join(kinds, ", ")
 	if since, ok := snap.running[d.Provider]; ok {
-		c.Running, c.Since, c.Phase = true, since, snap.phase[d.Provider]
+		c.Running, c.Since, c.Phase, c.Task = true, since, snap.phase[d.Provider], snap.task[d.Provider]
 		c.Waiting = c.Phase == catalogWaiting
 		if why, _ := a.Load.Paused(); why != "" && c.Phase != catalogWaiting {
 			c.Phase = "Paused while the machine is busy (" + why + ")"
@@ -692,7 +738,7 @@ func (a *App) CatalogActivity(ctx context.Context) []views.Catalog {
 		}
 		if u, ok := uploads[d.Provider]; ok { // shown as running on the home page
 			c := a.catalogView(ctx, d, snap)
-			c.Running, c.Since, c.Phase, c.Fraction = true, u.since, u.phase, -1
+			c.Running, c.Since, c.Phase, c.Fraction, c.Task = true, u.since, u.phase, -1, catalogTaskUploading
 			if u.total > 0 {
 				c.Fraction = float64(u.done) / float64(u.total)
 			}

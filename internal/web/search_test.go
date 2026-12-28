@@ -101,7 +101,7 @@ func TestHomeShowsIndexing(t *testing.T) {
 	b := newBrowser(t, ts.URL)
 	b.login("admin", "admin password")
 	_, body := b.get("/ui/dashboard")
-	for _, want := range []string{`id="indexing"`, "Indexing 2 library folders", "/data/media/movies", "30 of 120 new or changed files", `value="25"`,
+	for _, want := range []string{`id="indexing"`, "Working on 2 library folders", "/data/media/movies", "30 of 120 new or changed files", `value="25"`,
 		"5 of 10 files probed", "Paused while the machine is busy (CPU pressure 95%)", `hx-get="/ui/indexing"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home lacks %q: %s", want, body)

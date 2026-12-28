@@ -1214,3 +1214,15 @@ Decision:
   appears in /changes (a skipped first-seed title waits for a new seed): accepted, because
   failing the run would block every scheduled update instead.
 
+## 2026-12-28 — The home page says what each catalog run does
+
+Context: a catalog backup started from Settings → Backups showed on the home page as
+"Indexing 1 catalog" with a bar labelled "% indexed", and while waiting for another catalog's
+turn only as "Next: MusicBrainz": it did not look like a backup at all.
+
+Decision: `catalogRunner.task` records what each run does (`catalogTask*`: indexing, updating,
+importing, backing up; uploads to GitHub report "uploading to GitHub"), set when the run starts
+and switched to updating/indexing once an import ends; `views.Catalog.Task` carries it. The
+home page and the setup panel show "<label> catalog · <task>", waiting ones as
+"<label> (<task>)", and the section title is "Working on …" instead of "Indexing …".
+

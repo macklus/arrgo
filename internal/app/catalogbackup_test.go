@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
 	"github.com/macklus/arrgo/internal/kit/config"
@@ -210,5 +211,67 @@ func TestCatalogBackupRestore(t *testing.T) {
 	d.resumeCatalogs(ctx)
 	if d.catalogRunning("musicbrainz") || !strings.Contains(d.Repo.Setting(ctx, "catalog.musicbrainz.error", ""), "damaged") {
 		t.Fatal("a damaged catalog without backup must wait for an admin")
+	}
+}
+
+// The home page names what a catalog run does: a backup is "backing up", also while it waits
+// for another catalog's turn, and the waiting line says it.
+func TestCatalogBackupShownOnHome(t *testing.T) {
+	dumps := metanodetest.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := testConfig(t)
+	c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+	c.Backup.CatalogDir = t.TempDir()
+	a, err := New(ctx, c, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx = ctx
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, map[string]string{"albums_only": "true"})
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	if acts := a.CatalogActivity(ctx); len(acts) != 1 || acts[0].Task != catalogTaskIndexing {
+		t.Fatalf("first indexing: %+v", acts)
+	}
+	waitCatalog(t, a, "musicbrainz")
+
+	// Another catalog holds the turn: the backup waits for it.
+	a.catalogs.mu.Lock()
+	turn := a.catalogs.turn
+	a.catalogs.mu.Unlock()
+	turn <- struct{}{}
+	if err := a.BackUpCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		acts := a.CatalogActivity(ctx)
+		if len(acts) == 1 && acts[0].Waiting && acts[0].Task == catalogTaskBackingUp {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("backup waiting: %+v", acts)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	a.Start(ctx)
+	srv := httptest.NewServer(a.Web)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	w.setup()
+	if _, _, p := w.get("/ui/indexing"); !strings.Contains(p, "MusicBrainz (backing up)") {
+		t.Fatalf("home while the backup waits: %s", p)
+	}
+	<-turn
+	waitCatalog(t, a, "musicbrainz")
+	if bs := a.catalogBackups("musicbrainz"); len(bs) != 1 {
+		t.Fatalf("backups %+v", bs)
+	}
+	if acts := a.CatalogActivity(ctx); len(acts) != 0 {
+		t.Fatalf("still shown after the backup: %+v", acts)
 	}
 }

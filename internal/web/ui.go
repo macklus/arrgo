@@ -120,7 +120,7 @@ func (s *Server) catalogsWorking(ctx context.Context) views.Indexing {
 		// The waiting ones take their turn in the order they were started.
 		slices.SortStableFunc(next, func(a, b views.Catalog) int { return a.Since.Compare(b.Since) })
 		for _, c := range next {
-			x.Next = append(x.Next, c.Label)
+			x.Next = append(x.Next, c.Label+" ("+c.TaskLabel()+")")
 		}
 	}
 	return x

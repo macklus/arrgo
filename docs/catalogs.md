@@ -16,7 +16,10 @@ The setup offers the catalogs before the library folders (IMDb, MusicBrainz and 
 each kind waits until its catalog's first indexing ends.
 
 
-While a catalog is indexed, the **home page** shows it with a progress bar: the share done and
+While a catalog is at work, the **home page** (section **Working on…**) shows it with what it is
+doing — *indexing*, *updating*, *importing*, *backing up* or *uploading to GitHub* — and a
+progress bar. One waiting for another catalog's turn is listed under **Next:** with what it will
+do, e.g. *MusicBrainz (backing up)*. The bar shows the share done and
 left, the step (IMDb reads three dataset files and then writes the series: "Step 2 of 4"), and an
 estimate of the time left from the pace so far. Dumps (IMDb, MusicBrainz, Open Library) count the
 bytes read, TMDB the titles fetched, the Retro games catalog its platforms; TVmaze and AniList do
