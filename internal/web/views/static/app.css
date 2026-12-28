@@ -199,4 +199,28 @@ details.advanced > summary { cursor: pointer; font-weight: 550; }
 /* Setup: the catalogs at work (an import from GitHub, its update), with a bar each. */
 .setup-progress { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
 .setup-progress > strong { display: flex; align-items: center; gap: 8px; }
-.setup-progress-row { display: flex; flex-direction: column; gap: 6px; }
+
+/* A running catalog's bar (home page, setup, Metadata providers, Backups). */
+.cprog { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cprog-head { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+
+/* Settings → Backups: a section per kind of backup, a card per catalog. */
+.bsec { display: flex; flex-direction: column; gap: 14px; margin-bottom: 24px; }
+.bsec-head { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+.bsec-head > div { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 6px; }
+.inline-opt { flex-direction: row; gap: 12px; align-items: center; flex-wrap: wrap; }
+.inline-opt > label { align-items: center; }
+.bcards { display: flex; flex-direction: column; gap: 14px; }
+.bcard { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.bcard-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.bcard-head h3 { margin: 0; }
+.bcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.bcol { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.bcol h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.blist li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.blist li:first-child { border-top: 1px solid var(--border); }
+.blist li > div { min-width: 0; }
+.bactions { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: auto; }
+code.path { overflow-wrap: anywhere; }
+.bform { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
+.bsec > form.bform { padding: 0; }

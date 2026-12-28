@@ -1264,3 +1264,26 @@ its backup when it ends; a request left over when the run ends (automatic backup
 update, or asked as the backup finished) is handled in the run's cleanup through
 `UploadCatalog`. During an indexing, update or import it is refused with the reason.
 
+## 2026-12-28 — Progress without a total; Backups page rebuilt
+
+Progress: `CatalogProgress` (providers.templ) is the one bar of a running catalog, used by the
+home page, the setup panel, the catalog's panel (`CatalogStatus`, which had no bar and a title
+count cached for 30 s) and the Backups cards. Without a total it shows `Catalog.Count()`: titles
+read this run, else titles stored, else "Starting…" (never "0 titles read"), plus `Pace()` in the
+detail line. "titles indexed" is only added to indexing/updating runs. Live tiles say
+"copying… N titles read".
+
+Backups page (from a review of the page: a wide table whose buttons and messages wrapped into
+unrelated cells, paths cut mid-word, the GitHub form between the intro and the catalogs, and
+buttons offered on catalogs never indexed):
+- Sections: Your settings (app.db, Back up now in the header), Local catalogs, GitHub repository
+  (bottom; once connected the form folds into a `<details>`, Disconnect in the header).
+- One card per catalog with something to back up or import (`CatalogBackups.Shown`); the others
+  are named in one line. Card: status badge, progress while running, columns "On this server"
+  and "In GitHub", each with its list (current / older than the catalog), its message and its
+  button at the bottom. Back up and upload buttons only exist for indexed catalogs; Import stays
+  for any catalog with something to import.
+- Upload button label from `UploadLabel()`: Upload now / Back up and upload / Upload after this
+  backup. Styles: `.bsec`, `.bcard`, `.bcols`, `.blist`, `.bactions` in app.css.
+- Checked with headless Chrome screenshots at 1280 px and 400 px.
+

@@ -72,22 +72,7 @@ templ SetupProgress(x Indexing) {
 		<section id="setup-progress" class="box setup-progress" hx-get="/setup/progress" hx-trigger="every 3s" data-poll-visible hx-swap="outerHTML" aria-live="polite" aria-busy="true">
 			<strong><span class="spin" aria-hidden="true"></span> Working in the background</strong>
 			for _, c := range x.Catalogs {
-				<div class="setup-progress-row">
-					<div style="display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap">
-						<span>{ c.Label } <small>catalog · { c.TaskLabel() }</small></span>
-						if c.Fraction >= 0 {
-							<span><strong>{ fmt.Sprintf("%d%%", c.Percent()) }</strong></span>
-						} else if c.Read > 0 {
-							<span>{ thousands(int(c.Read)) } titles read</span>
-						}
-					</div>
-					if c.Fraction >= 0 {
-						<progress max="100" value={ fmt.Sprint(c.Percent()) } aria-label={ c.Label + fmt.Sprintf(" %d percent", c.Percent()) }></progress>
-					} else {
-						<progress aria-label={ c.Label + " working" }></progress>
-					}
-					<small>{ c.SetupDetail(x.Now) }</small>
-				</div>
+				@CatalogProgress(c, x.Now, true)
 			}
 			if len(x.Next) > 0 {
 				<small><strong>Next:</strong> { strings.Join(x.Next, ", ") }</small>

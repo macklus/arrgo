@@ -92,7 +92,7 @@ func liveTileStatus(l LiveProvider) string {
 	case l.Connected() && l.Catalog != nil && l.Catalog.Enabled && l.Catalog.Error != "":
 		return "Connected · local copy failed"
 	case l.Connected() && l.Catalog != nil && l.Catalog.Running:
-		return "Connected · copying…"
+		return "Connected · copying… " + strings.ToLower(l.Catalog.Count())
 	case l.Connected() && l.Catalog != nil && l.Catalog.Enabled && l.Catalog.Indexed():
 		return "Connected · " + thousands(l.Catalog.Items) + " titles local" + l.Catalog.limitNote()
 	case l.Connected():
@@ -156,13 +156,70 @@ func (c Catalog) IndexingDetail(now time.Time) string {
 	if l := c.Left(now); l != "" {
 		parts = append(parts, l)
 	}
-	if c.Fraction >= 0 && c.Items > 0 {
+	if c.Fraction >= 0 && c.Items > 0 && (c.Task == "" || c.Task == "indexing" || c.Task == "updating") {
 		parts = append(parts, thousands(c.Items)+" titles indexed")
 	}
 	if c.Fraction < 0 {
-		parts = append(parts, "the provider does not say how many titles it has")
+		if pace := c.Pace(now); pace != "" {
+			parts = append(parts, pace)
+		}
+		parts = append(parts, "the provider does not say how many it has")
 	}
 	return strings.Join(parts, " · ")
+}
+
+// Count is what a running catalog has done when its size is unknown (no percentage): the
+// titles read in this run, else the titles stored so far, else that it is starting.
+func (c Catalog) Count() string {
+	switch {
+	case c.Read > 0:
+		return thousands(int(c.Read)) + " titles read"
+	case c.Items > 0:
+		return thousands(c.Items) + " titles so far"
+	}
+	return "Starting…"
+}
+
+// Pace is how fast the titles are read, once it can tell ("" before).
+func (c Catalog) Pace(now time.Time) string {
+	el := now.Sub(c.Since)
+	if c.Read <= 0 || c.Since.IsZero() || el < 30*time.Second {
+		return ""
+	}
+	if perMin := float64(c.Read) / el.Minutes(); perMin >= 1 {
+		return "about " + thousands(int(perMin+0.5)) + " a minute"
+	}
+	return "less than one a minute"
+}
+
+// CatalogProgress is a running catalog's bar: the share done, or (size unknown) how many titles
+// it has read so far, and the line of what it is doing. title shows the catalog's name and task
+// above it (the home page, the setup); a catalog's own panel leaves it out.
+templ CatalogProgress(c Catalog, now time.Time, title bool) {
+	<div class="cprog">
+		<div class="cprog-head">
+			if title {
+				<strong>{ c.Label } <small>catalog · { c.TaskLabel() }</small></strong>
+			} else {
+				<strong>{ ifElse(c.Task == "", "Working", strings.ToUpper(c.TaskLabel()[:1])+c.TaskLabel()[1:]) }</strong>
+			}
+			if c.Waiting {
+				<span>Waiting its turn</span>
+			} else if c.Fraction >= 0 {
+				<span><strong>{ fmt.Sprintf("%d%%", c.Percent()) }</strong> done · { fmt.Sprintf("%d%%", 100-c.Percent()) } left</span>
+			} else {
+				<span><strong>{ c.Count() }</strong></span>
+			}
+		</div>
+		if c.Fraction >= 0 && !c.Waiting {
+			<progress max="100" value={ fmt.Sprint(c.Percent()) } aria-label={ c.Label + " " + c.TaskLabel() + fmt.Sprintf(" %d percent", c.Percent()) }></progress>
+		} else {
+			<progress aria-label={ c.Label + " " + c.TaskLabel() + ", " + ifElse(c.Waiting, "waiting", c.Count()) }></progress>
+		}
+		if d := c.IndexingDetail(now); d != "" && !c.Waiting {
+			<small>{ d }</small>
+		}
+	</div>
 }
 
 // CanSkip says the run is an indexing or an update, which an admin can skip.
@@ -170,21 +227,6 @@ func (c Catalog) CanSkip() bool { return c.Running && (c.Task == "indexing" || c
 
 // TaskLabel names what a running catalog is doing ("working" when it does not say).
 func (c Catalog) TaskLabel() string { return ifElse(c.Task == "", "working", c.Task) }
-
-// SetupDetail is the line under a catalog's bar in the setup: what it is doing (importing
-// from GitHub, updating, indexing) and the time left when it can tell.
-func (c Catalog) SetupDetail(now time.Time) string {
-	parts := []string{"Starting…"}
-	if c.Phase != "" {
-		parts[0] = c.Phase
-	} else if c.Stage != "" {
-		parts[0] = c.Stage
-	}
-	if l := c.Left(now); l != "" {
-		parts = append(parts, l)
-	}
-	return strings.Join(parts, " · ")
-}
 
 // Left estimates the time to the end from the pace so far ("" while it cannot tell).
 func (c Catalog) Left(now time.Time) string {
@@ -484,21 +526,18 @@ templ CatalogStatus(p Page, c Catalog) {
 			hx-swap="outerHTML"
 		}
 	>
+		if c.Running {
+			@CatalogProgress(c, time.Now(), false)
+		}
 		<p>
 			if c.Running {
-				<span class="st st-dl" role="status">
-					if c.Phase != "" {
-						{ c.Phase }
-					} else {
-						Indexing since { c.Since.Format("15:04") }…
-					}
-				</span>
+				<span class="hint">Started { c.Since.Format("15:04") }</span>
 			} else if c.Indexed() {
 				<span class="st st-ok">Indexed</span> last update { c.LastSync.Format(time.DateTime) }
 			} else if c.Enabled {
 				<span class="st st-off">Not indexed yet</span>
 			}
-			if c.Items > 0 || c.Running {
+			if c.Items > 0 {
 				{ " · " + thousands(c.Items) + " titles" }
 			}
 			if c.SizeBytes > 0 {

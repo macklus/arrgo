@@ -117,7 +117,7 @@ func TestCatalogGitHub(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	w := &webClient{t: t, base: srv.URL, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	w.setup()
-	if _, _, p := w.get("/settings/backups"); !strings.Contains(p, "Connected to <strong>me/catalogs</strong>") ||
+	if _, _, p := w.get("/settings/backups"); !strings.Contains(p, "Connected to me/catalogs") ||
 		!strings.Contains(p, "The token expires") || !strings.Contains(p, `name="name" value="`+first+`"`) || strings.Contains(p, gh.Token) {
 		t.Fatalf("backups page: %s", p)
 	}

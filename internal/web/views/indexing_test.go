@@ -10,7 +10,7 @@ import (
 func TestIndexingSection(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	cats := []Catalog{
-		{Label: "IMDb", Running: true, Task: "backing up", Since: now.Add(-10 * time.Minute), Fraction: 0.4, Stage: "Step 2 of 4: title.basics.tsv.gz", Items: 1500},
+		{Label: "IMDb", Running: true, Task: "indexing", Since: now.Add(-10 * time.Minute), Fraction: 0.4, Stage: "Step 2 of 4: title.basics.tsv.gz", Items: 1500},
 		{Label: "TVmaze", Running: true, Fraction: -1, Read: 2500},
 	}
 	var b strings.Builder
@@ -19,7 +19,7 @@ func TestIndexingSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := b.String()
-	for _, want := range []string{"Working on 2 catalogs, 2 sources", "IMDb <small>catalog · backing up</small>", "TVmaze <small>catalog · working</small>", "1,234 releases read", "Reading the newest releases", `href="/settings/sources"`, "<strong>40%</strong> done · 60% left", `value="40"`,
+	for _, want := range []string{"Working on 2 catalogs, 2 sources", "IMDb <small>catalog · indexing</small>", "TVmaze <small>catalog · working</small>", "1,234 releases read", "Reading the newest releases", `href="/settings/sources"`, "<strong>40%</strong> done · 60% left", `value="40"`,
 		"Step 2 of 4: title.basics.tsv.gz", "about 15 min left", "1,500 titles indexed", "2,500 titles read", `hx-get="/ui/indexing"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q in %s", want, html)
@@ -87,5 +87,57 @@ func TestCatalogBackupTableRefreshes(t *testing.T) {
 	CatalogBackupTable(p, row(Catalog{})).Render(context.Background(), &b)
 	if strings.Contains(b.String(), "hx-get") {
 		t.Fatal("an idle table keeps reloading")
+	}
+}
+
+// A catalog that does not say its size shows how many titles it has read, its pace, or that
+// it is starting: never a bare 0. Its panel shows the same bar.
+func TestCatalogProgressWithoutTotal(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	render := func(c Catalog) string {
+		var b strings.Builder
+		CatalogProgress(c, now, true).Render(context.Background(), &b)
+		return b.String()
+	}
+	if h := render(Catalog{Label: "TVmaze", Running: true, Task: "indexing", Fraction: -1}); !strings.Contains(h, "Starting…") || strings.Contains(h, ">0 titles") {
+		t.Fatalf("nothing read yet: %s", h)
+	}
+	if h := render(Catalog{Label: "TVmaze", Running: true, Task: "updating", Fraction: -1, Items: 80000}); !strings.Contains(h, "80,000 titles so far") {
+		t.Fatalf("only the stored titles known: %s", h)
+	}
+	h := render(Catalog{Label: "TVmaze", Running: true, Task: "indexing", Fraction: -1, Read: 6000, Since: now.Add(-10 * time.Minute)})
+	for _, want := range []string{"6,000 titles read", "about 600 a minute", "<progress aria-label"} {
+		if !strings.Contains(h, want) {
+			t.Fatalf("missing %q: %s", want, h)
+		}
+	}
+	var b strings.Builder
+	CatalogStatus(Page{}, Catalog{Provider: "tvmaze", Label: "TVmaze", Enabled: true, Running: true, Task: "indexing", Fraction: -1, Read: 6000, Since: now}).Render(context.Background(), &b)
+	if !strings.Contains(b.String(), "6,000 titles read") || !strings.Contains(b.String(), "<progress") {
+		t.Fatalf("panel: %s", b.String())
+	}
+}
+
+// Backups page: a catalog never indexed with nothing to import gets no card and no buttons;
+// an indexed one says whether its backups are current, and the upload button what it does.
+func TestCatalogBackupCards(t *testing.T) {
+	now := time.Now()
+	cb := CatalogBackups{GitHub: GitHubCatalogs{Connected: true}, Rows: []CatalogBackupRow{
+		{Catalog: Catalog{Provider: "imdb", Label: "IMDb", LastSync: now, Items: 10},
+			Backups: []CatalogBackup{{Name: "old", At: now.Add(-time.Hour), LastSync: now.Add(-2 * time.Hour), Items: 9}}},
+		{Catalog: Catalog{Provider: "tmdb", Label: "TMDB"}},
+		{Catalog: Catalog{Provider: "musicbrainz", Label: "MusicBrainz", LastSync: now, Items: 5},
+			Backups: []CatalogBackup{{Name: "new", At: now, LastSync: now, Items: 5}}},
+	}}
+	var b strings.Builder
+	CatalogBackupTable(Page{CSRF: "x"}, cb).Render(context.Background(), &b)
+	h := b.String()
+	for _, want := range []string{"Not indexed, nothing to back up: TMDB.", "Older than the catalog", "Back up and upload", "Same as the catalog now", ">Upload now<"} {
+		if !strings.Contains(h, want) {
+			t.Fatalf("missing %q: %s", want, h)
+		}
+	}
+	if strings.Contains(h, "/catalogs/tmdb") {
+		t.Fatal("buttons for a catalog never indexed")
 	}
 }

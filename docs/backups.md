@@ -35,8 +35,15 @@ of TVmaze, AniList and Retro games) are **metadata only**, kept apart from your 
 Losing `app.db` does not lose the catalogs, a damaged catalog does not touch the app, and moving a
 catalog between installations carries nothing of the app with it.
 
-**Settings → Backups → Local catalogs** lists every catalog with the time it was updated to, its
-folder, and what can be imported into it:
+**Settings → Backups → Local catalogs** has a card per catalog: its titles and the time it was
+updated to, its progress while it runs, and two columns. **On this server** lists its backups (and
+database files dropped in its folder), each saying whether it is the same as the catalog now or
+older, with **Import**, and **Back up now** below. **In GitHub** (once a repository is connected)
+shows the backup there, the result of the last upload and the upload button. A catalog never
+indexed and with nothing to import gets no card: it is only named in one line at the end, so there
+is no button to back up or upload what does not exist. The repository itself is set up in the
+**GitHub repository** section at the bottom (once connected, the form folds under *Change the
+repository or the token*).
 
 - **Back up now** copies the catalog while it is in use and compresses it (zstd) into
   `<backup.catalog_dir>/<provider>/<time>/`: the parts and a `manifest.json` with their checksums,
@@ -102,26 +109,27 @@ token; what was uploaded stays there.
 
 - After an update of a catalog, at most **once a week** per catalog (IMDb included), its backup
   is uploaded: the newest local backup when it is current, a new one otherwise (whether or not
-  automatic local backups are on). **Upload now** in the catalog's row does it at once, the same
-  way: you do not need **Back up now** first. If the catalog changed since its newest backup, a new
-  backup is made and uploaded; an outdated backup is never uploaded. Pressed while the catalog is
-  being backed up, that backup is uploaded when it ends (the row says so); while it indexes or
-  updates, it is available once that finishes. The table refreshes itself every 5 seconds while a
-  catalog runs or uploads, so the buttons come back on their own.
+  automatic local backups are on). The button in the card's **In GitHub** column does it at once,
+  the same way, and its label says what it will do: **Upload now** when the newest backup is the
+  same as the catalog, **Back up and upload** when the catalog changed since (an outdated backup is
+  never uploaded; you do not need **Back up now** first), **Upload after this backup** while the
+  catalog is being backed up (that backup is uploaded when it ends). While it indexes or updates,
+  it is available once that finishes. The cards refresh themselves every 5 seconds while a catalog
+  runs or uploads, so the buttons come back on their own.
 - Each catalog is a release `arrgo-catalog-<provider>-<time>`: its parts (at most 1 GB each) and
   `manifest.json` with their checksums. The release is uploaded as a **draft** and published once
   every file is there, then the older releases of that catalog are deleted: only the newest is
   kept, and the published one is always complete.
 - A part that fails is sent again (three times). An upload cut by a restart or a network failure
-  goes on from the files already in the draft. The progress is on the home page; the result is in
-  the catalog's row.
+  goes on from the files already in the draft. The progress is on the home page and in the catalog's card, with
+  the result.
 - Plan for the time: uploading at 50 Mbit/s takes about 3 minutes per GB (the complete Open
   Library, 5 to 8 GB compressed, about 15 to 25 minutes; at 10 Mbit/s five times that). Uploads do
   not hold up the catalogs' updates.
 
 ### Import from GitHub
 
-In the catalog's row, the GitHub column shows the backup there (date, size, titles, the time it is
+In the catalog's card, the **In GitHub** column shows the backup there (date, size, titles, the time it is
 updated to) with **Import**. As with a local backup, only the catalog's titles are replaced, after
 checking every checksum, your settings do not change, and an enabled catalog updates itself from
 the time of the backup.
@@ -130,7 +138,7 @@ When there is nothing to import: with no release of a catalog in the repository 
 installation), the catalog shows *Not uploaded yet* and is downloaded from the provider as usual;
 its first upload follows its first indexing. Drafts of cut uploads and releases without a valid
 `manifest.json` are not offered. If an import fails (a damaged part, a release deleted meanwhile),
-the catalog keeps what it had and the row says why; a catalog that is **on and was never indexed**
+the catalog keeps what it had and its card says why; a catalog that is **on and was never indexed**
 (as the setup leaves a catalog it imports) is then indexed from the provider instead, so it is not
 left empty.
 

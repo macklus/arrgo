@@ -772,25 +772,12 @@ templ IndexingSection(x Indexing) {
 				}
 				for _, c := range x.Catalogs {
 					<li style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border)">
-						<div style="display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap">
-							<strong>{ c.Label } <small>catalog · { c.TaskLabel() }</small></strong>
-							if c.Fraction >= 0 {
-								<span><strong>{ fmt.Sprintf("%d%%", c.Percent()) }</strong> done · { fmt.Sprintf("%d%%", 100-c.Percent()) } left</span>
-							} else {
-								<span>{ thousands(int(c.Read)) } titles read</span>
-							}
-						</div>
-						if c.Fraction >= 0 {
-							<progress max="100" value={ fmt.Sprint(c.Percent()) } aria-label={ c.Label + " " + c.TaskLabel() + fmt.Sprintf(" %d percent", c.Percent()) }></progress>
-						} else {
-							<progress aria-label={ c.Label + " " + c.TaskLabel() + ", size unknown" }></progress>
-						}
-						<div style="display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap">
-							<small>{ c.IndexingDetail(x.Now) }</small>
-							if x.SkipCSRF != "" && c.CanSkip() {
+						@CatalogProgress(c, x.Now, true)
+						if x.SkipCSRF != "" && c.CanSkip() {
+							<div>
 								@skipCatalogButton(x.SkipCSRF, c, "/")
-							}
-						</div>
+							</div>
+						}
 					</li>
 				}
 				if len(x.Next) > 0 {

@@ -32,8 +32,9 @@ The bar shows the share done and
 left, the step (IMDb reads three dataset files and then writes the series: "Step 2 of 4"), and an
 estimate of the time left from the pace so far. Dumps (IMDb, MusicBrainz, Open Library) count the
 bytes read, TMDB the titles fetched, the Retro games catalog its platforms; TVmaze and AniList do
-not say how many titles they have, so their bar moves without a percentage and shows the titles
-read. The section refreshes every 5 seconds while the tab is visible and disappears at the end. It
+not say how many titles they have: their bar moves without a percentage and counts the titles read
+so far, live, with the pace (*about 600 a minute*) once it can tell; before the first page arrives
+it says *Starting…*. The catalog's panel in Metadata providers shows the same bar. The section refreshes every 5 seconds while the tab is visible and disappears at the end. It
 also lists the [library scans](library.md#what-a-scan-does) running and says when the work is
 paused because the machine is busy.
 
