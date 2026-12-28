@@ -1367,3 +1367,16 @@ Parsing, Users (their URLs unchanged). The pills show General as current on any 
   `Engine.Add` runs without search, then `ScanRoot(root, path)` imports what is there and only then
   `SearchEntity` when Search now was ticked.
 
+## 2026-12-28 — A finished catalog leaves the home page at once
+
+Context: after its bar reached 100% a MusicBrainz update stayed on the home page ("100% done ·
+0% left") for a long while: it read the rest of the dump's archive, swept the titles no longer in
+it, counted every title for a log line, and then the run counted them again (countCatalog in
+the run's cleanup) before it stopped being "running".
+
+Decision: the MusicBrainz source stops reading the archive once release-group is done; the
+metanode's "synced" log has no count; the run's count is started in the background after the run
+is removed from `catalogs.running`. While a run has read everything but has work left without
+progress (`Catalog.Finishing`: indexing/updating, no phase, ≥ 99.9%), the bar is indeterminate
+and says "Finishing…".
+

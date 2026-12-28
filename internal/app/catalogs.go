@@ -399,16 +399,16 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		ctx = metanode.WithProgress(ctx, func(p metanode.Progress) { a.setCatalogProgress(prov, p) })
 		ctx = load.With(ctx, a.Load) // each batch of titles waits while the machine is busy
 		defer func() {
-			// Counted here, in the background, so no page waits for it: the count of a
-			// big catalog reads millions of rows.
-			if parent.Err() == nil {
-				a.countCatalog(context.WithoutCancel(parent), prov)
-			}
 			a.catalogs.mu.Lock()
 			delete(a.catalogs.running, prov)
 			delete(a.catalogs.task, prov)
 			delete(a.catalogs.cancels, prov)
 			a.catalogs.mu.Unlock()
+			// Counted after the run, in the background: no page waits for it (a big
+			// catalog's count reads millions of rows) and the run is not shown meanwhile.
+			if parent.Err() == nil {
+				go a.countCatalog(context.WithoutCancel(parent), prov)
+			}
 			// An upload asked during a backup this run did not upload itself (its automatic
 			// backup after an update, or asked as the backup ended): done now.
 			if parent.Err() == nil && a.takeUploadAfter(prov) && !a.uploadRunning(prov) {

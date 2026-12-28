@@ -110,7 +110,9 @@ func (n *Node) Sync(ctx context.Context) error {
 		return err
 	}
 	if n.Log != nil {
-		n.Log.Info("metanode synced", "provider", n.Provider(), "entities", n.DB.Count(ctx))
+		// No count here: counting a big catalog reads millions of rows (the app counts it in
+		// the background).
+		n.Log.Info("metanode synced", "provider", n.Provider())
 	}
 	return nil
 }

@@ -205,21 +205,31 @@ templ CatalogProgress(c Catalog, now time.Time, title bool) {
 			}
 			if c.Waiting {
 				<span>Waiting its turn</span>
+			} else if c.Finishing() {
+				<span><strong>Finishing…</strong></span>
 			} else if c.Fraction >= 0 {
 				<span><strong>{ fmt.Sprintf("%d%%", c.Percent()) }</strong> done · { fmt.Sprintf("%d%%", 100-c.Percent()) } left</span>
 			} else {
 				<span><strong>{ c.Count() }</strong></span>
 			}
 		</div>
-		if c.Fraction >= 0 && !c.Waiting {
+		if c.Fraction >= 0 && !c.Waiting && !c.Finishing() {
 			<progress max="100" value={ fmt.Sprint(c.Percent()) } aria-label={ c.Label + " " + c.TaskLabel() + fmt.Sprintf(" %d percent", c.Percent()) }></progress>
 		} else {
 			<progress aria-label={ c.Label + " " + c.TaskLabel() + ", " + ifElse(c.Waiting, "waiting", c.Count()) }></progress>
 		}
-		if d := c.IndexingDetail(now); d != "" && !c.Waiting {
+		if c.Finishing() {
+			<small>Everything is read: saving it and removing what the provider no longer has.</small>
+		} else if d := c.IndexingDetail(now); d != "" && !c.Waiting {
 			<small>{ d }</small>
 		}
 	</div>
+}
+
+// Finishing says a run read everything (100%) and is still saving and tidying up, with no
+// progress to show: removing what the provider no longer has, the last writes.
+func (c Catalog) Finishing() bool {
+	return c.Running && !c.Waiting && c.Phase == "" && c.Fraction >= 0.999 && (c.Task == "indexing" || c.Task == "updating")
 }
 
 // CanSkip says the run is an indexing or an update, which an admin can skip.

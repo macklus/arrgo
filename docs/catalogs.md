@@ -34,7 +34,9 @@ estimate of the time left from the pace so far. Dumps (IMDb, MusicBrainz, Open L
 bytes read, TMDB the titles fetched, the Retro games catalog its platforms; TVmaze and AniList do
 not say how many titles they have: their bar moves without a percentage and counts the titles read
 so far, live, with the pace (*about 600 a minute*) once it can tell; before the first page arrives
-it says *Starting…*. The catalog's panel in Metadata providers shows the same bar. The section refreshes every 5 seconds while the tab is visible and disappears at the end. It
+it says *Starting…*. The catalog's panel in Metadata providers shows the same bar. Once everything is read, the catalog still saves the last titles and removes the ones the
+provider no longer has: it shows **Finishing…** with a moving bar meanwhile, instead of a frozen
+100%. The section refreshes every 5 seconds while the tab is visible and disappears at the end. It
 also lists the [library scans](library.md#what-a-scan-does) running and says when the work is
 paused because the machine is busy.
 

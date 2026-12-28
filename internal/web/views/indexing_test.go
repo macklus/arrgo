@@ -141,3 +141,19 @@ func TestCatalogBackupCards(t *testing.T) {
 		t.Fatal("buttons for a catalog never indexed")
 	}
 }
+
+// A run that read everything but is still saving says it is finishing, with a moving bar,
+// not a frozen "100% done".
+func TestCatalogProgressFinishing(t *testing.T) {
+	var b strings.Builder
+	CatalogProgress(Catalog{Label: "MusicBrainz", Running: true, Task: "updating", Fraction: 1, Stage: "release-group.tar.xz"}, time.Now(), true).Render(context.Background(), &b)
+	h := b.String()
+	if !strings.Contains(h, "Finishing…") || strings.Contains(h, "100%") || strings.Contains(h, `value="100"`) {
+		t.Fatalf("finishing: %s", h)
+	}
+	b.Reset()
+	CatalogProgress(Catalog{Label: "MusicBrainz", Running: true, Task: "backing up", Fraction: 1, Phase: "Backing up: compressing 4 MiB of 4 MiB"}, time.Now(), true).Render(context.Background(), &b)
+	if strings.Contains(b.String(), "Finishing…") {
+		t.Fatal("a backup with its own phase is not finishing")
+	}
+}

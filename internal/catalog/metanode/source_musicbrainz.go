@@ -114,6 +114,7 @@ func (s *MusicBrainzSource) Sync(ctx context.Context, db *metadb.DB, now time.Ti
 		if err := sc.Err(); err != nil {
 			return err
 		}
+		break // the only file needed: the rest of the archive is not read
 	}
 	if !found {
 		return errors.New("musicbrainz: the dump has no mbdump/release-group")
