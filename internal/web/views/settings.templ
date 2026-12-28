@@ -632,7 +632,10 @@ type Indexing struct {
 	Catalogs []Catalog
 	// Next are the catalogs waiting for their turn, in the order they will run.
 	Next    []string
-	Sources []SourceIndexing
+	Waiting []Catalog // the catalogs of Next
+	// SkipCSRF lets an administrator skip a catalog's indexing or update ("" = not offered).
+	SkipCSRF string
+	Sources  []SourceIndexing
 	Scans    []ScanIndexing
 	// Paused is why the background work waits for the machine ("" = it does not).
 	Paused string
@@ -712,6 +715,17 @@ func (x Indexing) title() string {
 	return "Working on " + strings.Join(parts, ", ")
 }
 
+// skipCatalogButton stops a catalog's indexing or update (see SkipCatalog); back is where to
+// return: the home page or the catalog's panel.
+templ skipCatalogButton(csrf string, c Catalog, back string) {
+	<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/skip") } style="display: inline"
+		data-confirm={ "Skip the " + c.TaskLabel() + " of " + c.Label + "? It stops now and keeps what it stored; it does not start again by itself until " + ifElse(c.Task == "updating", "its next scheduled update", "you start it in Metadata providers") + "." }>
+		<input type="hidden" name="_csrf" value={ csrf }/>
+		<input type="hidden" name="back" value={ back }/>
+		<button type="submit" class="ghost" aria-label={ "Skip the " + c.TaskLabel() + " of " + c.Label }>{ ifElse(c.Waiting, "Skip "+c.Label, "Skip") }</button>
+	</form>
+}
+
 // IndexingSection shows the local catalogs and the sources being indexed, with how much is
 // done and left. It refreshes itself every 5 seconds while something runs (only in a visible
 // tab) and is empty otherwise, which ends the refreshing.
@@ -771,12 +785,26 @@ templ IndexingSection(x Indexing) {
 						} else {
 							<progress aria-label={ c.Label + " " + c.TaskLabel() + ", size unknown" }></progress>
 						}
-						<small>{ c.IndexingDetail(x.Now) }</small>
+						<div style="display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap">
+							<small>{ c.IndexingDetail(x.Now) }</small>
+							if x.SkipCSRF != "" && c.CanSkip() {
+								@skipCatalogButton(x.SkipCSRF, c, "/")
+							}
+						</div>
 					</li>
 				}
 				if len(x.Next) > 0 {
 					<li style="padding: 10px 0; border-bottom: 1px solid var(--border)">
 						<small><strong>Next:</strong> { strings.Join(x.Next, ", ") }</small>
+						if x.SkipCSRF != "" {
+							<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px">
+								for _, c := range x.Waiting {
+									if c.CanSkip() {
+										@skipCatalogButton(x.SkipCSRF, c, "/")
+									}
+								}
+							</div>
+						}
 					</li>
 				}
 				for _, s := range x.Scans {

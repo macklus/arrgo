@@ -49,6 +49,7 @@ func (s *Server) dashboard(c *echo.Context) error {
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
 	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
 	d.Indexing = s.indexingNow(ctx)
+	d.Indexing.SkipCSRF = s.skipCSRF(c)
 	d.Calendar = views.CalendarView{Today: today, Month: month,
 		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), true, "")}
 	s.calendarControls(c, &d.Calendar, "/", month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), month.Format("January 2006"))
@@ -100,7 +101,17 @@ func (s *Server) setupTasks(ctx context.Context, roots, items bool) []views.Setu
 
 // indexing refreshes the home page's section of the catalogs being indexed.
 func (s *Server) indexing(c *echo.Context) error {
-	return render(c, http.StatusOK, views.IndexingSection(s.indexingNow(c.Request().Context())))
+	x := s.indexingNow(c.Request().Context())
+	x.SkipCSRF = s.skipCSRF(c)
+	return render(c, http.StatusOK, views.IndexingSection(x))
+}
+
+// skipCSRF is the CSRF token of the home page's Skip buttons, for administrators only.
+func (s *Server) skipCSRF(c *echo.Context) string {
+	if p := s.page(c, ""); p.Can("admin") {
+		return p.CSRF
+	}
+	return ""
 }
 
 // catalogsWorking lists the local catalogs with a run going on (indexing, importing,
@@ -122,6 +133,7 @@ func (s *Server) catalogsWorking(ctx context.Context) views.Indexing {
 		for _, c := range next {
 			x.Next = append(x.Next, c.Label+" ("+c.TaskLabel()+")")
 		}
+		x.Waiting = next
 	}
 	return x
 }

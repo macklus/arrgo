@@ -1239,3 +1239,15 @@ run releases the indexing turn before its automatic backup/upload. The same cata
 runs twice at once (`catalogs.running`), so it is not backed up while it is written. A backup
 waiting shows "Waiting for another backup to finish".
 
+## 2026-12-28 — Skip a catalog's indexing or update
+
+Decision: `App.SkipCatalog(prov)` cancels the run's own context (`catalogs.cancels`, one per
+run, child of the app context), so the run stops exactly as at a shutdown (partial data kept,
+no error set). Only indexing and updating runs, running or waiting their turn; backups, imports
+and uploads are refused (an import cut halfway is not worth offering). `catalog.<prov>.skipped`
+(unix time) is set; `resumeCatalogs` does not restart a skipped first indexing, `updateCatalogs`
+waits `Every` after the skip; any non-backup start clears it. The postponed library scan runs
+after a skip (checked against the app context, not the run's). Admin route
+`POST /settings/providers/:prov/skip` (`back=/` returns to the home page); buttons on the home
+page (running and waiting catalogs, admins only: `Indexing.SkipCSRF`) and in `CatalogStatus`.
+

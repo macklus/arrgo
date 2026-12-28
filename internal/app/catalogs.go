@@ -87,13 +87,52 @@ func catalogKey(prov, name string) string { return settingCatalogPrefix + prov +
 type catalogRunner struct {
 	mu       sync.Mutex
 	running  map[string]time.Time
-	phase    map[string]string            // what a running sync is doing, when it says
-	progress map[string]metanode.Progress // how far a running sync went
-	turn     chan struct{}                // held by the catalog indexing, updating or importing now: one at a time
-	backups  chan struct{}                // held by the catalog being backed up now: one at a time
-	counts   map[string]catalogCount      // cached title counts (catalogItems)
-	uploads  map[string]catalogUpload     // uploads to GitHub in progress
-	task     map[string]string            // what a run does, for the pages: catalogTask*
+	phase    map[string]string             // what a running sync is doing, when it says
+	progress map[string]metanode.Progress  // how far a running sync went
+	turn     chan struct{}                 // held by the catalog indexing, updating or importing now: one at a time
+	backups  chan struct{}                 // held by the catalog being backed up now: one at a time
+	counts   map[string]catalogCount       // cached title counts (catalogItems)
+	uploads  map[string]catalogUpload      // uploads to GitHub in progress
+	task     map[string]string             // what a run does, for the pages: catalogTask*
+	cancels  map[string]context.CancelFunc // stop a run (SkipCatalog)
+}
+
+// SkipCatalog stops the indexing or update of a catalog, running or waiting its turn, and
+// remembers it: a first indexing is not started again by itself (at start-up) and an update
+// waits for the next scheduled one after a full interval. Start (Update now) runs it again.
+// What was stored so far is kept: an interrupted TMDB indexing continues from there.
+func (a *App) SkipCatalog(prov string) error {
+	a.catalogs.mu.Lock()
+	cancel, ok := a.catalogs.cancels[prov]
+	task := a.catalogs.task[prov]
+	a.catalogs.mu.Unlock()
+	if !ok {
+		return errors.New("it is not running")
+	}
+	if task != catalogTaskIndexing && task != catalogTaskUpdating {
+		return errors.New("only an indexing or an update can be skipped, not " + ifEmpty(task, "this run"))
+	}
+	_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "skipped"), strconv.FormatInt(time.Now().Unix(), 10))
+	a.Log.Info("catalog run skipped", "provider", prov, "task", task)
+	cancel()
+	return nil
+}
+
+func ifEmpty(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+// catalogSkipped is when an admin last skipped a catalog's run (zero = not skipped since its
+// last start).
+func (a *App) catalogSkipped(ctx context.Context, prov string) time.Time {
+	at, _ := strconv.ParseInt(a.Repo.Setting(ctx, catalogKey(prov, "skipped"), ""), 10, 64)
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(at, 0)
 }
 
 // What a catalog run is doing, as the home page names it.
@@ -308,7 +347,20 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		return errors.New("it is already running")
 	}
 	a.catalogs.running[prov] = time.Now()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	runCtx, cancelRun := context.WithCancel(parent)
+	if a.catalogs.cancels == nil {
+		a.catalogs.cancels = map[string]context.CancelFunc{}
+	}
+	a.catalogs.cancels[prov] = cancelRun
 	a.catalogs.mu.Unlock()
+	if !run.backup {
+		// Started again (by hand, or by the schedule once the skip is old enough).
+		_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "skipped"), "")
+	}
 	switch {
 	case run.backup:
 		a.setCatalogTask(prov, catalogTaskBackingUp)
@@ -327,10 +379,8 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		prebuilt = false // the debug mode indexes a few titles from the provider itself
 	}
 	go func() {
-		ctx := a.ctx
-		if ctx == nil {
-			ctx = context.Background()
-		}
+		defer cancelRun()
+		ctx := runCtx
 		// Asked at every record: turning the debug mode on stops a sync already running.
 		ctx = metanode.WithLimit(ctx, func() int { return a.Repo.DebugLimit(context.Background()) })
 		ctx = metanode.WithProgress(ctx, func(p metanode.Progress) { a.setCatalogProgress(prov, p) })
@@ -340,11 +390,12 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			delete(a.catalogs.running, prov)
 			delete(a.catalogs.counts, prov) // the sync changed what it holds
 			delete(a.catalogs.task, prov)
+			delete(a.catalogs.cancels, prov)
 			a.catalogs.mu.Unlock()
 			// The library folders a scan postponed for this catalog are scanned now (a
-			// failed first indexing ends the wait too, as in the setup).
-			if a.Scanner != nil && ctx.Err() == nil {
-				go a.Scanner.ScanPostponed(ctx)
+			// failed or skipped first indexing ends the wait too, as in the setup).
+			if a.Scanner != nil && parent.Err() == nil {
+				go a.Scanner.ScanPostponed(parent)
 			}
 		}()
 		defer a.setCatalogPhase(prov, "")
@@ -500,8 +551,9 @@ func (a *App) resumeCatalogs(ctx context.Context) {
 		db := a.MetaDBs[d.Provider]
 		first := a.Repo.Setting(ctx, catalogKey(d.Provider, "first"), "")
 		if db == nil || first == "" || !a.CatalogEnabled(d.Provider) || db.State(ctx, "last_sync") != "" ||
-			a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") != "" || a.catalogRunning(d.Provider) {
-			continue
+			a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") != "" || a.catalogRunning(d.Provider) ||
+			!a.catalogSkipped(ctx, d.Provider).IsZero() {
+			continue // skipped by an admin: started again by hand
 		}
 		start := a.StartCatalog
 		if first == "prebuilt" && d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
@@ -563,7 +615,9 @@ func (a *App) updateCatalogs(ctx context.Context) {
 				continue
 			}
 			last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
-			if last > 0 && time.Since(time.Unix(last, 0)) >= d.Every && a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") == "" {
+			skipped := a.catalogSkipped(ctx, d.Provider)
+			if last > 0 && time.Since(time.Unix(last, 0)) >= d.Every && a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") == "" &&
+				(skipped.IsZero() || time.Since(skipped) >= d.Every) {
 				_ = a.StartCatalog(d.Provider)
 			}
 		}
@@ -679,7 +733,8 @@ func (a *App) catalogItems(ctx context.Context, prov string, db *metadb.DB, last
 // catalogView describes one catalog for the web pages.
 func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapshot) views.Catalog {
 	c := views.Catalog{Provider: d.Provider, Label: d.Label, About: d.About, Download: d.Download, Disk: d.Disk,
-		NeedsKey: d.NeedsKey, Live: d.Live, Enabled: a.CatalogEnabled(d.Provider), Error: a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "")}
+		NeedsKey: d.NeedsKey, Live: d.Live, Enabled: a.CatalogEnabled(d.Provider), Error: a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), ""),
+		Skipped: a.catalogSkipped(ctx, d.Provider)}
 	var kinds []string
 	for _, k := range d.Kinds {
 		kinds = append(kinds, string(k))

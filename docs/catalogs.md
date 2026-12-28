@@ -19,7 +19,16 @@ each kind waits until its catalog's first indexing ends.
 While a catalog is at work, the **home page** (section **Working on…**) shows it with what it is
 doing — *indexing*, *updating*, *importing*, *backing up* or *uploading to GitHub* — and a
 progress bar. One waiting for another catalog's turn is listed under **Next:** with what it will
-do, e.g. *MusicBrainz (backing up)*. The bar shows the share done and
+do, e.g. *MusicBrainz (backing up)*.
+
+**Skip** (administrators, on the home page and in the catalog's panel) stops an indexing or an
+update, running or waiting its turn; backups, imports and uploads cannot be skipped. What was
+stored so far is kept (an interrupted TMDB indexing continues from there). A skipped first
+indexing does not start again by itself, not even when arrgo restarts: **Start first indexing**
+runs it. A skipped update waits a full interval (a day for most catalogs) before the schedule
+runs it again, or **Update now** runs it at once. The panel says when it was skipped.
+
+The bar shows the share done and
 left, the step (IMDb reads three dataset files and then writes the series: "Step 2 of 4"), and an
 estimate of the time left from the pace so far. Dumps (IMDb, MusicBrainz, Open Library) count the
 bytes read, TMDB the titles fetched, the Retro games catalog its platforms; TVmaze and AniList do

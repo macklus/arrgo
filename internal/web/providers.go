@@ -29,6 +29,8 @@ type CatalogService interface {
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
 	StartCatalog(prov string) error
 	StartCatalogPrebuilt(prov string) error
+	// SkipCatalog stops a catalog's indexing or update, running or waiting its turn.
+	SkipCatalog(prov string) error
 	// SaveLive switches a live provider on or off and stores its fields (nil keeps them).
 	SaveLive(ctx context.Context, prov string, enabled bool, fields map[string]string) error
 }
@@ -40,6 +42,7 @@ func (s *Server) providerRoutes(admin *echo.Group) {
 	admin.POST("/providers/:prov/connect", s.providersConnect)
 	admin.POST("/providers/:prov/disconnect", s.providersDisconnect)
 	admin.POST("/providers/:prov/start", s.providersStart)
+	admin.POST("/providers/:prov/skip", s.providersSkip)
 	admin.POST("/providers/:prov/local", s.providersLocal)
 	admin.POST("/providers/:prov/prebuilt", s.providersPrebuilt)
 	admin.GET("/providers/:prov/status", s.providersStatus)
@@ -193,6 +196,24 @@ func (s *Server) providersStart(c *echo.Context) error {
 	}
 	s.Log.Info("catalog indexing started", "provider", prov, "by", currentUser(c).Username)
 	return s.redirect(c, providerPanel(prov), "Indexing started in the background.")
+}
+
+// providersSkip stops a catalog's indexing or update, from the home page or its panel.
+func (s *Server) providersSkip(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	prov := c.Param("prov")
+	back := providerPanel(prov)
+	if c.FormValue("back") == "/" {
+		back = "/"
+	}
+	if err := cs.SkipCatalog(prov); err != nil {
+		return s.redirect(c, back, "Not skipped: "+err.Error()+".")
+	}
+	s.Log.Info("catalog run skipped", "provider", prov, "by", currentUser(c).Username)
+	return s.redirect(c, back, "Skipped: it stopped and keeps what it stored so far.")
 }
 
 // providersPrebuilt enables a catalog and installs its prebuilt database.

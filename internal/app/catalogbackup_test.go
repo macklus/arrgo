@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -284,4 +285,85 @@ func TestCatalogBackupShownOnHome(t *testing.T) {
 	if acts := a.CatalogActivity(ctx); len(acts) != 0 {
 		t.Fatalf("still shown after the backup: %+v", acts)
 	}
+}
+
+// An admin skips a catalog's indexing, here while it waits for its turn: it stops, is not
+// started again at start-up, and Start runs it again. A backup cannot be skipped.
+func TestSkipCatalog(t *testing.T) {
+	dumps := metanodetest.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := testConfig(t)
+	c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+	c.Backup.CatalogDir = t.TempDir()
+	a, err := New(ctx, c, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx = ctx
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, map[string]string{"albums_only": "true"})
+	if err := a.SkipCatalog("musicbrainz"); err == nil {
+		t.Fatal("skipped a catalog that is not running")
+	}
+	indexing := a.turnChan(false)
+	indexing <- struct{}{} // another catalog indexes
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SkipCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	<-indexing
+	if a.MetaDBs["musicbrainz"].State(ctx, "last_sync") != "" {
+		t.Fatal("the skipped indexing ran")
+	}
+	if a.catalogSkipped(ctx, "musicbrainz").IsZero() {
+		t.Fatal("the skip is not remembered")
+	}
+	a.resumeCatalogs(ctx)
+	if a.catalogRunning("musicbrainz") {
+		t.Fatal("a skipped first indexing started again at start-up")
+	}
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	if a.MetaDBs["musicbrainz"].State(ctx, "last_sync") == "" || !a.catalogSkipped(ctx, "musicbrainz").IsZero() {
+		t.Fatal("Start did not index it again")
+	}
+
+	// A skipped update waits a full interval before the schedule runs it again.
+	old := strconv.FormatInt(time.Now().AddDate(0, 0, -30).Unix(), 10)
+	_ = a.MetaDBs["musicbrainz"].SetState(ctx, "last_sync", old)
+	_ = a.Repo.SetSetting(ctx, catalogKey("musicbrainz", "skipped"), strconv.FormatInt(time.Now().Unix(), 10))
+	a.updateCatalogs(ctx)
+	if a.catalogRunning("musicbrainz") {
+		t.Fatal("the schedule ran a just skipped update")
+	}
+	_ = a.Repo.SetSetting(ctx, catalogKey("musicbrainz", "skipped"), old)
+	a.updateCatalogs(ctx)
+	if !a.catalogSkipped(ctx, "musicbrainz").IsZero() { // starting it clears the skip
+		t.Fatalf("the schedule never runs a skipped update again (error %q)", a.Repo.Setting(ctx, catalogKey("musicbrainz", "error"), ""))
+	}
+	waitCatalog(t, a, "musicbrainz")
+
+	backups := a.turnChan(true)
+	backups <- struct{}{} // another catalog is backed up: this one waits
+	if err := a.BackUpCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for acts := a.CatalogActivity(ctx); len(acts) == 0 || acts[0].Task != catalogTaskBackingUp; acts = a.CatalogActivity(ctx) {
+		if time.Now().After(deadline) {
+			t.Fatalf("backup not started: %+v", acts)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := a.SkipCatalog("musicbrainz"); err == nil || !strings.Contains(err.Error(), "backing up") {
+		t.Fatalf("skipped a backup: %v", err)
+	}
+	<-backups
+	waitCatalog(t, a, "musicbrainz")
 }

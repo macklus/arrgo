@@ -44,3 +44,23 @@ func TestIndexingSection(t *testing.T) {
 		t.Errorf("%d bars, want only the running catalog's", n)
 	}
 }
+
+// A catalog's panel offers Skip while it indexes or updates, and says it was skipped after.
+func TestCatalogStatusSkip(t *testing.T) {
+	p := Page{CSRF: "tok"}
+	var b strings.Builder
+	CatalogStatus(p, Catalog{Provider: "imdb", Label: "IMDb", Running: true, Task: "indexing", Enabled: true}).Render(context.Background(), &b)
+	if !strings.Contains(b.String(), `action="/settings/providers/imdb/skip"`) || !strings.Contains(b.String(), `value="tok"`) {
+		t.Fatalf("running: %s", b.String())
+	}
+	b.Reset()
+	CatalogStatus(p, Catalog{Provider: "imdb", Label: "IMDb", Running: true, Task: "backing up", Enabled: true}).Render(context.Background(), &b)
+	if strings.Contains(b.String(), "/skip") {
+		t.Fatal("Skip offered on a backup")
+	}
+	b.Reset()
+	CatalogStatus(p, Catalog{Provider: "imdb", Label: "IMDb", Enabled: true, Skipped: time.Now()}).Render(context.Background(), &b)
+	if !strings.Contains(b.String(), "You skipped its indexing") || !strings.Contains(b.String(), "Start first indexing") {
+		t.Fatalf("skipped: %s", b.String())
+	}
+}

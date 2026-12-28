@@ -178,3 +178,52 @@ func TestSetupProgress(t *testing.T) {
 		t.Fatalf("after the setup: %d", resp.StatusCode)
 	}
 }
+
+func (f *fakeCatalogs) SkipCatalog(prov string) error {
+	f.calls = append(f.calls, "skip "+prov)
+	return nil
+}
+
+// The home page offers administrators a Skip button on a catalog indexing or updating (running
+// or waiting its turn), not on a backup; other users get none.
+func TestHomeSkipCatalog(t *testing.T) {
+	a := testDB(t)
+	cs := &fakeCatalogs{enabled: map[string]bool{}, working: []views.Catalog{
+		{Provider: "imdb", Label: "IMDb", Running: true, Task: "updating", Fraction: 0.5},
+		{Provider: "tmdb", Label: "TMDB", Running: true, Waiting: true, Task: "indexing", Fraction: -1},
+		{Provider: "musicbrainz", Label: "MusicBrainz", Running: true, Waiting: true, Task: "backing up", Fraction: -1},
+	}}
+	ts := newTS(t, New(Options{App: a, Version: "test", Log: quietLog(), Backend: &Backend{Catalogs: cs}}))
+	createUser(t, a, "admin", "admin password", "admin")
+	createUser(t, a, "alice", "alice password", "user")
+	admin := newBrowser(t, ts.URL)
+	admin.login("admin", "admin password")
+	for _, path := range []string{"/ui/dashboard", "/ui/indexing"} {
+		_, body := admin.get(path)
+		for _, want := range []string{`action="/settings/providers/imdb/skip"`, `action="/settings/providers/tmdb/skip"`, "Skip TMDB"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s lacks %q: %s", path, want, body)
+			}
+		}
+		if strings.Contains(body, "/settings/providers/musicbrainz/skip") {
+			t.Fatalf("%s offers to skip a backup", path)
+		}
+	}
+	user := newBrowser(t, ts.URL)
+	user.login("alice", "alice password")
+	if _, body := user.get("/ui/dashboard"); strings.Contains(body, "/skip") {
+		t.Fatal("a user is offered Skip")
+	}
+	tok := admin.csrf("/")
+	resp, _ := admin.post("/settings/providers/imdb/skip", url.Values{"_csrf": {tok}, "back": {"/"}})
+	if resp.Header.Get("Location") != "/" || !slices.Equal(cs.calls, []string{"skip imdb"}) {
+		t.Fatalf("skip from home → %q, calls %v", resp.Header.Get("Location"), cs.calls)
+	}
+	resp, _ = admin.post("/settings/providers/tmdb/skip", url.Values{"_csrf": {tok}})
+	if !strings.HasPrefix(resp.Header.Get("Location"), "/settings/providers?p=tmdb") {
+		t.Fatalf("skip from the panel → %q", resp.Header.Get("Location"))
+	}
+	if resp, _ := user.post("/settings/providers/imdb/skip", url.Values{"_csrf": {user.csrf("/")}}); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a user skipped: %d", resp.StatusCode)
+	}
+}
