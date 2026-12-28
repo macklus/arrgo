@@ -90,11 +90,18 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 	resp, err := hc.Do(req)
 	err = fetch.RedactErr(err)
 	if err != nil {
+		// A timeout or a cut connection; not when the caller gave up.
+		if ctx.Err() == nil {
+			err = &core.TemporaryError{Err: err}
+		}
 		return fmt.Errorf("tmdb %s: %w", path, err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
+		if ctx.Err() == nil {
+			err = &core.TemporaryError{Err: err}
+		}
 		return fmt.Errorf("tmdb %s: %w", path, err)
 	}
 	switch {
@@ -102,6 +109,8 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 		return fmt.Errorf("tmdb %s: %w", path, core.ErrNotFound)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return &core.RetryAfterError{After: core.RetryAfter(resp.Header.Get("Retry-After"), time.Second), Err: fmt.Errorf("tmdb rate limit")}
+	case resp.StatusCode >= 500:
+		return fmt.Errorf("tmdb %s: %w", path, &core.TemporaryError{Err: fmt.Errorf("HTTP %d", resp.StatusCode)})
 	case resp.StatusCode >= 400:
 		return fmt.Errorf("tmdb %s: HTTP %d", path, resp.StatusCode)
 	}

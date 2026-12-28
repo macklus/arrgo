@@ -55,7 +55,11 @@ To connect a provider, click its tile:
      one API call: 5 keeps about 5% of the titles and takes minutes instead of hours. arrgo asks 16
      titles at a time and 36 a second, 10% below TMDB's limit ("somewhere in the 40 requests per
      second range", with up to 20 connections); when TMDB still answers *too many requests* every
-     request waits the time it asks. With a limit per second, the whole catalog (well over a
+     request waits the time it asks. A title whose request times out or gets a server error is
+     asked again up to 4 times (after 2, 4, 8 and 16 seconds); one still failing is skipped with a
+     warning in the log, and the run goes on (it is fetched again the next time it changes at
+     TMDB). Only when 50 titles in a row fail (TMDB down), or TMDB refuses the key, does the run
+     stop with the error. With a limit per second, the whole catalog (well over a
      million titles) still takes about 10 hours; the minimum popularity is what makes it short.
    - MusicBrainz: **Only albums and EPs** (off = everything, `catalog.musicbrainz_types`).
    - Open Library: **Only books with a cover** (off = everything, `catalog.openlibrary_require_cover`);

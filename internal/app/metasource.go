@@ -30,6 +30,6 @@ func (a *App) metaSource(prov string, ol *openlibrary.Client) metanode.Source {
 		return &metanode.IMDbSource{DatasetURL: m.IMDb.DatasetURL, WikidataURL: m.IMDb.WikidataURL, MinVotes: m.IMDb.MinVotes,
 			MaxItems: m.IMDb.MaxItems, Log: a.Log}
 	default:
-		return &metanode.TMDBSource{TMDB: a.TMDB, ExportURL: m.TMDB.ExportURL, MinPopularity: m.TMDB.MinPopularity, MaxItems: m.TMDB.MaxItems}
+		return &metanode.TMDBSource{TMDB: a.TMDB, ExportURL: m.TMDB.ExportURL, MinPopularity: m.TMDB.MinPopularity, MaxItems: m.TMDB.MaxItems, Log: a.Log}
 	}
 }

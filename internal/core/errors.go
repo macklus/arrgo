@@ -14,6 +14,19 @@ var ErrUnsupported = errors.New("unsupported operation")
 // ErrNotFound is returned when something does not exist.
 var ErrNotFound = errors.New("not found")
 
+// TemporaryError is a failure that may not happen again: a timeout, a connection cut, a
+// server error. Callers may try again after a while.
+type TemporaryError struct{ Err error }
+
+func (e *TemporaryError) Error() string { return e.Err.Error() }
+func (e *TemporaryError) Unwrap() error { return e.Err }
+
+// IsTemporary reports whether err is (or wraps) a TemporaryError.
+func IsTemporary(err error) bool {
+	var t *TemporaryError
+	return errors.As(err, &t)
+}
+
 // RetryAfterError asks the caller to wait before trying again
 // (HTTP Retry-After, Telegram FloodWait).
 type RetryAfterError struct {

@@ -3,6 +3,8 @@ package metanode
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -28,6 +30,7 @@ type TMDBSource struct {
 	// TMDBWorkers).
 	Rate    float64
 	Workers int
+	Log     *slog.Logger // titles skipped after their retries (nil = not logged)
 }
 
 func (s *TMDBSource) Provider() string        { return "tmdb" }
@@ -90,6 +93,16 @@ const (
 	TMDBWorkers   = 16                     // requests at a time (TMDB allows 20 connections)
 )
 
+// A title whose request fails for a passing reason (a timeout, a server error) is asked again
+// after tmdbRetryWait, doubling each time, up to tmdbRetries times; then it is skipped with a
+// warning and the run goes on. tmdbMaxFailedInARow skipped in a row mean TMDB itself is
+// failing: the run stops with the error.
+var (
+	tmdbRetries         = 4
+	tmdbRetryWait       = 2 * time.Second
+	tmdbMaxFailedInARow = 50
+)
+
 type tmdbResult struct {
 	id  string
 	e   *core.Entity
@@ -150,11 +163,20 @@ func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k 
 			for id := range jobs {
 				var e *core.Entity
 				var err error
-				for try := 0; ; try++ {
+				for try, temp := 0, 0; ; try++ {
 					if err = wait(ctx); err != nil {
 						break
 					}
 					e, err = client.Get(ctx, k, id)
+					if core.IsTemporary(err) && temp < tmdbRetries {
+						// Only this request waits: the others are not failing.
+						select {
+						case <-ctx.Done():
+						case <-time.After(tmdbRetryWait << temp):
+						}
+						temp++
+						continue
+					}
 					var ra *core.RetryAfterError
 					if !errors.As(err, &ra) || try == 5 {
 						break
@@ -190,7 +212,7 @@ func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k 
 
 	b := newBatcher(db, now)
 	var failed error
-	done := 0
+	done, skipped, inARow := 0, 0, 0
 	for r := range results {
 		if failed != nil {
 			continue // draining after an error
@@ -203,6 +225,19 @@ func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k 
 		switch {
 		case errors.Is(r.err, core.ErrNotFound):
 			err = b.add(ctx, metadb.Record{Kind: k, ID: r.id, Deleted: true})
+		case core.IsTemporary(r.err) && ctx.Err() == nil:
+			// Still failing after its retries: skipped, unless TMDB fails for every title.
+			skipped++
+			if inARow++; inARow >= tmdbMaxFailedInARow {
+				err = fmt.Errorf("%d titles in a row failed, TMDB may be down: %w", inARow, r.err)
+			} else if s.Log != nil {
+				s.Log.Warn("tmdb catalog: title skipped after its retries", "kind", k, "id", r.id, "err", r.err)
+			}
+			if err != nil {
+				failed = err
+				cancel()
+			}
+			continue
 		case r.err != nil:
 			err = r.err
 		default:
@@ -212,6 +247,7 @@ func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k 
 			}
 			err = b.add(ctx, metadb.Record{Kind: k, ID: r.id, Popularity: pop, Entity: r.e})
 		}
+		inARow = 0
 		if err != nil {
 			failed = err
 			cancel()
@@ -226,6 +262,9 @@ func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k 
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if skipped > 0 && s.Log != nil {
+		s.Log.Warn("tmdb catalog: titles skipped after their retries; they are asked again when they next change", "kind", k, "skipped", skipped)
 	}
 	return b.flush(ctx)
 }

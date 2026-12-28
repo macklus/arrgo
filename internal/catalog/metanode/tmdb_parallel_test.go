@@ -3,6 +3,8 @@ package metanode
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,4 +103,69 @@ func TestTMDBFetchParallel(t *testing.T) {
 		}
 	}
 	t.Fatal("no pause after the 429")
+}
+
+// A title whose request times out or gets a server error is asked again; one that keeps
+// failing is skipped and the run goes on. TMDB failing for every title, or a permanent error
+// (a bad key), stops the run.
+func TestTMDBFetchRetriesPassingFailures(t *testing.T) {
+	defer func(r int, w time.Duration, n int) { tmdbRetries, tmdbRetryWait, tmdbMaxFailedInARow = r, w, n }(tmdbRetries, tmdbRetryWait, tmdbMaxFailedInARow)
+	tmdbRetries, tmdbRetryWait, tmdbMaxFailedInARow = 3, time.Millisecond, 5
+
+	var mu sync.Mutex
+	asked := map[string]int{}
+	down, badKey := false, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Path, "/movie/")
+		mu.Lock()
+		asked[id]++
+		n := asked[id]
+		mu.Unlock()
+		switch {
+		case badKey:
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		case down, id == "4": // title 4 always fails
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		case id == "2" && n == 1: // title 2 times out once
+			time.Sleep(300 * time.Millisecond)
+		case id == "3" && n <= 2: // title 3 fails twice
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintf(w, `{"id":%s,"title":"Title %s","release_date":"2020-01-01"}`, id, id)
+	}))
+	defer srv.Close()
+	client := &tmdb.Client{BaseURL: srv.URL, Key: func() string { return "k" }, HTTP: &http.Client{Timeout: 100 * time.Millisecond}}
+	src := &TMDBSource{TMDB: client, Rate: 1000, Workers: 2, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ids := []string{"1", "2", "3", "4", "5"}
+	pops := map[string]float64{"1": 1, "2": 1, "3": 1, "4": 1, "5": 1}
+
+	db := openMeta(t)
+	if err := src.fetch(context.Background(), db, time.Now(), core.KindMovie, ids, pops); err != nil {
+		t.Fatalf("one failing title stopped the run: %v", err)
+	}
+	if c := db.Count(context.Background()); c[core.KindMovie] != 4 {
+		t.Fatalf("stored %v, want 4 (title 4 skipped)", c)
+	}
+	mu.Lock()
+	if asked["2"] != 2 || asked["3"] != 3 || asked["4"] != 4 {
+		t.Fatalf("asked %v (title 2 twice, 3 three times, 4 once and its 3 retries)", asked)
+	}
+	mu.Unlock()
+
+	down = true
+	var many []string
+	for i := 10; i < 30; i++ {
+		many = append(many, fmt.Sprint(i))
+	}
+	if err := src.fetch(context.Background(), openMeta(t), time.Now(), core.KindMovie, many, nil); err == nil || !strings.Contains(err.Error(), "in a row") {
+		t.Fatalf("TMDB down: %v", err)
+	}
+
+	down, badKey = false, true
+	if err := src.fetch(context.Background(), openMeta(t), time.Now(), core.KindMovie, []string{"40", "41"}, nil); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("bad key: %v", err)
+	}
 }
