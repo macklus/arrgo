@@ -252,3 +252,9 @@ a.ext:hover { color: var(--accent); }
 /* Add pages: the live results of the search, as under the header search box. */
 .add-live { padding: 6px; margin-bottom: 16px; }
 .add-live:empty { display: none; }
+
+/* Add forms: the destination (root folder and folder as one path). */
+.dest { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.dest-l { font-size: 13px; font-weight: 550; }
+.dest .fpath { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dest-info ul { margin: 4px 0; }

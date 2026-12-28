@@ -4,12 +4,17 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -120,38 +125,197 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// rootBrowse lists the folders inside a root folder for the add forms: an item already
-// downloaded is added with its folder, and its files imported. path is relative to the
-// root folder; fid names the form's folder field.
-func (s *Server) rootBrowse(c *echo.Context) error {
-	root, err := s.App.RootFolder(c.Request().Context(), formInt(c, "root_id"))
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "unknown root folder")
-	}
+// destBrowse is the destination browser of the add forms: the root folders of the kind
+// (when there are several), then the folders inside one. "Use" (destUse) makes a folder the
+// item's destination. fid names the form; named is where arrgo would put it by itself.
+func (s *Server) destBrowse(c *echo.Context) error {
+	ctx := c.Request().Context()
+	k := core.MediaKind(c.QueryParam("kind"))
 	fid := c.QueryParam("fid")
-	if fid == "" || strings.ContainsAny(fid, "\"<>' ") {
-		return echo.NewHTTPError(http.StatusBadRequest, "bad field")
+	if !k.Valid() || !validFID(fid) {
+		return echo.NewHTTPError(http.StatusBadRequest, "bad destination")
+	}
+	roots, _ := s.App.RootFolders(ctx, k)
+	v := views.DestListing{Kind: string(k), Field: fid, Named: c.QueryParam("named"), Several: len(roots) > 1}
+	var root *store.RootFolder
+	if id := queryInt(c, "root_id", 0); id > 0 {
+		for i := range roots {
+			if roots[i].ID == id {
+				root = &roots[i]
+			}
+		}
+	}
+	if root == nil && len(roots) == 1 {
+		root = &roots[0]
+	}
+	if root == nil || c.QueryParam("roots") == "1" && len(roots) > 1 {
+		for _, r := range roots {
+			v.Roots = append(v.Roots, views.FolderEntry{Name: r.Path, Path: strconv.FormatInt(r.ID, 10), Count: -1})
+		}
+		return render(c, http.StatusOK, views.DestFolderBrowser(v))
 	}
 	rel, ok := insideRoot(root.Path, c.QueryParam("path"))
 	if !ok {
 		rel = ""
 	}
 	l := listFolders(filepath.Join(root.Path, rel))
-	v := views.RootListing{Root: root.Path, Field: fid, RootID: root.ID}
+	v.Root, v.RootID, v.Note = root.Path, root.ID, l.Note
 	if r, ok := insideRoot(root.Path, strings.TrimPrefix(l.Path, root.Path)); ok {
 		v.Rel = r
 	}
 	if v.Rel != "" {
-		v.Parent = filepath.Dir(v.Rel)
-		if v.Parent == "." {
+		if v.Parent = filepath.Dir(v.Rel); v.Parent == "." {
 			v.Parent = ""
 		}
 	}
-	v.Note = l.Note
 	for _, d := range l.Dirs {
 		v.Dirs = append(v.Dirs, views.FolderEntry{Name: d.Name, Path: filepath.Join(v.Rel, d.Name), Count: d.Count})
 	}
-	return render(c, http.StatusOK, views.RootFolderBrowser(v))
+	return render(c, http.StatusOK, views.DestFolderBrowser(v))
+}
+
+// destUse makes a folder (inside a root folder of the kind) the destination of an add form,
+// or (path empty) goes back to the folder arrgo names. An existing folder is read: what it
+// holds is shown, and on the form added by hand its title, year and ids fill the fields left
+// empty.
+func (s *Server) destUse(c *echo.Context) error {
+	ctx := c.Request().Context()
+	k := core.MediaKind(c.QueryParam("kind"))
+	fid := c.QueryParam("fid")
+	if !k.Valid() || !validFID(fid) {
+		return echo.NewHTTPError(http.StatusBadRequest, "bad destination")
+	}
+	root, err := s.App.RootFolder(ctx, queryInt(c, "root_id", 0))
+	if err != nil || root.Kind != k {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown root folder")
+	}
+	rel, ok := insideRoot(root.Path, c.QueryParam("path"))
+	if !ok {
+		return echo.NewHTTPError(http.StatusBadRequest, "outside the root folder")
+	}
+	d := views.DestChoice{Field: fid, RootID: root.ID, Root: root.Path, Rel: rel, Named: c.QueryParam("named"), Hand: fid == "hand"}
+	if rel != "" {
+		d.Info = s.readFolder(k, filepath.Join(root.Path, rel))
+		// The hand form: fill only what was left empty.
+		for _, f := range []struct {
+			name string
+			set  *string
+		}{{"title", &d.Title}, {"year", &d.Year}, {"tmdb", &d.TMDB}, {"imdb", &d.IMDb}} {
+			if strings.TrimSpace(c.QueryParam(f.name)) != "" {
+				continue
+			}
+			switch f.name {
+			case "title":
+				*f.set = d.Info.Title
+			case "year":
+				if d.Info.Year > 0 {
+					*f.set = strconv.Itoa(d.Info.Year)
+				}
+			case "tmdb":
+				*f.set = d.Info.TMDB
+			case "imdb":
+				*f.set = d.Info.IMDb
+			}
+		}
+	}
+	return render(c, http.StatusOK, views.DestChosen(d))
+}
+
+// validFID is the id of an add form's destination ("hand", "0", "1"…).
+func validFID(fid string) bool {
+	if fid == "" || len(fid) > 20 {
+		return false
+	}
+	for _, r := range fid {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	reNFOIMDb = regexp.MustCompile(`\btt\d{6,9}\b`)
+	reNFOTMDB = regexp.MustCompile(`(?i)<tmdbid>\s*(\d+)\s*</tmdbid>|themoviedb\.org/(?:movie|tv)/(\d+)|<uniqueid[^>]*type="tmdb"[^>]*>\s*(\d+)`)
+)
+
+// readFolder says what an existing folder holds for an item of kind k: its media files (the
+// largest first), what their names and the folder say (title, year, quality) and the ids of
+// its tags and .nfo files. Three levels deep at most.
+func (s *Server) readFolder(k core.MediaKind, dir string) views.FolderInfo {
+	var info views.FolderInfo
+	h, err := s.B.Kinds.Get(k)
+	if err != nil {
+		return info
+	}
+	type file struct {
+		rel  string
+		size int64
+	}
+	var files []file
+	base := filepath.Base(dir)
+	_ = filepath.WalkDir(dir, func(path string, e os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, path)
+		if e.IsDir() {
+			if strings.Count(rel, string(filepath.Separator)) >= 3 || strings.HasPrefix(e.Name(), ".") && path != dir {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		fi, err := e.Info()
+		if err != nil {
+			return nil
+		}
+		if strings.EqualFold(filepath.Ext(e.Name()), ".nfo") && fi.Size() < 1<<20 {
+			if b, err := os.ReadFile(path); err == nil {
+				if m := reNFOIMDb.Find(b); m != nil && info.IMDb == "" {
+					info.IMDb = string(m)
+				}
+				if m := reNFOTMDB.FindSubmatch(b); m != nil && info.TMDB == "" {
+					for _, g := range m[1:] {
+						if len(g) > 0 {
+							info.TMDB = string(g)
+						}
+					}
+				}
+			}
+			return nil
+		}
+		if h.MediaFile(e.Name(), fi.Size()) {
+			files = append(files, file{rel, fi.Size()})
+			info.Size += fi.Size()
+		}
+		return nil
+	})
+	sort.Slice(files, func(i, j int) bool { return files[i].size > files[j].size })
+	info.Files = len(files)
+	for i, f := range files {
+		if i < 3 {
+			info.Names = append(info.Names, f.rel)
+		}
+	}
+	// What the names say: the folder's tag, then the largest file read within its folder.
+	if prov, id, ok := media.ParseIDTag(base); ok {
+		switch prov {
+		case "tmdb":
+			info.TMDB = id
+		case "imdb":
+			info.IMDb = id
+		}
+	}
+	if pp, ok := h.(core.PathParser); ok {
+		rel := base
+		if len(files) > 0 {
+			rel = filepath.Join(base, files[0].rel)
+		}
+		if p, ok := pp.ParsePath(rel); ok {
+			info.Title, info.Year, info.Quality = p.Title, p.Year, p.Quality
+		}
+	}
+	return info
 }
 
 // insideRoot cleans a path relative to a root folder ("" = the root folder itself); ok is

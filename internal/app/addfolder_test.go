@@ -58,15 +58,25 @@ func TestAddWithExistingFolder(t *testing.T) {
 	}
 	rid := fmt.Sprint(root)
 
-	if _, _, p := w.get("/movies/add"); !strings.Contains(p, `hx-get="/library/browse-root"`) || !strings.Contains(p, `name="path" id="path-hand"`) {
-		t.Fatalf("add form without the folder browser: %s", p)
+	if _, _, p := w.get("/movies/add"); !strings.Contains(p, `id="dest-hand"`) || !strings.Contains(p, "/library/browse-dest?") ||
+		!strings.Contains(p, `id="title-hand"`) {
+		t.Fatalf("add form without the destination: %s", p)
 	}
-	_, _, p := w.get("/library/browse-root?fid=path-hand&root_id=" + rid)
-	if !strings.Contains(p, "Heat (1995)") || !strings.Contains(p, `data-fill="path-hand" data-value="Heat (1995)"`) {
+	_, _, p := w.get("/library/browse-dest?kind=movie&fid=hand&root_id=" + rid)
+	if !strings.Contains(p, "Heat (1995)") || !strings.Contains(p, "/library/dest-use?") {
 		t.Fatalf("browse: %s", p)
 	}
-	if _, _, p := w.get("/library/browse-root?fid=path-hand&path=..%2F..&root_id=" + rid); strings.Contains(p, "Up one level") {
-		t.Fatalf("browsed outside the root folder: %s", p)
+	if code, _, _ := w.get("/library/dest-use?kind=movie&fid=hand&path=..%2F..&root_id=" + rid); code != http.StatusBadRequest {
+		t.Fatalf("a folder outside the root folder: %d", code)
+	}
+	// Chosen: what it holds is shown, the hand form's empty fields are filled, the
+	// destination is set.
+	_, _, p = w.get("/library/dest-use?kind=movie&fid=hand&title=&year=&path=" + url.QueryEscape("Heat (1995)") + "&root_id=" + rid)
+	for _, want := range []string{"1 file here", "Heat.1995.1080p.BluRay.x264-GRP.mkv", "Read as <strong>Heat</strong>", "Bluray-1080p",
+		`id="title-hand" required value="Heat" hx-swap-oob`, `id="year-hand"`, `id="path-hand" value="Heat (1995)" hx-swap-oob`} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("chosen folder lacks %q: %s", want, p)
+		}
 	}
 	if _, loc, _ := w.post("/movies/add", url.Values{"title": {"Heat"}, "year": {"1995"}, "root_id": {rid}, "path": {"../elsewhere"}, "monitored": {"on"}}); !strings.HasPrefix(loc, "/movies/add") {
 		t.Fatalf("a folder outside the root accepted: %q", loc)

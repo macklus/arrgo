@@ -1428,3 +1428,17 @@ read at all):
   local_title/local_language. The dataset state carries `|akas:<lang>`, so changing it imports
   again; a mirror without the file imports without them and tries next time.
 
+## 2026-12-28 — One destination on the add forms
+
+The add forms had a Root folder select and an "Its folder inside the root folder" field ("empty:
+arrgo names it"), which made adding something already on disk awkward. Now one Destination:
+hidden `root_id` + `path`, the full path shown (`destDefault`: root + the folder the kind's
+handler names, `LookupRow.Named` from `h.Folder`), and one Browse (`/library/browse-dest`: the
+kind's root folders when there are several, then inside one). Use calls `/library/dest-use`,
+which sets the hidden fields and the path shown out of band, closes the browser, and reads an
+existing folder (`readFolder`: media files three levels deep, largest first; ParsePath of the
+largest for title/year/quality; ids from the folder's tag and `.nfo` files); on the hand form it
+fills the title/year/tmdb/imdb inputs left empty (sent with hx-include). Folder naming itself was
+already configurable per kind (Settings → Root folders → Folder and file names, e.g.
+`{year}/{title} ({year})/…`); the destination links there.
+

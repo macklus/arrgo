@@ -256,8 +256,14 @@ func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
 		if err != nil && !errors.Is(err, catalog.ErrNotConfigured) {
 			f.Error = "Lookup failed: " + err.Error()
 		}
+		h, _ := s.B.Kinds.Get(k) // the folder arrgo would give each result (its naming)
 		for _, r := range res {
 			row := views.LookupRow{Entity: r}
+			if h != nil {
+				e := r
+				e.Kind = k
+				row.Named = h.Folder(e)
+			}
 			for prov, id := range r.IDs {
 				if existing, err := s.App.EntityByProviderID(ctx, k, prov, id); err == nil {
 					row.ExistingURL = entityURL(existing)

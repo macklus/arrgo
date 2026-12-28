@@ -37,6 +37,7 @@ type EntityDetail struct {
 // LookupRow is one metadata search result.
 type LookupRow struct {
 	Entity      core.Entity
+	Named       string // the folder arrgo would give it inside its root folder (its naming)
 	Key         string
 	ExistingURL string
 }
@@ -357,32 +358,12 @@ func monitorLabel(e core.Entity) string {
 	return "arrgo does not look for " + e.Title + ": click to look for it"
 }
 
-templ rootProfileFields(f AddForm, id string) {
+templ rootProfileFields(f AddForm, id, named string) {
+	@destinationField(f, id, named)
 	<p><label><input type="checkbox" name="monitored" checked/> Keep looking for it <small>(download it when it appears, and better copies later)</small></label></p>
 	<p><label><input type="checkbox" name="search" checked/> Search now</label></p>
 	<details class="advanced">
-	<summary>More options <small>(folder, quality, which episodes)</small></summary>
-	<p>
-		<label>
-			Root folder
-			<select name="root_id">
-				for _, r := range f.Roots {
-					<option value={ fmt.Sprint(r.ID) }>{ r.Path }</option>
-				}
-			</select>
-		</label>
-	</p>
-	<div class="addfolder">
-		<label>
-			Its folder inside the root folder <small>(optional)</small>
-			<span class="fpath">
-				<input name="path" id={ "path-" + id } placeholder="empty: arrgo names it" autocomplete="off"/>
-				<button type="button" hx-get="/library/browse-root" hx-include="closest form" hx-vals={ `{"fid":"path-` + id + `"}` } hx-target={ "#rfs-" + id }>Browse</button>
-			</span>
-			<span class="hint">Already downloaded? Choose its folder: what is in it is imported when it is added, before any search.</span>
-		</label>
-		<div id={ "rfs-" + id }></div>
-	</div>
+	<summary>More options <small>(quality, which episodes)</small></summary>
 	<p>
 		<label>
 			Quality profile
@@ -493,7 +474,7 @@ templ Add(p Page, f AddForm) {
 											@platformField(r.Entity, f.Platform)
 										}
 										<div class="row2">
-											@rootProfileFields(f, fmt.Sprint(i))
+											@rootProfileFields(f, fmt.Sprint(i), r.Named)
 										</div>
 										<p><button type="submit" class="primary">Add { DisplayTitle(r.Entity) }</button></p>
 									</form>
@@ -504,7 +485,7 @@ templ Add(p Page, f AddForm) {
 				</section>
 			}
 		} else {
-			<p>No metadata provider is configured for this kind (for movies and TV set a TMDB key in <a href="/settings/general">Settings → General</a>). You can still add it by hand.</p>
+			<p>No metadata provider is configured for this kind (for movies and TV connect IMDb or set a TMDB key in <a href="/settings/providers">Settings → Metadata providers</a>). You can still add it by hand.</p>
 		}
 		<details open?={ !f.MetaAvailable }>
 			<summary>Add by hand</summary>
@@ -519,47 +500,157 @@ templ Add(p Page, f AddForm) {
 				if f.Kind == "game" {
 					@platformField(core.Entity{}, f.Platform)
 				}
-				<p><label>Title <input name="title" required/></label></p>
-				<p><label>Year <input name="year" type="number" min="1880" max="2100"/></label></p>
+				<p>
+					<label>
+						Title
+						@handInput("title", "", "")
+					</label>
+				</p>
+				<p>
+					<label>
+						Year
+						@handInput("year", "", "")
+					</label>
+				</p>
 				if f.Kind == "movie" || f.Kind == "tv" {
-					<p><label>TMDB id (optional) <input name="tmdb"/></label></p>
-					<p><label>IMDb id (optional) <input name="imdb"/></label></p>
+					<p>
+					<label>
+						TMDB id (optional)
+						@handInput("tmdb", "", "")
+					</label>
+				</p>
+					<p>
+					<label>
+						IMDb id (optional)
+						@handInput("imdb", "", "")
+					</label>
+				</p>
 				}
-				@rootProfileFields(f, "hand")
+				@rootProfileFields(f, "hand", "")
 				<p><button type="submit">Add</button></p>
 			</form>
 		</details>
 	}
 }
 
-// RootFolderBrowser lists the folders inside a root folder; "Use" puts one in the add form's
-// folder field.
-templ RootFolderBrowser(l RootListing) {
+// handInput is a field of the form added by hand; oob replaces it with a value read from
+// the folder chosen as the destination.
+templ handInput(name, value string, oob string) {
+	switch name {
+		case "title":
+			<input name="title" id="title-hand" required value={ value } hx-swap-oob?={ oob != "" }/>
+		case "year":
+			<input name="year" id="year-hand" type="number" min="1880" max="2100" value={ value } hx-swap-oob?={ oob != "" }/>
+		default:
+			<input name={ name } id={ name + "-hand" } value={ value } hx-swap-oob?={ oob != "" }/>
+	}
+}
+
+// destinationField is where an added item goes: its root folder and its folder, shown as
+// one path. arrgo names the folder (Settings → Root folders → Folder and file names) unless
+// one is chosen with Browse: an existing folder is read, and imported when it is added.
+templ destinationField(f AddForm, id, named string) {
+	if len(f.Roots) > 0 {
+		<div class="dest">
+			<span class="dest-l">Destination</span>
+			<input type="hidden" name="root_id" id={ "rootid-" + id } value={ fmt.Sprint(f.Roots[0].ID) }/>
+			<input type="hidden" name="path" id={ "path-" + id } value=""/>
+			<span class="fpath">
+				<code class="path" id={ "dest-" + id }>{ destDefault(f.Roots[0].Path, named) }</code>
+				<button type="button" hx-get={ destBrowseURL(f.Kind, id, named, 0, "", true) } hx-target={ "#rfs-" + id }>Browse</button>
+			</span>
+			<span class="hint">
+				Named as <a href="/settings/roots">Settings → Root folders → Folder and file names</a> says.
+				Already have it? Browse to its folder: arrgo reads it, and imports what it holds when it is added, before any search.
+			</span>
+			<div id={ "rfs-" + id }></div>
+			<div id={ "destinfo-" + id }></div>
+		</div>
+	}
+}
+
+// destDefault is the destination arrgo gives an item by itself.
+func destDefault(root, named string) string {
+	if named == "" {
+		return root + "/… (named after the title)"
+	}
+	return root + "/" + named
+}
+
+func destBrowseURL(kind, fid, named string, rootID int64, rel string, roots bool) string {
+	v := url.Values{"kind": {kind}, "fid": {fid}, "named": {named}, "path": {rel}}
+	if rootID > 0 {
+		v.Set("root_id", fmt.Sprint(rootID))
+	}
+	if roots {
+		v.Set("roots", "1")
+	}
+	return "/library/browse-dest?" + v.Encode()
+}
+
+func destUseURL(kind, fid, named string, rootID int64, rel string) string {
+	return "/library/dest-use?" + url.Values{"kind": {kind}, "fid": {fid}, "named": {named}, "root_id": {fmt.Sprint(rootID)}, "path": {rel}}.Encode()
+}
+
+// DestListing is a step of the destination browser: the root folders of the kind, or the
+// folders inside one.
+type DestListing struct {
+	Kind, Field, Named string
+	Several            bool          // the kind has several root folders
+	Roots              []FolderEntry // the root folders (Path is the id) when choosing one
+	Root               string
+	RootID             int64
+	Rel, Parent        string
+	Dirs               []FolderEntry
+	Note               string
+}
+
+// DestFolderBrowser lists the root folders of the kind, or the folders inside one: open
+// one, Use one, or let arrgo name it.
+templ DestFolderBrowser(l DestListing) {
+	{{ target := "#rfs-" + l.Field }}
+	{{ hand := ifElse(l.Field == "hand", "#title-hand, #year-hand, #tmdb-hand, #imdb-hand", "") }}
 	<div class="fs">
 		<div class="fs-h">
-			if l.Rel != "" {
-				<button type="button" aria-label="Up one level" hx-get={ l.browseRootURL(l.Parent) } hx-target="closest div[id^=rfs-]">..</button>
-			}
-			<code>{ l.Root }/{ l.Rel }</code>
-			if l.Rel != "" {
-				<button type="button" class="primary" data-fill={ l.Field } data-value={ l.Rel } data-remove-closest=".fs">Use this folder</button>
+			if l.Roots != nil {
+				<strong>Root folders</strong>
+			} else {
+				if l.Rel != "" {
+					<button type="button" aria-label="Up one level" hx-get={ destBrowseURL(l.Kind, l.Field, l.Named, l.RootID, l.Parent, false) } hx-target={ target }>..</button>
+				} else if l.Several {
+					<button type="button" aria-label="Back to the root folders" hx-get={ destBrowseURL(l.Kind, l.Field, l.Named, 0, "", true) } hx-target={ target }>..</button>
+				}
+				<code class="path">{ l.Root }/{ l.Rel }</code>
+				if l.Rel != "" {
+					<button type="button" class="primary" hx-get={ destUseURL(l.Kind, l.Field, l.Named, l.RootID, l.Rel) } hx-include={ hand } hx-target={ "#destinfo-" + l.Field }>Use this folder</button>
+				} else {
+					<button type="button" hx-get={ destUseURL(l.Kind, l.Field, l.Named, l.RootID, "") } hx-target={ "#destinfo-" + l.Field } title="Put it in this root folder, in the folder arrgo names">arrgo names it here</button>
+				}
 			}
 		</div>
 		if l.Note != "" {
 			<small class="fs-note">{ l.Note }</small>
 		}
-		<ul class="plain" aria-label={ "Folders in " + l.Root + "/" + l.Rel }>
+		<ul class="plain">
+			for _, r := range l.Roots {
+				<li class="fs-row">
+					<button type="button" class="fs-item" hx-get={ destBrowseURL(l.Kind, l.Field, l.Named, parseID(r.Path), "", false) } hx-target={ target }>
+						@folderIcon("var(--text-3)")
+						{ r.Name }
+					</button>
+				</li>
+			}
 			for _, d := range l.Dirs {
 				<li class="fs-row">
-					<button type="button" class="fs-item" hx-get={ l.browseRootURL(d.Path) } hx-target="closest div[id^=rfs-]">
+					<button type="button" class="fs-item" hx-get={ destBrowseURL(l.Kind, l.Field, l.Named, l.RootID, d.Path, false) } hx-target={ target }>
 						@folderIcon("var(--text-3)")
 						{ d.Name }
 						<small>{ countText(d.Count) }</small>
 					</button>
-					<button type="button" class="ghost" data-fill={ l.Field } data-value={ d.Path } data-remove-closest=".fs" aria-label={ "Use " + d.Name }>Use</button>
+					<button type="button" class="ghost" hx-get={ destUseURL(l.Kind, l.Field, l.Named, l.RootID, d.Path) } hx-include={ hand } hx-target={ "#destinfo-" + l.Field } aria-label={ "Use " + d.Name }>Use</button>
 				</li>
 			}
-			if len(l.Dirs) == 0 {
+			if l.Roots == nil && len(l.Dirs) == 0 {
 				<li><small class="fs-note">No folders inside.</small></li>
 			}
 		</ul>
@@ -568,6 +659,92 @@ templ RootFolderBrowser(l RootListing) {
 			<button type="button" data-remove-closest=".fs">Close</button>
 		</div>
 	</div>
+}
+
+func parseID(s string) int64 {
+	var n int64
+	fmt.Sscan(s, &n)
+	return n
+}
+
+// FolderInfo is what an existing folder holds for an item.
+type FolderInfo struct {
+	Files          int      // media files
+	Size           int64    // their size
+	Names          []string // the largest ones, relative
+	Title, Quality string   // what the names say
+	Year           int
+	TMDB, IMDb     string // ids of the folder's tag and .nfo files
+}
+
+// DestChoice is a destination chosen in the browser.
+type DestChoice struct {
+	Field, Root, Rel, Named string
+	RootID                  int64
+	Hand                    bool // the form added by hand: its empty fields are filled
+	Info                    FolderInfo
+	Title, Year, TMDB, IMDb string // the values filled
+}
+
+// DestChosen shows what the chosen folder holds and sets the form's destination (out of
+// band: the hidden fields, the path shown, the browser closed).
+templ DestChosen(d DestChoice) {
+	if d.Rel == "" {
+		<small class="hint">arrgo names its folder inside { d.Root }.</small>
+	} else if d.Info.Files == 0 {
+		<small class="hint">This folder holds no file of this kind yet: what is downloaded goes there.</small>
+	} else {
+		<div class="note dest-info">
+			<strong>{ fmt.Sprintf("%d file%s here", d.Info.Files, ifElse(d.Info.Files == 1, "", "s")) }</strong> <small>· { humanSize(d.Info.Size) }</small>
+			<ul class="plain">
+				for _, n := range d.Info.Names {
+					<li><small><code>{ n }</code></small></li>
+				}
+			</ul>
+			<small>
+				if d.Info.Title != "" {
+					Read as <strong>{ d.Info.Title }</strong>
+					if d.Info.Year > 0 {
+						{ fmt.Sprintf(" (%d)", d.Info.Year) }
+					}
+				}
+				if d.Info.Quality != "" {
+					{ " · " + d.Info.Quality }
+				}
+				if d.Info.TMDB != "" {
+					{ " · TMDB " + d.Info.TMDB }
+				}
+				if d.Info.IMDb != "" {
+					{ " · IMDb " + d.Info.IMDb }
+				}
+			</small>
+			<br/><small class="hint">It is imported when the item is added; then only what is missing is searched.</small>
+		</div>
+	}
+	<input type="hidden" name="root_id" id={ "rootid-" + d.Field } value={ fmt.Sprint(d.RootID) } hx-swap-oob="true"/>
+	<input type="hidden" name="path" id={ "path-" + d.Field } value={ d.Rel } hx-swap-oob="true"/>
+	<code class="path" id={ "dest-" + d.Field } hx-swap-oob="true">
+		if d.Rel != "" {
+			{ d.Root + "/" + d.Rel }
+		} else {
+			{ destDefault(d.Root, d.Named) }
+		}
+	</code>
+	<div id={ "rfs-" + d.Field } hx-swap-oob="true"></div>
+	if d.Hand {
+		if d.Title != "" {
+			@handInput("title", d.Title, "oob")
+		}
+		if d.Year != "" {
+			@handInput("year", d.Year, "oob")
+		}
+		if d.TMDB != "" {
+			@handInput("tmdb", d.TMDB, "oob")
+		}
+		if d.IMDb != "" {
+			@handInput("imdb", d.IMDb, "oob")
+		}
+	}
 }
 
 // seasons groups the episodes of a series by season, in order.

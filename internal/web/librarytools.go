@@ -42,7 +42,8 @@ func (s *Server) libraryToolRoutes(viewer, admin *echo.Group) {
 	admin.POST("/library/scan", s.libraryScan)
 	admin.POST("/library/files/:id/assign", s.assignFile)
 	admin.GET("/library/import", s.manualImportPage)
-	admin.GET("/library/browse-root", s.rootBrowse)
+	admin.GET("/library/browse-dest", s.destBrowse)
+	admin.GET("/library/dest-use", s.destUse)
 	admin.POST("/library/import", s.manualImport)
 	for kind, seg := range kindPaths {
 		k := kind

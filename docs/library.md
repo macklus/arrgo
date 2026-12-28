@@ -38,11 +38,16 @@ The search box in the header is the quickest way to get something:
    unless your library has matching items. A tab shows only one kind, with up to ten titles;
    **See all results** opens the full results page.
 
-On an **Add** page, **More options → Its folder inside the root folder** sets where the item goes
-instead of the name arrgo would give it. **Browse** lists the folders inside the chosen root folder
-(never outside it; the folder typed is where it starts): open them, and **Use** picks one. Use it
-when you already have the item: it is added with that folder, the folder is scanned at once so its
-files are imported, and only then, with **Search now**, what is still missing is searched.
+On an **Add** page, **Destination** is where the item goes, root folder and folder in one path:
+by default the folder arrgo names after the title, as **Settings → Root folders → Folder and file
+names** says (`{year}/{title} ({year})/{title} ({year}) [{quality}]` puts every movie of a year in a
+folder of its own, for instance). **Browse** opens the root folders of the kind (straight inside
+when there is one): open any folder, **Use** one, or **arrgo names it here** to keep the named
+folder in that root folder. A folder that exists is read: how many files of the kind it holds, the
+largest ones, what their names and the folder say (title, year, quality) and the ids of its
+`{tmdb-…}`/`{imdb-…}` tag or `.nfo` files; on **Add by hand** the title, year and ids left empty
+are filled from it. Added with a folder of its own, the item's folder is scanned at once so what
+it holds is imported, and only then, with **Search now**, what is still missing is searched.
 
 ## When arrgo scans
 
