@@ -266,3 +266,53 @@ func TestDebugModeLimitsItems(t *testing.T) {
 		t.Fatal("no items announced")
 	}
 }
+
+// A source's language applies to the releases whose names do not say theirs; a name that
+// says another language or "multi" keeps it. Changing it parses what was indexed again.
+func TestSourceLanguage(t *testing.T) {
+	src := &fakeSource{items: []core.Item{
+		{GUID: "g1", Title: "Dune.2021.1080p.WEB-DL-GRP", Ref: "magnet:?1", Category: 2000},
+		{GUID: "g2", Title: "Arrival.2016.MULTi.1080p.WEB-DL-GRP", Ref: "magnet:?2", Category: 2000},
+	}}
+	m, got := setup(t, src)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	comp, _ := m.App.Component(ctx, store.TableSources, 1)
+	comp.Config["language"] = "es"
+	m.App.SaveComponent(ctx, store.TableSources, comp)
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case items := <-got:
+		langs := map[string]string{}
+		for _, it := range items {
+			langs[it.GUID] = it.Parsed.Lang
+		}
+		if langs["g1"] != "es" || langs["g2"] != "multi" {
+			t.Fatalf("languages %v", langs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no items")
+	}
+	// Changed to French: the items already indexed are parsed again with it.
+	comp.Config["language"] = "fr"
+	m.App.SaveComponent(ctx, store.TableSources, comp)
+	if err := m.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		found, _ := m.Index.ByTitles(ctx, core.KindMovie, []string{"dune"}, 0)
+		if len(found) == 1 && found[0].Parsed.Lang == "fr" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not parsed again: %+v", found)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if p := SourceLanguage(core.Parsed{Lang: "fr"}, "es"); p.Lang != "fr" {
+		t.Fatal("a language the name says is replaced")
+	}
+}

@@ -327,6 +327,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			},
 			DebugOff:         a.ReindexLimitedCatalogs,
 			RefreshCalendar:  a.RefreshCalendar,
+			LocalTitle:       a.TMDB.LocalTitle,
 			CalendarProgress: a.CalendarProgress},
 	})
 	if len(a.Nodes) > 0 {

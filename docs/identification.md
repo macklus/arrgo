@@ -12,8 +12,8 @@ This runs in the background, by itself; there is nothing to set up.
   library item with that id finds it in searches, even though its title is different. When a
   release is identified as a monitored item of your library, that item is searched at once.
 - **The Available page** shows what each release is: its **Type** (series, movie, book, music or
-  game, from the identification when there is one) and, for episodes and season packs, the
-  **Main series** they belong to, linked to the provider's page. Identified releases can be
+  game, from the identification when there is one) and what it was identified as, by name (in
+  the library language) linked to its page in arrgo, with its poster. Identified releases can be
   downloaded from there; the others only searched. The line above the table shows how far
   the identification has got: how many releases are identified, as how many titles, and how many
   titles are still waiting.

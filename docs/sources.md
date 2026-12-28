@@ -30,9 +30,8 @@ and the load goes on by itself, also after a restart (the progress is saved). Th
 ## Available
 
 **Available** (main menu, every user) lists what the sources have indexed, newest first, 100 lines
-per page. A series with several releases is **one line**: its title, how many releases and episodes
-it has and its newest release; click it to open its releases under it (sorted by season and
-episode), click again to close them. Everything else (movies, albums, books, games, a series with a
+per page. A series with several releases is **one line**: its poster and its name; the arrow
+before it opens its releases under it (sorted by season and episode), click again to close them. Everything else (movies, albums, books, games, a series with a
 single release) is a line per release. Releases are grouped by the series they were identified as,
 so the same series under a translated title or with and without its year is still one line; a
 series not identified yet is grouped by its title.
@@ -54,13 +53,17 @@ The **Library** filter keeps only the titles of your library (**In library**) or
 (**Not in library**, to find what is new). It works on identified releases: a release not identified
 yet is never counted as in the library.
 
-Movies show their title and year. Episodes show the episode, not the series: `S01E02 · Episode title`
-when the series is in your library (the title comes from its metadata), otherwise `S01E02`,
-`Episode 12` (absolute numbering) or `Season 3` for packs. The raw release name is under each row.
-
-**Main series** names the series an episode or season pack belongs to (title and year, linked to
-the provider's page), once the release is identified; it is empty for anything that is not a
-series. See [Identification](identification.md).
+Identified releases show what they are, with a small poster (TMDB's smallest size, loaded as it
+comes into view) and their **name in the library language** (the library's own name when you have
+the title, else TMDB's translation, else the provider's English title; translations are asked
+for the titles on screen and cached a week). The name opens the title's page **in arrgo**: its page
+in your library, or its add page (the title with its overview and the Add button, as Sonarr and
+Radarr show a series before adding it). Releases not identified show what the parser read.
+Episodes show only the episode: `S05E01 · Gala 1`, with the episode's title in the library when
+the series is there, else the one in the release name (`Gran hermano VIP - S05E01 - Gala 1
+[720p h264]`), or just `S05E01`, `Episode 12` or `Season 3`. A series with a single release shows
+its name with the episode under it. The raw release name shows when you hover the line; ↗ opens
+the release at its source. See [Identification](identification.md).
 
 The icons at the end of each row (every user, viewers too) act on an identified release:
 
@@ -102,6 +105,7 @@ for it once for every torrent indexer they add. Usenet sources have no such fiel
 | API key | The indexer's (or Jackett's/Prowlarr's) API key. |
 | Categories | Comma separated categories polled: `2000` movies, `5000` TV, `3000` audio, `7000` books (sub-categories like `2040` also work). |
 | Media kind | Forces the kind of every item; empty guesses it from the category and the title. |
+| Language of its releases | Everything the source has is in this language (a Spanish tracker, a French channel): it applies to the releases whose names do not say theirs (the parser reads those as English); a name that says another language or *multi* keeps it. Used by the language filter of Available and the profiles' preferred languages. Changing it parses again what the source already indexed. |
 | Read every | Minutes between reads (minimum 15, default 120). Sources with the same interval are read at the same moment, aligned to the clock, so the disks wake once per cycle. |
 
 **Test** asks the endpoint for its capabilities (`t=caps`) and shows the indexer's error if any

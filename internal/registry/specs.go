@@ -23,6 +23,14 @@ type Spec struct {
 var kindField = Field{Key: "kind", Label: "Media kind", Type: "select", Options: kindOptions(),
 	Help: "Force the kind of every item of this source; empty guesses it from the category and title."}
 
+// languageField is added to every source: the language of everything it has (a Spanish
+// tracker, a channel in French). It applies to the releases whose names do not say theirs.
+var languageField = Field{Key: "language", Label: "Language of its releases", Type: "select",
+	Options: []string{"", "es", "en", "fr", "de", "it", "pt", "ru", "ja", "multi"},
+	Labels: map[string]string{"": "Said by each release", "es": "Spanish", "en": "English", "fr": "French", "de": "German",
+		"it": "Italian", "pt": "Portuguese", "ru": "Russian", "ja": "Japanese", "multi": "Multi (several audio languages)"},
+	Help: "Every release of this source is in this language: it applies to the releases whose names do not say theirs (a name that says another language or \"multi\" keeps it), for the language filter of Available and the profiles' preferred languages."}
+
 func kindOptions() []string {
 	out := []string{""}
 	for _, k := range core.Kinds {
@@ -35,7 +43,7 @@ func kindOptions() []string {
 func pluginSpecs() []Spec {
 	var out []Spec
 	for _, t := range Sources {
-		out = append(out, Spec{Table: store.TableSources, Type: t.Name, Label: t.Label, Fields: append(append([]Field{}, t.Fields...), kindField)})
+		out = append(out, Spec{Table: store.TableSources, Type: t.Name, Label: t.Label, Fields: append(append([]Field{}, t.Fields...), kindField, languageField)})
 	}
 	for _, t := range Downloads {
 		if !t.Builtin {

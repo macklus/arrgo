@@ -166,7 +166,7 @@ func TestAvailableGroupsAndLibrary(t *testing.T) {
 	// The index: three releases of Dark, The Matrix, and a movie not in the library.
 	var items []core.Item
 	for i, title := range []string{"Dark.S01E01.1080p.WEB-DL.x264-GRP", "Dark.S01E02.1080p.WEB-DL.x264-GRP", "Dark.S01E02.720p.HDTV.x264-GRP",
-		"The.Matrix.1999.1080p.BluRay.x264-GRP", "Heat.1995.1080p.BluRay.x264-GRP"} {
+		"The.Matrix.1999.1080p.BluRay.x264-GRP", "Heat.1995.1080p.BluRay.x264-GRP", "Gran hermano VIP - S05E01 - Gala 1 [720p h264]"} {
 		p, ok := parse.TV(title)
 		if !ok || p.Episode == 0 {
 			p, _ = parse.Movie(title)
@@ -180,13 +180,21 @@ func TestAvailableGroupsAndLibrary(t *testing.T) {
 	if err := a.Index.SaveIdents(ctx, []store.Ident{
 		{Subject: store.Subject(items[0].Parsed), Kind: core.KindTV, Status: store.IdentMatched, Key: "tmdb:70523", Title: "Dark", Year: 2017, At: time.Now()},
 		{Subject: store.Subject(items[3].Parsed), Kind: core.KindMovie, Status: store.IdentMatched, Key: "tmdb:603", Title: "The Matrix", Year: 1999, At: time.Now()},
+		{Subject: store.Subject(items[5].Parsed), Kind: core.KindTV, Status: store.IdentMatched, Key: "tmdb:1234", Title: "Big Brother VIP", Year: 2005,
+			Poster: "https://image.tmdb.org/t/p/w342/gh.jpg", At: time.Now()},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	page := w.page("/available")
-	if strings.Count(page, `class="gtoggle"`) != 1 || !strings.Contains(page, "3 releases · 2 episodes") || strings.Contains(page, "S01E01") {
+	if strings.Count(page, `class="gtoggle"`) != 1 || strings.Contains(page, "S01E01") {
 		t.Fatalf("Dark is not one line: %s", page)
+	}
+	// No counts under it, no Main series column; its name opens its page in the library, and
+	// The Matrix (not a series) too.
+	if strings.Contains(page, "3 releases") || strings.Contains(page, "Main series") || !strings.Contains(page, `href="/tv/`) ||
+		!strings.Contains(page, `href="/movies/`) {
+		t.Fatalf("Dark's line: %s", page)
 	}
 	if !strings.Contains(page, `<tr class="ghead inlib">`) || strings.Count(page, `class="inlib"`) != 1 || !strings.Contains(page, ">In library</span>") {
 		t.Fatalf("library marks: %s", page)
@@ -199,6 +207,17 @@ func TestAvailableGroupsAndLibrary(t *testing.T) {
 	// The filters apply inside the group too.
 	if _, _, rows := w.get("/available/group?quality=HDTV-720p&key=" + url.QueryEscape("k:tmdb:70523")); strings.Count(rows, "<tr") != 1 {
 		t.Fatalf("filtered group rows: %s", rows)
+	}
+	// A series not in the library: its name opens its add page; the episode is its number
+	// and the title in the release name, not the whole release name; a small poster.
+	for _, want := range []string{`href="/tv/add?q=Big+Brother+VIP&amp;key=tmdb%3A1234"`, "Big Brother VIP (2005)", "S05E01 · Gala 1",
+		"https://image.tmdb.org/t/p/w92/gh.jpg"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("series not in the library lacks %q: %s", want, page)
+		}
+	}
+	if strings.Contains(page, ">Gran hermano VIP - S05E01") {
+		t.Fatal("the whole release name is shown")
 	}
 	// In library: Dark and The Matrix; not in library: Heat.
 	if p := w.page("/available?library=yes"); !strings.Contains(p, "Dark (2017)") || !strings.Contains(p, "The.Matrix.1999") || strings.Contains(p, "Heat.1995") {

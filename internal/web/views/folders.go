@@ -43,3 +43,19 @@ func oobAttrs(oob bool) templ.Attributes {
 	}
 	return templ.Attributes{}
 }
+
+// RootListing is the folders inside a root folder, for the add forms (paths relative to it).
+type RootListing struct {
+	Root   string // the root folder
+	RootID int64
+	Rel    string // the folder listed, inside the root ("" = the root itself)
+	Parent string // its parent, inside the root
+	Dirs   []FolderEntry
+	Note   string
+	Field  string // the id of the form's folder field the choice goes to
+}
+
+// browseRootURL lists a folder inside the root folder of l.
+func (l RootListing) browseRootURL(rel string) string {
+	return "/library/browse-root?root_id=" + strconv.FormatInt(l.RootID, 10) + "&fid=" + url.QueryEscape(l.Field) + "&path=" + url.QueryEscape(rel)
+}

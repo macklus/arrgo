@@ -57,6 +57,9 @@ type Backend struct {
 	// AfterSetup scans the library folders chosen at setup (and renames them to the library
 	// language when that is forced for existing items).
 	AfterSetup func(ctx context.Context)
+	// LocalTitle is the title of a TMDB movie or series in the library language ("" = no
+	// translation), from TMDB's translations (cached a week).
+	LocalTitle func(ctx context.Context, kind core.MediaKind, tmdbID string) (string, error)
 	// ApplyLanguage names the existing library in the library language (runs in the background).
 	ApplyLanguage func(ctx context.Context)
 	// DebugOff indexes again from scratch the catalogs the debug mode cut (runs in the background).
@@ -297,12 +300,31 @@ func (s *Server) addSubmit(c *echo.Context, k core.MediaKind) error {
 	if err != nil {
 		return s.redirect(c, "/"+kindPaths[k]+"/add", err.Error())
 	}
-	id, err := s.B.Engine.Add(ctx, ent, formBool(c, "search"))
+	search := formBool(c, "search")
+	existing := ent.Path != "" && s.B.Scanner != nil // its folder was chosen: it may hold it already
+	id, err := s.B.Engine.Add(ctx, ent, search && !existing)
 	if err != nil {
 		return s.redirect(c, "/"+kindPaths[k]+"/add", "Cannot add: "+err.Error())
 	}
-	s.Log.Info("added", "kind", k, "title", ent.Title, "entity_id", id, "by", currentUser(c).Username)
-	return s.redirect(c, fmt.Sprintf("/%s/%d", kindPaths[k], id), views.EntityTitle(ent)+" added.")
+	s.Log.Info("added", "kind", k, "title", ent.Title, "entity_id", id, "folder", ent.Path, "by", currentUser(c).Username)
+	msg := views.EntityTitle(ent) + " added."
+	if existing {
+		// Its folder is scanned first, so a search only looks for what is not there.
+		root, _ := s.App.RootFolder(ctx, ent.RootID)
+		bg := context.WithoutCancel(ctx)
+		go func() {
+			if _, err := s.B.Scanner.ScanRoot(bg, root, ent.Path); err != nil {
+				s.Log.Warn("folder of an added item not scanned", "path", ent.Path, "err", err)
+			}
+			if search {
+				if err := s.B.Engine.SearchEntity(bg, id, true); err != nil {
+					s.Log.Warn("search after the scan", "entity_id", id, "err", err)
+				}
+			}
+		}()
+		msg = views.EntityTitle(ent) + " added: its folder " + ent.Path + " is being scanned" + ifText(search, ", then what is missing is searched.", ".")
+	}
+	return s.redirect(c, fmt.Sprintf("/%s/%d", kindPaths[k], id), msg)
 }
 
 // lookupEntity loads a title from the content databases by its provider key ("tmdb:603"),
@@ -385,6 +407,21 @@ func (s *Server) entityFromForm(ctx context.Context, c *echo.Context, k core.Med
 			return ent, fmt.Errorf("add a root folder for %s first", k)
 		}
 		ent.RootID = roots[0].ID
+	}
+	// Its folder chosen in the root folder (already downloaded): kept as it is.
+	if p := strings.TrimSpace(c.FormValue("path")); p != "" {
+		root, err := s.App.RootFolder(ctx, ent.RootID)
+		if err != nil {
+			return ent, err
+		}
+		rel, ok := insideRoot(root.Path, p)
+		if !ok || rel == "" {
+			return ent, errors.New("the folder must be inside the root folder " + root.Path)
+		}
+		if !isDir(filepath.Join(root.Path, rel)) {
+			return ent, fmt.Errorf("there is no folder %s in %s", rel, root.Path)
+		}
+		ent.Path = rel
 	}
 	return ent, nil
 }

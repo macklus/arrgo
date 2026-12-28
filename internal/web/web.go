@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/macklus/arrgo/internal/kit/pack"
@@ -56,6 +57,7 @@ type Server struct {
 	OnComponentsChanged func(table string)
 
 	settingsSections []views.Link
+	lang             atomic.Value // the library language (string), see views.LibraryLanguage
 	allowedHosts     []string
 	trustsProxies    bool   // trusted_proxies is set: X-Forwarded-For gives the real client
 	setupCode        string // asked by the setup from clients not directly on the local network
@@ -130,6 +132,9 @@ func New(o Options) *Server {
 		{Href: "/library", Title: "Library tools"},
 	}
 	views.SettingsSections = s.settingsSections
+	// The library language, kept in memory: every title shown asks it (views.DisplayTitle).
+	s.lang.Store(o.App.Setting(context.Background(), SettingLanguage, ""))
+	views.LibraryLanguage = func() string { l, _ := s.lang.Load().(string); return l }
 	e := s.E
 	s.allowedHosts = allowedHostList(o.BaseURL, o.AllowedHosts)
 	s.hashing = make(chan struct{}, 2)

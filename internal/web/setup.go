@@ -269,6 +269,7 @@ func (s *Server) saveLanguage(c *echo.Context) error {
 	if err := s.App.SetSetting(ctx, SettingLanguage, lang); err != nil {
 		return err
 	}
+	s.lang.Store(lang)
 	return s.App.SetSetting(ctx, SettingForceLanguage, force)
 }
 

@@ -119,3 +119,58 @@ func errText(err error) string {
 	}
 	return err.Error()
 }
+
+// rootBrowse lists the folders inside a root folder for the add forms: an item already
+// downloaded is added with its folder, and its files imported. path is relative to the
+// root folder; fid names the form's folder field.
+func (s *Server) rootBrowse(c *echo.Context) error {
+	root, err := s.App.RootFolder(c.Request().Context(), formInt(c, "root_id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown root folder")
+	}
+	fid := c.QueryParam("fid")
+	if fid == "" || strings.ContainsAny(fid, "\"<>' ") {
+		return echo.NewHTTPError(http.StatusBadRequest, "bad field")
+	}
+	rel, ok := insideRoot(root.Path, c.QueryParam("path"))
+	if !ok {
+		rel = ""
+	}
+	l := listFolders(filepath.Join(root.Path, rel))
+	v := views.RootListing{Root: root.Path, Field: fid, RootID: root.ID}
+	if r, ok := insideRoot(root.Path, strings.TrimPrefix(l.Path, root.Path)); ok {
+		v.Rel = r
+	}
+	if v.Rel != "" {
+		v.Parent = filepath.Dir(v.Rel)
+		if v.Parent == "." {
+			v.Parent = ""
+		}
+	}
+	v.Note = l.Note
+	for _, d := range l.Dirs {
+		v.Dirs = append(v.Dirs, views.FolderEntry{Name: d.Name, Path: filepath.Join(v.Rel, d.Name), Count: d.Count})
+	}
+	return render(c, http.StatusOK, views.RootFolderBrowser(v))
+}
+
+// insideRoot cleans a path relative to a root folder ("" = the root folder itself); ok is
+// false when it would leave the root folder.
+func insideRoot(root, rel string) (string, bool) {
+	rel = strings.Trim(strings.TrimSpace(rel), "/")
+	if rel == "" {
+		return "", true
+	}
+	clean := filepath.Clean(rel)
+	if clean == "." {
+		return "", true
+	}
+	if clean == ".." || strings.HasPrefix(clean, "../") || filepath.IsAbs(clean) {
+		return "", false
+	}
+	full := filepath.Join(root, clean)
+	if !strings.HasPrefix(full, filepath.Clean(root)+string(filepath.Separator)) {
+		return "", false
+	}
+	return clean, true
+}

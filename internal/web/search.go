@@ -17,7 +17,6 @@ import (
 	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/textnorm"
-	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/platform"
 	"github.com/macklus/arrgo/internal/search"
 	"github.com/macklus/arrgo/internal/store"
@@ -270,7 +269,7 @@ func kindName(k core.MediaKind) string {
 }
 
 // searchTitle is a result's title in the library language when the provider has it.
-func searchTitle(e core.Entity) string { return media.NameTitle(e) }
+func searchTitle(e core.Entity) string { return views.DisplayTitle(e) }
 
 // lookupContent asks the content databases for q in the library language (English when a
 // title has no translation) and puts the best matches first. A year at the end of the text
@@ -282,13 +281,8 @@ func (s *Server) lookupContent(ctx context.Context, q core.Query) ([]core.Entity
 		}
 	}
 	q.Language = s.App.Setting(ctx, SettingLanguage, "")
+	// Shown in the library language (views.DisplayTitle); Title stays the provider's.
 	res, err := s.B.Meta.Lookup(ctx, q)
-	for i := range res {
-		e := &res[i]
-		if t := e.Extra["local_title"]; t != "" && sameLanguage(e.Extra["local_language"], q.Language) {
-			e.Extra["name_title"] = t // shown, and EntityTitle; Title stays the provider's
-		}
-	}
 	if !strings.Contains(q.Text, ":") {
 		norm := textnorm.Title(q.Text)
 		scores := make([]int, len(res))
@@ -308,13 +302,6 @@ func (s *Server) lookupContent(ctx context.Context, q core.Query) ([]core.Entity
 		res = sorted
 	}
 	return res, err
-}
-
-// sameLanguage compares two TMDB language codes by their language ("es-ES" and "es-MX").
-func sameLanguage(a, b string) bool {
-	pa, _, _ := strings.Cut(a, "-")
-	pb, _, _ := strings.Cut(b, "-")
-	return pa != "" && strings.EqualFold(pa, pb)
 }
 
 // searchMeta is the small line under a result: kind, year and artist or author.

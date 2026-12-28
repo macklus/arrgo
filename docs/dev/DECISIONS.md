@@ -1342,3 +1342,28 @@ Settings: `views.Link.Sub`; General holds General, Quality profiles, Import list
 Parsing, Users (their URLs unchanged). The pills show General as current on any of them and a
 `.subnav` tab bar under it; docs say "Settings → General → Users" and so on.
 
+## 2026-12-28 — Titles in the library language everywhere; Available; source language; add folder
+
+- `views.DisplayTitle`: name_title, else local_title when its local_language is the library
+  language, else Title; `EntityTitle`/`ChildTitle` use it, so every view shows the library
+  language. `views.LibraryLanguage` is kept in memory by the web server (atomic, updated by
+  saveLanguage). `CalendarMovies` carries local_title/local_language.
+- Available: the Main series column and the group's "N releases · N episodes · newest" line are
+  gone. `nameRows` gives each identified row a Name (library entity's DisplayTitle, else TMDB's
+  translation via `Backend.LocalTitle` = tmdb.LocalTitle, cached a week in cache.db; asked for
+  the distinct titles of the page, 8 at a time, the page waiting 2 s at most while the rest
+  finishes in the background for the next load), a NameURL in arrgo (entity page, else
+  `/<kind>/add?q=<title>&key=<key>`, the add page showing that one result) and a Poster (ident's,
+  else the entity's) shown with `thumb` (w92). Episodes: number · library episode title, else
+  `tv.EpisodeName(release)` (after SxxEyy / NxNN, cut at brackets and quality/source/codec words);
+  the raw name moved to the cell's title attribute, the source link to a small ↗.
+- Source language: `language` field added to every source (registry `languageField`);
+  `indexer.SourceLanguage` sets it when the parse left Lang empty or "en" (the parser's default
+  when a name says nothing), keeping explicit languages and "multi". `Reload` marks a source's
+  items stale (`Index.MarkSourceStale`) when its language changes, and the reparse pass applies
+  it again.
+- Add pages: `path` field + Browse (`/library/browse-root`, admin, listing only inside the root
+  folder via `insideRoot`); `data-fill` in arrgo.js puts the choice in the field. With a folder,
+  `Engine.Add` runs without search, then `ScanRoot(root, path)` imports what is there and only then
+  `SearchEntity` when Search now was ticked.
+

@@ -38,6 +38,12 @@ The search box in the header is the quickest way to get something:
    unless your library has matching items. A tab shows only one kind, with up to ten titles;
    **See all results** opens the full results page.
 
+On an **Add** page, **More options → Its folder inside the root folder** sets where the item goes
+instead of the name arrgo would give it. **Browse** lists the folders inside the chosen root folder
+(never outside it; the folder typed is where it starts): open them, and **Use** picks one. Use it
+when you already have the item: it is added with that folder, the folder is scanned at once so its
+files are imported, and only then, with **Search now**, what is still missing is searched.
+
 ## When arrgo scans
 
 arrgo never scans by itself at start-up: reading a whole library (and checking its videos) loads a
@@ -322,7 +328,9 @@ library and whether names are forced to it. Stored in the database (`metadata.la
 `library.force_language`).
 
 - Titles: arrgo keeps each movie's and series' provider title (releases are named like that, so
-  searches use it) and stores the TMDB translation apart. The translated title is shown in the web,
+  searches use it) and stores the TMDB translation apart. The translated title is shown everywhere
+  in the web (library, details, calendar, search, Available, queue…; the provider's English
+  title when there is no translation),
   used to name folders and files when forced, and also matches releases named in that language.
   Overviews come in that language when TMDB has them.
 - **Force … for what I have and what is new**: after the first scan (and whenever the language or

@@ -191,12 +191,14 @@ func (a App) EpisodesAiring(ctx context.Context, from, to string) ([]core.Entity
 }
 
 // CalendarMovies are the top-level movies with only what the calendar shows of them: id,
-// title, year, TMDB id, poster and the extras holding their names and release dates. Much
+// title, year, TMDB id, poster and the extras holding their names (forced, translated) and
+// release dates. Much
 // lighter than Entities on a big library.
 func (a App) CalendarMovies(ctx context.Context) ([]core.Entity, error) {
 	rows, err := a.R.QueryContext(ctx, `SELECT id, title, coalesce(year, 0),
 		coalesce(json_extract(ids_json, '$.tmdb'), ''), coalesce(json_extract(images_json, '$.poster'), ''),
-		coalesce(json_extract(extra_json, '$.name_title'), ''), coalesce(json_extract(extra_json, '$.release_date'), ''),
+		coalesce(json_extract(extra_json, '$.name_title'), ''), coalesce(json_extract(extra_json, '$.local_title'), ''),
+		coalesce(json_extract(extra_json, '$.local_language'), ''), coalesce(json_extract(extra_json, '$.release_date'), ''),
 		coalesce(json_extract(extra_json, '$.digital_release'), ''), coalesce(json_extract(extra_json, '$.`+core.ExtraReleaseDates+`'), '')
 		FROM entities WHERE kind = ? AND parent_id IS NULL`, core.KindMovie)
 	if err != nil {
@@ -206,8 +208,8 @@ func (a App) CalendarMovies(ctx context.Context) ([]core.Entity, error) {
 	var out []core.Entity
 	for rows.Next() {
 		e := core.Entity{Kind: core.KindMovie, IDs: map[string]string{}, ImageRefs: map[string]string{}, Extra: map[string]string{}}
-		var tmdb, poster, name, rel, dig, dates string
-		if err := rows.Scan(&e.ID, &e.Title, &e.Year, &tmdb, &poster, &name, &rel, &dig, &dates); err != nil {
+		var tmdb, poster, name, local, localLang, rel, dig, dates string
+		if err := rows.Scan(&e.ID, &e.Title, &e.Year, &tmdb, &poster, &name, &local, &localLang, &rel, &dig, &dates); err != nil {
 			return nil, err
 		}
 		set := func(m map[string]string, k, v string) {
@@ -218,6 +220,8 @@ func (a App) CalendarMovies(ctx context.Context) ([]core.Entity, error) {
 		set(e.IDs, "tmdb", tmdb)
 		set(e.ImageRefs, "poster", poster)
 		set(e.Extra, "name_title", name)
+		set(e.Extra, "local_title", local)
+		set(e.Extra, "local_language", localLang)
 		set(e.Extra, "release_date", rel)
 		set(e.Extra, "digital_release", dig)
 		set(e.Extra, core.ExtraReleaseDates, dates)

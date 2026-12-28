@@ -242,6 +242,13 @@ func (x Index) SetCursor(ctx context.Context, sourceID int64, cursor string) err
 	return err
 }
 
+// MarkSourceStale makes every item of a source due for parsing again (its settings that
+// change the parse, like its language, changed).
+func (x Index) MarkSourceStale(ctx context.Context, sourceID int64) error {
+	_, err := x.W.ExecContext(ctx, `UPDATE items SET parsed_ver = 0 WHERE source_id = ?`, sourceID)
+	return err
+}
+
 // Stale returns up to limit items parsed with an older parser version.
 func (x Index) Stale(ctx context.Context, parsedVer, limit int) ([]IndexedItem, error) {
 	return x.query(ctx, `SELECT `+itemCols+` FROM items WHERE parsed_ver < ? LIMIT ?`, parsedVer, limit)

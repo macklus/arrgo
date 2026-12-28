@@ -140,6 +140,13 @@
     var hide = el.dataset.hides && document.getElementById(el.dataset.hides);
     if (hide) hide.hidden = el.checked;
   });
+  // <button data-fill="id" data-value="v">: puts v in the input #id (a folder chosen).
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-fill]");
+    if (!b) return;
+    var input = document.getElementById(b.dataset.fill);
+    if (input) { input.value = b.dataset.value || ""; input.dispatchEvent(new Event("change", { bubbles: true })); }
+  }, true);
   // <button data-remove-closest=".fs">: removes that ancestor.
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest && ev.target.closest("[data-remove-closest]");

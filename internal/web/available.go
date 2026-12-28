@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -195,7 +198,111 @@ func (s *Server) availableRows(ctx context.Context, items []store.IndexedItem, n
 		rows = append(rows, row)
 	}
 	s.markLibrary(ctx, rows, lib)
+	s.nameRows(ctx, rows, lib)
 	return rows, nil
+}
+
+// localTitleBudget is how long a page waits for the translations of the titles it shows
+// (TMDB, cached a week): the ones that take longer are shown in English this time and are
+// translated for the next.
+const localTitleBudget = 2 * time.Second
+
+// nameRows sets how each identified release is shown: its title in the library language
+// (the library's own name when it has the title, else TMDB's translation, else the
+// provider's title), the page it opens in arrgo (the title's page in the library, else its
+// add page, as the *arr apps open a series before adding it) and its poster.
+func (s *Server) nameRows(ctx context.Context, rows []views.AvailableRow, lib libraryIndex) {
+	type want struct {
+		kind core.MediaKind
+		id   string
+	}
+	var todo []want
+	seen := map[want]bool{}
+	for i := range rows {
+		r := &rows[i]
+		if r.Episode == "" && r.Parsed.Kind == core.KindTV {
+			r.Episode = tv.EpisodeName(r.Title)
+		}
+		if r.Ident == nil || r.Ident.Status != store.IdentMatched {
+			continue
+		}
+		id := r.Ident
+		r.Name, r.Poster = id.Title, id.Poster
+		if e, ok := lib.entityOf(id); ok {
+			r.Name, r.NameURL = views.DisplayTitle(e), entityURL(e)
+			if p := e.ImageRefs["poster"]; p != "" {
+				r.Poster = p
+			}
+			continue
+		}
+		if path, ok := kindPaths[id.Kind]; ok && id.Key != "" {
+			r.NameURL = "/" + path + "/add?q=" + url.QueryEscape(id.Title) + "&key=" + url.QueryEscape(id.Key)
+		}
+		if w := (want{id.Kind, tmdbIDOf(id)}); w.id != "" && (w.kind == core.KindMovie || w.kind == core.KindTV) && !seen[w] {
+			seen[w] = true
+			todo = append(todo, w)
+		}
+	}
+	lang := views.LibraryLanguage()
+	if prefix, _, _ := strings.Cut(lang, "-"); lang == "" || strings.EqualFold(prefix, "en") || len(todo) == 0 ||
+		s.B == nil || s.B.LocalTitle == nil {
+		return
+	}
+	// Asked in parallel, a few at a time; the page waits localTitleBudget at most, the rest
+	// goes on in the background so it is in TMDB's cache next time.
+	var mu sync.Mutex
+	titles := map[want]string{}
+	jobs := make(chan want)
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		defer close(jobs)
+		for _, w := range todo {
+			jobs <- w
+		}
+	}()
+	var wg sync.WaitGroup
+	for range min(8, len(todo)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for w := range jobs {
+				wctx, cancel := context.WithTimeout(bg, 20*time.Second)
+				t, err := s.B.LocalTitle(wctx, w.kind, w.id)
+				cancel()
+				if err == nil && t != "" {
+					mu.Lock()
+					titles[w] = t
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(localTitleBudget):
+	case <-ctx.Done():
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i := range rows {
+		r := &rows[i]
+		if r.Ident == nil || r.Lib != "" { // the library's own name is already there
+			continue
+		}
+		if t := titles[want{r.Ident.Kind, tmdbIDOf(r.Ident)}]; t != "" {
+			r.Name = t
+		}
+	}
+}
+
+// tmdbIDOf is the TMDB id of an identification ("" = none known).
+func tmdbIDOf(id *store.Ident) string {
+	if p, v, ok := strings.Cut(id.Key, ":"); ok && p == "tmdb" {
+		return v
+	}
+	return id.IDs["tmdb"]
 }
 
 // markLibrary sets what the library has of each release: the file of a movie (or album,

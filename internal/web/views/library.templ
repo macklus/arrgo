@@ -76,9 +76,34 @@ func GamePlatforms(e core.Entity) (opts []platform.Platform, sel string) {
 	return opts, sel
 }
 
-// EntityTitle renders "Title (Year)" or "Artist - Album (Year)".
+// LibraryLanguage is the library language (TMDB code, "" = none), set by the web server and
+// kept in memory: every title shown asks it.
+var LibraryLanguage = func() string { return "" }
+
+// DisplayTitle is the title shown for an entity: the name it was forced to (name_title),
+// else its translation in the library language when the provider gave one, else the
+// provider's title (usually English).
+func DisplayTitle(e core.Entity) string {
+	if t := strings.TrimSpace(e.Extra["name_title"]); t != "" {
+		return t
+	}
+	if t := strings.TrimSpace(e.Extra["local_title"]); t != "" && SameLanguage(e.Extra["local_language"], LibraryLanguage()) {
+		return t
+	}
+	return e.Title
+}
+
+// SameLanguage compares two TMDB language codes by their language ("es-ES" and "es-MX").
+func SameLanguage(a, b string) bool {
+	pa, _, _ := strings.Cut(a, "-")
+	pb, _, _ := strings.Cut(b, "-")
+	return pa != "" && strings.EqualFold(pa, pb)
+}
+
+// EntityTitle renders "Title (Year)" or "Artist - Album (Year)", in the library language
+// when the title has a translation in it (DisplayTitle).
 func EntityTitle(e core.Entity) string {
-	t := media.NameTitle(e)
+	t := DisplayTitle(e)
 	if a := e.Extra["artist"]; a != "" {
 		t = a + " - " + t
 	} else if a := e.Extra["author"]; a != "" {
@@ -92,7 +117,7 @@ func EntityTitle(e core.Entity) string {
 
 // ChildTitle renders an episode: "Show S01E02 - Title".
 func ChildTitle(parent, e core.Entity) string {
-	t := fmt.Sprintf("%s S%02dE%02d", parent.Title, e.Season, e.Episode)
+	t := fmt.Sprintf("%s S%02dE%02d", DisplayTitle(parent), e.Season, e.Episode)
 	if e.Title != "" {
 		t += " - " + e.Title
 	}
@@ -306,20 +331,20 @@ templ itemActions(p Page, seg string, r EntityRow, back string) {
 		if p.Can("user") {
 			<form method="post" action={ templ.SafeURL(fmt.Sprintf("/%s/%d/search", seg, r.Entity.ID)) }>
 				@csrfField(p)
-				<button type="submit" class="ib" aria-label={ "Search for " + r.Entity.Title } title="Search">
+				<button type="submit" class="ib" aria-label={ "Search for " + DisplayTitle(r.Entity) } title="Search">
 					@iconSearch("16")
 				</button>
 			</form>
 		}
 		if p.Can("admin") {
-			<a class="btn ib" href={ templ.SafeURL(r.URL + "#edit") } aria-label={ "Edit " + r.Entity.Title } title="Edit">
+			<a class="btn ib" href={ templ.SafeURL(r.URL + "#edit") } aria-label={ "Edit " + DisplayTitle(r.Entity) } title="Edit">
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"></path><path d="m13.5 6.5 4 4"></path></svg>
 			</a>
-			<a class="btn ib danger" href={ templ.SafeURL(r.URL + "#delete") } aria-label={ "Delete " + r.Entity.Title } title="Delete">
+			<a class="btn ib danger" href={ templ.SafeURL(r.URL + "#delete") } aria-label={ "Delete " + DisplayTitle(r.Entity) } title="Delete">
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>
 			</a>
 		}
-		<a class="btn ib more-btn" href={ templ.SafeURL(r.URL) } aria-label={ "More actions for " + r.Entity.Title }>
+		<a class="btn ib more-btn" href={ templ.SafeURL(r.URL) } aria-label={ "More actions for " + DisplayTitle(r.Entity) }>
 			<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
 		</a>
 	</div>
@@ -332,7 +357,7 @@ func monitorLabel(e core.Entity) string {
 	return "arrgo does not look for " + e.Title + ": click to look for it"
 }
 
-templ rootProfileFields(f AddForm) {
+templ rootProfileFields(f AddForm, id string) {
 	<p><label><input type="checkbox" name="monitored" checked/> Keep looking for it <small>(download it when it appears, and better copies later)</small></label></p>
 	<p><label><input type="checkbox" name="search" checked/> Search now</label></p>
 	<details class="advanced">
@@ -347,6 +372,17 @@ templ rootProfileFields(f AddForm) {
 			</select>
 		</label>
 	</p>
+	<div class="addfolder">
+		<label>
+			Its folder inside the root folder <small>(optional)</small>
+			<span class="fpath">
+				<input name="path" id={ "path-" + id } placeholder="empty: arrgo names it" autocomplete="off"/>
+				<button type="button" hx-get="/library/browse-root" hx-include="closest form" hx-vals={ `{"fid":"path-` + id + `"}` } hx-target={ "#rfs-" + id }>Browse</button>
+			</span>
+			<span class="hint">Already downloaded? Choose its folder: what is in it is imported when it is added, before any search.</span>
+		</label>
+		<div id={ "rfs-" + id }></div>
+	</div>
 	<p>
 		<label>
 			Quality profile
@@ -426,7 +462,7 @@ templ Add(p Page, f AddForm) {
 			if f.Query != "" && len(f.Results) == 0 && f.Error == "" {
 				<p>No results.</p>
 			}
-			for _, r := range f.Results {
+			for i, r := range f.Results {
 				<section>
 					<div class="hero" style="gap: 18px">
 						<div style="width: 110px; flex: none">
@@ -450,9 +486,9 @@ templ Add(p Page, f AddForm) {
 											@platformField(r.Entity, f.Platform)
 										}
 										<div class="row2">
-											@rootProfileFields(f)
+											@rootProfileFields(f, fmt.Sprint(i))
 										</div>
-										<p><button type="submit" class="primary">Add { r.Entity.Title }</button></p>
+										<p><button type="submit" class="primary">Add { DisplayTitle(r.Entity) }</button></p>
 									</form>
 								</details>
 							}
@@ -482,11 +518,49 @@ templ Add(p Page, f AddForm) {
 					<p><label>TMDB id (optional) <input name="tmdb"/></label></p>
 					<p><label>IMDb id (optional) <input name="imdb"/></label></p>
 				}
-				@rootProfileFields(f)
+				@rootProfileFields(f, "hand")
 				<p><button type="submit">Add</button></p>
 			</form>
 		</details>
 	}
+}
+
+// RootFolderBrowser lists the folders inside a root folder; "Use" puts one in the add form's
+// folder field.
+templ RootFolderBrowser(l RootListing) {
+	<div class="fs">
+		<div class="fs-h">
+			if l.Rel != "" {
+				<button type="button" aria-label="Up one level" hx-get={ l.browseRootURL(l.Parent) } hx-target="closest div[id^=rfs-]">..</button>
+			}
+			<code>{ l.Root }/{ l.Rel }</code>
+			if l.Rel != "" {
+				<button type="button" class="primary" data-fill={ l.Field } data-value={ l.Rel } data-remove-closest=".fs">Use this folder</button>
+			}
+		</div>
+		if l.Note != "" {
+			<small class="fs-note">{ l.Note }</small>
+		}
+		<ul class="plain" aria-label={ "Folders in " + l.Root + "/" + l.Rel }>
+			for _, d := range l.Dirs {
+				<li class="fs-row">
+					<button type="button" class="fs-item" hx-get={ l.browseRootURL(d.Path) } hx-target="closest div[id^=rfs-]">
+						@folderIcon("var(--text-3)")
+						{ d.Name }
+						<small>{ countText(d.Count) }</small>
+					</button>
+					<button type="button" class="ghost" data-fill={ l.Field } data-value={ d.Path } data-remove-closest=".fs" aria-label={ "Use " + d.Name }>Use</button>
+				</li>
+			}
+			if len(l.Dirs) == 0 {
+				<li><small class="fs-note">No folders inside.</small></li>
+			}
+		</ul>
+		<div class="fs-f">
+			<small>Paths as arrgo sees them (inside the container)</small>
+			<button type="button" data-remove-closest=".fs">Close</button>
+		</div>
+	</div>
 }
 
 // seasons groups the episodes of a series by season, in order.
@@ -534,7 +608,7 @@ templ Detail(p Page, d EntityDetail) {
 		<div class="hero">
 			<div class="hero-poster">
 				if d.Row.Entity.ImageRefs["poster"] != "" {
-					<img src={ d.Row.Entity.ImageRefs["poster"] } alt={ "Poster of " + d.Row.Entity.Title } loading="lazy" style="width: 100%; height: 100%; object-fit: cover"/>
+					<img src={ d.Row.Entity.ImageRefs["poster"] } alt={ "Poster of " + DisplayTitle(d.Row.Entity) } loading="lazy" style="width: 100%; height: 100%; object-fit: cover"/>
 				} else {
 					<div class="art noimg" style="height: 100%">
 						@noImageIcon()

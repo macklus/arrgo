@@ -70,6 +70,7 @@ type Status struct {
 type poller struct {
 	comp   store.Component
 	src    core.Source
+	lang   string // the language of everything this source has ("" = said by each release)
 	kind   core.MediaKind
 	cancel context.CancelFunc
 	ctx    context.Context
@@ -103,6 +104,26 @@ type Manager struct {
 	ctx                     context.Context
 }
 
+// SourceLanguage applies the language a source says all its releases are in (lang, "" =
+// none): it replaces what the release name left unsaid, which the parser reads as English
+// ("en"), and keeps a language the name does say (another one, or "multi").
+func SourceLanguage(p core.Parsed, lang string) core.Parsed {
+	if lang != "" && (p.Lang == "" || p.Lang == "en") {
+		p.Lang = lang
+	}
+	return p
+}
+
+// sourceLanguage is the language set on a source ("" = none, or not running).
+func (m *Manager) sourceLanguage(id int64) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p, ok := m.pollers[id]; ok {
+		return p.lang
+	}
+	return ""
+}
+
 func (m *Manager) parse(title string, cat int, kind core.MediaKind) (core.Parsed, bool) {
 	if m.Parse != nil {
 		return m.Parse(title, cat, kind)
@@ -133,12 +154,30 @@ func (m *Manager) Reload(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, p := range m.pollers {
+	oldLang := map[int64]string{}
+	for id, p := range m.pollers {
 		p.cancel()
+		oldLang[id] = p.lang
 	}
+	started := len(m.pollers) > 0
 	m.pollers = map[int64]*poller{}
 	if m.ctx == nil {
 		return nil
+	}
+	// A source whose language changed: what it already indexed is parsed again with it.
+	relang := false
+	for _, c := range comps {
+		lang := strings.TrimSpace(c.Get("language"))
+		if old, ok := oldLang[c.ID]; c.Enabled && (ok && old != lang || !ok && started && lang != "") {
+			if err := m.Index.MarkSourceStale(ctx, c.ID); err != nil {
+				m.Log.Warn("source language: items not parsed again", "source", c.Name, "err", err)
+				continue
+			}
+			relang = true
+		}
+	}
+	if relang {
+		go m.reparse(m.ctx)
 	}
 	var errs []error
 	for _, c := range comps {
@@ -153,7 +192,7 @@ func (m *Manager) Reload(ctx context.Context) error {
 		}
 		pctx, cancel := context.WithCancel(m.ctx)
 		_, canLoad := src.(core.Backfiller)
-		p := &poller{comp: c, src: src, kind: core.MediaKind(c.Get("kind")), cancel: cancel, ctx: pctx, wake: make(chan struct{}, 1),
+		p := &poller{comp: c, src: src, kind: core.MediaKind(c.Get("kind")), lang: strings.TrimSpace(c.Get("language")), cancel: cancel, ctx: pctx, wake: make(chan struct{}, 1),
 			st: Status{ID: c.ID, Name: c.Name, Type: c.Type, CanLoad: canLoad}}
 		m.pollers[c.ID] = p
 		go m.run(pctx, p)
@@ -472,10 +511,11 @@ func (m *Manager) store(ctx context.Context, sourceID int64, kind core.MediaKind
 	if len(items) == 0 {
 		return nil, nil, nil
 	}
+	lang := m.sourceLanguage(sourceID)
 	m.each(len(items), func(i int) {
 		items[i].SourceID = sourceID
 		if p, ok := m.parse(items[i].Title, items[i].Category, kind); ok {
-			items[i].Parsed = p
+			items[i].Parsed = SourceLanguage(p, lang)
 		}
 	})
 	idx, err := m.Index.UpsertParsed(ctx, items, parse.CurrentVersion())
@@ -576,9 +616,10 @@ func (m *Manager) reparse(ctx context.Context) {
 func (m *Manager) reparsePass(ctx context.Context) {
 	// The kind a source is forced to (games, say) applies again, as on the first parse.
 	kinds := map[int64]core.MediaKind{}
+	langs := map[int64]string{}
 	m.mu.Lock()
 	for id, p := range m.pollers {
-		kinds[id] = p.kind
+		kinds[id], langs[id] = p.kind, p.lang
 	}
 	m.mu.Unlock()
 	for m.Guard.Wait(ctx) == nil {
@@ -590,7 +631,7 @@ func (m *Manager) reparsePass(ctx context.Context) {
 		m.each(len(stale), func(i int) {
 			items[i] = stale[i].Item
 			if p, ok := m.parse(stale[i].Title, 0, kinds[stale[i].SourceID]); ok {
-				items[i].Parsed = p
+				items[i].Parsed = SourceLanguage(p, langs[stale[i].SourceID])
 			} else {
 				items[i].Parsed = core.Parsed{Title: stale[i].Title}
 			}
