@@ -22,7 +22,7 @@ const (
 	EngineRadarr = "radarr" // Radarr's movie title regexes, run by the port of its parser
 )
 
-// arrPriority places the Sonarr/Radarr rules after arrgo's in Settings → Parsing; within
+// arrPriority places the Sonarr/Radarr rules after arrgo's in Settings → General → Parsing; within
 // an engine the priority keeps the upstream order.
 const arrPriority = 1000
 

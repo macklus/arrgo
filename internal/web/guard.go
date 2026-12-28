@@ -189,7 +189,7 @@ func (s *Server) openOK(c *echo.Context) error {
 
 // openRemoteError answers clients outside the local network when there is no login.
 var openRemoteError = echo.NewHTTPError(http.StatusForbidden,
-	"arrgo has no login, so it only answers your local network: turn on the login in Settings › Users › Access (from your local network) to use it from elsewhere")
+	"arrgo has no login, so it only answers your local network: turn on the login in Settings › General › Users › Access (from your local network) to use it from elsewhere")
 
 // crossSite reports whether a request that changes something comes from another web site.
 // Browsers send Sec-Fetch-Site (and Origin on cross-origin posts); scripts send neither and

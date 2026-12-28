@@ -249,12 +249,7 @@ func (s *Server) addForm(c *echo.Context, k core.MediaKind) error {
 	f.Profiles, _ = s.App.Profiles(ctx)
 	f.MetaAvailable = s.metadataFor(k)
 	if f.Query != "" && f.MetaAvailable {
-		year := 0
-		q := f.Query
-		if m := yearSuffix(q); m > 0 {
-			year, q = m, strings.TrimSpace(q[:len(q)-4])
-		}
-		res, err := s.B.Meta.Lookup(ctx, core.Query{Kind: k, Text: q, Year: year, Platform: f.Platform})
+		res, err := s.lookupContent(ctx, core.Query{Kind: k, Text: f.Query, Platform: f.Platform})
 		if err != nil && !errors.Is(err, catalog.ErrNotConfigured) {
 			f.Error = "Lookup failed: " + err.Error()
 		}

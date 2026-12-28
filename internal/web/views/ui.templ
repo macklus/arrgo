@@ -42,9 +42,20 @@ templ statusBadge(status string) {
 }
 
 // thumb is a small poster in lists; square for albums.
+// SmallImage is the smallest size of a TMDB poster (92 px wide, a few KB instead of tens) for
+// the thumbnails; other images as they are. The browser loads them from TMDB, not arrgo.
+func SmallImage(src string) string {
+	for _, size := range []string{"/t/p/w342/", "/t/p/w500/", "/t/p/w780/", "/t/p/original/"} {
+		if i := strings.Index(src, size); i >= 0 && strings.Contains(src[:i], "image.tmdb.org") {
+			return src[:i] + "/t/p/w92/" + src[i+len(size):]
+		}
+	}
+	return src
+}
+
 templ thumb(src string, square bool) {
 	if src != "" {
-		<img class={ "thumb", templ.KV("square", square) } src={ src } alt="" loading="lazy"/>
+		<img class={ "thumb", templ.KV("square", square) } src={ SmallImage(src) } alt="" loading="lazy" decoding="async"/>
 	} else {
 		<span class={ "thumb", templ.KV("square", square) } aria-hidden="true"></span>
 	}

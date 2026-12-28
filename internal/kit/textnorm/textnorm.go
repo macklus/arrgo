@@ -45,3 +45,66 @@ func FTSQuery(normTitle string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// FTSPrefixQuery is FTSQuery with its last word as a prefix ("godfa" matches "godfather"),
+// for searches typed as you go. A last word of one letter stays whole.
+func FTSPrefixQuery(normTitle string) string {
+	q := FTSQuery(normTitle)
+	words := strings.Fields(normTitle)
+	if len(words) == 0 || len([]rune(words[len(words)-1])) < 2 {
+		return q
+	}
+	return q + "*"
+}
+
+// MatchScore is how well a title matches what was searched for, both normalised with Title:
+// 100 the same, 70 the title starts with the query's words, 50 it has all of them, 30 it has
+// all of them with the last one as the start of a word (typed as you go), 0 otherwise; extra
+// words in the title take a little off. The best of several titles counts (translations,
+// original and alternative titles).
+func MatchScore(query string, titles ...string) int {
+	qw := strings.Fields(query)
+	if len(qw) == 0 {
+		return 0
+	}
+	best := 0
+	for _, t := range titles {
+		tw := strings.Fields(t)
+		if len(tw) == 0 {
+			continue
+		}
+		score := 0
+		switch {
+		case strings.Join(tw, " ") == strings.Join(qw, " "):
+			score = 100
+		case len(tw) > len(qw) && strings.Join(tw[:len(qw)], " ") == strings.Join(qw, " "):
+			score = 70
+		case hasWords(tw, qw, false):
+			score = 50
+		case hasWords(tw, qw, true):
+			score = 30
+		}
+		if score > 0 && score < 100 {
+			score -= min(10, len(tw)-len(qw))
+		}
+		best = max(best, score)
+	}
+	return best
+}
+
+// hasWords says every word of q is in t (the last one as the start of a word with prefix).
+func hasWords(t, q []string, prefix bool) bool {
+	for i, w := range q {
+		found := false
+		for _, x := range t {
+			if x == w || prefix && i == len(q)-1 && strings.HasPrefix(x, w) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}

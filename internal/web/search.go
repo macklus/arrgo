@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,7 +14,10 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
+	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/media/platform"
 	"github.com/macklus/arrgo/internal/search"
 	"github.com/macklus/arrgo/internal/store"
@@ -145,7 +149,7 @@ func (s *Server) lookupAll(ctx context.Context, d views.SearchData) lookups {
 		wg.Add(1)
 		go func(k core.MediaKind) {
 			defer wg.Done()
-			res, err := s.B.Meta.Lookup(lctx, core.Query{Kind: k, Text: d.Query})
+			res, err := s.lookupContent(lctx, core.Query{Kind: k, Text: d.Query})
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -265,7 +269,53 @@ func kindName(k core.MediaKind) string {
 	return map[core.MediaKind]string{core.KindMovie: "Movie", core.KindTV: "Series", core.KindMusic: "Album", core.KindBook: "Book", core.KindGame: "Game"}[k]
 }
 
-func searchTitle(e core.Entity) string { return e.Title }
+// searchTitle is a result's title in the library language when the provider has it.
+func searchTitle(e core.Entity) string { return media.NameTitle(e) }
+
+// lookupContent asks the content databases for q in the library language (English when a
+// title has no translation) and puts the best matches first. A year at the end of the text
+// ("alien 1979") is taken as the year.
+func (s *Server) lookupContent(ctx context.Context, q core.Query) ([]core.Entity, error) {
+	if q.Year == 0 && !strings.Contains(q.Text, ":") {
+		if y := yearSuffix(q.Text); y > 0 {
+			q.Year, q.Text = y, strings.TrimSpace(q.Text[:len(q.Text)-4])
+		}
+	}
+	q.Language = s.App.Setting(ctx, SettingLanguage, "")
+	res, err := s.B.Meta.Lookup(ctx, q)
+	for i := range res {
+		e := &res[i]
+		if t := e.Extra["local_title"]; t != "" && sameLanguage(e.Extra["local_language"], q.Language) {
+			e.Extra["name_title"] = t // shown, and EntityTitle; Title stays the provider's
+		}
+	}
+	if !strings.Contains(q.Text, ":") {
+		norm := textnorm.Title(q.Text)
+		scores := make([]int, len(res))
+		for i, e := range res {
+			scores[i] = metadb.EntityMatch(norm, q.Year, e)
+		}
+		idx := make([]int, len(res))
+		for i := range idx {
+			idx[i] = i
+		}
+		// Providers already order by relevance and popularity: that order breaks the ties.
+		sort.SliceStable(idx, func(a, b int) bool { return scores[idx[a]] > scores[idx[b]] })
+		sorted := make([]core.Entity, len(res))
+		for i, j := range idx {
+			sorted[i] = res[j]
+		}
+		res = sorted
+	}
+	return res, err
+}
+
+// sameLanguage compares two TMDB language codes by their language ("es-ES" and "es-MX").
+func sameLanguage(a, b string) bool {
+	pa, _, _ := strings.Cut(a, "-")
+	pb, _, _ := strings.Cut(b, "-")
+	return pa != "" && strings.EqualFold(pa, pb)
+}
 
 // searchMeta is the small line under a result: kind, year and artist or author.
 func searchMeta(e core.Entity) string {

@@ -57,7 +57,7 @@ Qualities, lowest first:
 The **Games** quality profile (created by itself, also on installs from before games) takes any
 complete release (Repack and up) and does not replace it by itself; releases named Update, Patch,
 Crackfix, Hotfix, DLC, Trainer, OST or Soundtrack are rejected. Edit it in
-**Settings → Quality profiles**.
+**Settings → General → Quality profiles**.
 
 ## Import
 

@@ -2,13 +2,17 @@ package web
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/macklus/arrgo/internal/catalog"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/library"
+	"github.com/macklus/arrgo/internal/media"
+	"github.com/macklus/arrgo/internal/media/movie"
 	"github.com/macklus/arrgo/internal/store"
 )
 
@@ -155,5 +159,63 @@ func TestGettingStarted(t *testing.T) {
 	}
 	if _, body := b.get("/"); strings.Contains(body, `href="/music"`) || !strings.Contains(body, `href="/movies"`) {
 		t.Fatal("the menu shows kinds without a folder")
+	}
+}
+
+// fakeMeta answers every movie lookup with the same results and records the query.
+type fakeMeta struct {
+	res  []core.Entity
+	last core.Query
+}
+
+func (f *fakeMeta) Name() string            { return "fake" }
+func (f *fakeMeta) Kinds() []core.MediaKind { return []core.MediaKind{core.KindMovie} }
+func (f *fakeMeta) Get(context.Context, core.MediaKind, string) (*core.Entity, error) {
+	return nil, core.ErrNotFound
+}
+func (f *fakeMeta) Lookup(_ context.Context, q core.Query) ([]core.Entity, error) {
+	f.last = q
+	out := make([]core.Entity, len(f.res))
+	for i, e := range f.res {
+		e.Extra = maps.Clone(e.Extra)
+		out[i] = e
+	}
+	return out, nil
+}
+
+// The search asks in the library language and shows the translated title when there is one
+// (the provider's, usually English, otherwise), puts the best matches first, takes a year at
+// the end as the year, and shows the small poster.
+func TestSearchLanguageAndRanking(t *testing.T) {
+	a := testDB(t)
+	ctx := context.Background()
+	a.SetSetting(ctx, SettingLanguage, "es-ES")
+	meta := &fakeMeta{res: []core.Entity{
+		{Kind: core.KindMovie, Title: "The Godfather Part II", Year: 1974, IDs: map[string]string{"tmdb": "240"},
+			Extra: map[string]string{"local_title": "El padrino. Parte II", "local_language": "es-ES"}},
+		{Kind: core.KindMovie, Title: "The Godfather", Year: 1972, IDs: map[string]string{"tmdb": "238"},
+			ImageRefs: map[string]string{"poster": "https://image.tmdb.org/t/p/w342/p.jpg"},
+			Extra:     map[string]string{"local_title": "El padrino", "local_language": "es-ES"}},
+		{Kind: core.KindMovie, Title: "Spirited Away", Year: 2001, IDs: map[string]string{"tmdb": "129"}, Extra: map[string]string{}},
+	}}
+	ts := newTS(t, New(Options{App: a, Version: "test", Log: quietLog(), Backend: &Backend{
+		Meta: &catalog.Chain{Providers: []core.MetadataProvider{meta}}, Kinds: media.Registry{core.KindMovie: movie.Handler{}}}}))
+	createUser(t, a, "admin", "admin password", "admin")
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	_, body := b.get("/ui/search/group?q=el+padrino&kind=movie&only=1")
+	if meta.last.Language != "es-ES" {
+		t.Fatalf("asked in %q", meta.last.Language)
+	}
+	first, second := strings.Index(body, ">El padrino<"), strings.Index(body, "El padrino. Parte II")
+	if first < 0 || second < 0 || first > second || !strings.Contains(body, "Spirited Away") {
+		t.Fatalf("titles or order: %s", body)
+	}
+	if !strings.Contains(body, "https://image.tmdb.org/t/p/w92/p.jpg") || strings.Contains(body, "/w342/") {
+		t.Fatalf("thumbnail size: %s", body)
+	}
+	b.get("/ui/search/group?q=the+godfather+1974&kind=movie")
+	if meta.last.Year != 1974 || meta.last.Text != "the godfather" {
+		t.Fatalf("year at the end: %+v", meta.last)
 	}
 }

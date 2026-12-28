@@ -10,7 +10,7 @@ import (
 	"github.com/macklus/arrgo/internal/store"
 )
 
-// ParsingData feeds the Settings → Parsing page.
+// ParsingData feeds the Settings → General → Parsing page.
 type ParsingData struct {
 	Rules   []store.ParseRule
 	Edit    store.ParseRule // the form: a new rule (ID 0) or the one being edited

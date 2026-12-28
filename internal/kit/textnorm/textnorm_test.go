@@ -19,3 +19,27 @@ func TestTitle(t *testing.T) {
 		t.Fatal(FTSQuery("dune part two"))
 	}
 }
+
+func TestMatchScore(t *testing.T) {
+	for _, c := range []struct {
+		q, title string
+		want     int
+	}{
+		{"up", "up", 100},
+		{"the godfather", "the godfather part ii", 68},
+		{"godfather", "the godfather", 49},
+		{"godfa", "the godfather", 29},
+		{"alien", "aliens", 30},
+		{"alien", "predator", 0},
+	} {
+		if got := MatchScore(c.q, c.title); got != c.want {
+			t.Errorf("MatchScore(%q, %q) = %d, want %d", c.q, c.title, got, c.want)
+		}
+	}
+	if MatchScore("el padrino", "the godfather", "el padrino") != 100 {
+		t.Error("the best of several titles counts")
+	}
+	if FTSPrefixQuery("the godfa") != `"the" "godfa"*` || FTSPrefixQuery("a") != `"a"` {
+		t.Errorf("prefix query: %s / %s", FTSPrefixQuery("the godfa"), FTSPrefixQuery("a"))
+	}
+}

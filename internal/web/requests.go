@@ -95,7 +95,7 @@ func (s *Server) requestForm(c *echo.Context) error {
 	f := views.RequestForm{Kind: string(k), Query: strings.TrimSpace(c.QueryParam("q")), Available: s.available(k)}
 	f.MetaAvailable = s.metadataFor(k)
 	if f.Query != "" && f.MetaAvailable {
-		res, err := s.B.Meta.Lookup(ctx, core.Query{Kind: k, Text: f.Query})
+		res, err := s.lookupContent(ctx, core.Query{Kind: k, Text: f.Query})
 		if err != nil {
 			f.Error = "Lookup failed: " + err.Error()
 		}

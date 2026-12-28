@@ -14,7 +14,7 @@ The setup asks whether arrgo requires a login (see [getting started](getting-sta
 
 - **Login on.** There is a single administrator, created at the setup. Other users are `user` or
   `viewer`: arrgo never creates a second admin nor promotes a user to admin. The administrator
-  manages the others in **Settings → Users**: create, change role, disable, reset password, delete.
+  manages the others in **Settings → General → Users**: create, change role, disable, reset password, delete.
   The administrator cannot be demoted, disabled or deleted.
 - **Login off (open access).** Nobody logs in: every visitor, and every API call without a token,
   acts as the administrator. There are no accounts (no Account page, no logout). Use it only on a
@@ -24,7 +24,7 @@ The setup asks whether arrgo requires a login (see [getting started](getting-sta
   sends them from another web site (so a page you visit cannot drive arrgo); scripts such as
   `curl` are not affected, and a token always works.
 
-**Settings → Users → Access** switches between them. Turning the login on asks for the administrator
+**Settings → General → Users → Access** switches between them. Turning the login on asks for the administrator
 (or creates it when there is none); turning it off asks for confirmation.
 
 Every user changes their own password and manages their API tokens in **Account** (`/account`).
@@ -51,7 +51,7 @@ profile) or **Decline** (with a reason). Approving adds the item to the library,
 searches it at once. The request becomes **available** when the files are imported. Users see only
 their own requests and can withdraw them while pending.
 
-Admin requests are approved at once. **Settings → Users → Auto-approve requests** does the same for
+Admin requests are approved at once. **Settings → General → Users → Auto-approve requests** does the same for
 trusted users. New, approved, declined and available requests send `request` notifications.
 
 ## Login limiter

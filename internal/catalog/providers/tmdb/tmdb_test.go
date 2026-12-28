@@ -156,3 +156,43 @@ func TestReleaseDates(t *testing.T) {
 		t.Fatal("parse or encode of nothing")
 	}
 }
+
+// Searched in a library language, a result keeps TMDB's default title and carries the
+// translation as local_title; one with no translation (TMDB answers its original title) has
+// none, so the default (English) title is shown; one found only by its translated title is
+// added.
+func TestLookupInLanguage(t *testing.T) {
+	langs := []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lang := r.URL.Query().Get("language")
+		langs = append(langs, lang)
+		w.Header().Set("Content-Type", "application/json")
+		if lang == "es-ES" {
+			io.WriteString(w, `{"results":[{"id":238,"title":"El padrino","original_title":"The Godfather","original_language":"en"},
+				{"id":129,"title":"千と千尋の神隠し","original_title":"千と千尋の神隠し","original_language":"ja"},
+				{"id":999,"title":"Solo en español","original_title":"Solo en español","original_language":"es"}]}`)
+			return
+		}
+		io.WriteString(w, `{"results":[{"id":238,"title":"The Godfather","original_title":"The Godfather","original_language":"en"},
+			{"id":129,"title":"Spirited Away","original_title":"千と千尋の神隠し","original_language":"ja"}]}`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Key: func() string { return "k" }}
+	res, err := c.Lookup(context.Background(), core.Query{Kind: core.KindMovie, Text: "padrino", Language: "es-ES"})
+	if err != nil || len(res) != 3 {
+		t.Fatalf("lookup: %+v %v", res, err)
+	}
+	if res[0].Title != "The Godfather" || res[0].Extra["local_title"] != "El padrino" || res[0].Extra["local_language"] != "es-ES" {
+		t.Errorf("translated: %+v", res[0])
+	}
+	if res[1].Title != "Spirited Away" || res[1].Extra["local_title"] != "" {
+		t.Errorf("no translation: %+v", res[1])
+	}
+	if res[2].IDs["tmdb"] != "999" || res[2].Title != "Solo en español" {
+		t.Errorf("found by its translation only: %+v", res[2])
+	}
+	langs = nil
+	if _, err := c.Lookup(context.Background(), core.Query{Kind: core.KindMovie, Text: "padrino", Language: "en-US"}); err != nil || len(langs) != 1 || langs[0] != "" {
+		t.Errorf("English asks once, in the default language: %v %v", langs, err)
+	}
+}

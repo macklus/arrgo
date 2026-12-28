@@ -267,3 +267,28 @@ func TestSSEFollowsTheRole(t *testing.T) {
 		t.Fatal("the stream of a disabled user goes on")
 	}
 }
+
+// Quality profiles, Import lists, Exclusions, Parsing and Users are subsections of General:
+// one pill for them all, and a tab bar under it with the page open marked.
+func TestSettingsGeneralGroup(t *testing.T) {
+	ts, a := testServer(t)
+	createUser(t, a, "admin", "admin password", "admin")
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	_, body := b.get("/settings/profiles")
+	pills := body[strings.Index(body, `class="pills"`):]
+	pills = pills[:strings.Index(pills, "</nav>")]
+	if !strings.Contains(pills, `href="/settings/general" aria-current="page"`) || strings.Contains(pills, `href="/settings/profiles"`) ||
+		strings.Contains(pills, `href="/settings/users"`) {
+		t.Fatalf("pills: %s", pills)
+	}
+	for _, want := range []string{`aria-label="General settings"`, `href="/settings/profiles" aria-current="page">Quality profiles`,
+		`href="/settings/lists">Import lists`, `href="/settings/exclusions">Exclusions`, `href="/settings/parsing">Parsing`, `href="/settings/users">Users`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("General tab bar lacks %q", want)
+		}
+	}
+	if _, body := b.get("/settings/sources"); strings.Contains(body, `aria-label="General settings"`) {
+		t.Fatal("the General tab bar on another section")
+	}
+}

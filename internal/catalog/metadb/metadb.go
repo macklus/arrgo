@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -401,13 +402,18 @@ func (d *DB) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
 		e.Children = nil
 		return []core.Entity{*e}, nil
 	}
-	fts := textnorm.FTSQuery(textnorm.Title(text))
+	norm := textnorm.Title(text)
+	fts := textnorm.FTSPrefixQuery(norm)
 	if fts == "" {
 		return nil, nil
 	}
-	rows, err := d.R.QueryContext(ctx, `SELECT e.data_json FROM entities_fts f JOIN entities e ON e.rowid = f.rowid
+	// The most popular candidates, then the best matches of them first: an exact title is
+	// not left out by more popular titles that only contain its words. A series' episodes
+	// are left out of the JSON (lookups list top-level entities only): decoding them all
+	// made every search of a big catalog slow.
+	rows, err := d.R.QueryContext(ctx, `SELECT json_remove(e.data_json, '$.Children') FROM entities_fts f JOIN entities e ON e.rowid = f.rowid
 		WHERE entities_fts MATCH ? AND e.kind = ?
-		ORDER BY (CASE WHEN ? > 0 AND abs(e.year - ?) <= 1 THEN 0 ELSE 1 END), e.popularity DESC LIMIT 20`, fts, q.Kind, q.Year, q.Year)
+		ORDER BY (CASE WHEN ? > 0 AND abs(e.year - ?) <= 1 THEN 0 ELSE 1 END), e.popularity DESC LIMIT ?`, fts, q.Kind, q.Year, q.Year, lookupCandidates)
 	if err != nil {
 		return nil, err
 	}
@@ -422,10 +428,64 @@ func (d *DB) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error) {
 		if err := json.Unmarshal([]byte(data), &e); err != nil {
 			return nil, err
 		}
-		e.Children = nil // lookups list top-level entities only
+		e.Children = nil
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	scores := make(map[*core.Entity]int, len(out))
+	for i := range out {
+		scores[&out[i]] = EntityMatch(norm, q.Year, out[i])
+	}
+	idx := make([]int, len(out))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool { return scores[&out[idx[a]]] > scores[&out[idx[b]]] })
+	sorted := make([]core.Entity, 0, min(len(out), lookupResults))
+	for _, i := range idx {
+		if len(sorted) == lookupResults {
+			break
+		}
+		sorted = append(sorted, out[i])
+	}
+	return sorted, nil
+}
+
+// How many candidates a text lookup reads, and how many of the best it returns.
+const (
+	lookupCandidates = 60
+	lookupResults    = 20
+)
+
+// EntityMatch scores how well an entity matches a normalised query (textnorm.Title) and a
+// year (0 = none): textnorm.MatchScore over its title, translated, original and alternative
+// titles, plus the year when it is the one asked for, minus it when it is far from it.
+func EntityMatch(normQuery string, year int, e core.Entity) int {
+	titles := []string{textnorm.Title(e.Title)}
+	for _, k := range []string{"local_title", "original_title", "name_title"} {
+		if t := e.Extra[k]; t != "" {
+			titles = append(titles, textnorm.Title(t))
+		}
+	}
+	for _, t := range strings.Split(e.Extra["alt_titles"], "|") {
+		if t != "" {
+			titles = append(titles, textnorm.Title(t))
+		}
+	}
+	score := textnorm.MatchScore(normQuery, titles...)
+	if year > 0 && e.Year > 0 {
+		switch d := e.Year - year; {
+		case d == 0:
+			score += 30
+		case d >= -1 && d <= 1:
+			score += 15
+		default:
+			score -= 40
+		}
+	}
+	return score
 }
 
 // Get returns one entity (with its children for series).

@@ -108,21 +108,25 @@ func New(o Options) *Server {
 	}
 	s := &Server{E: echo.New(), Sessions: sm, App: o.App, Events: o.Events, Limiter: o.Limiter, Log: o.Log, Version: o.Version, B: o.Backend}
 	s.settingsSections = []views.Link{
-		{Href: "/settings/general", Title: "General"},
-		{Href: "/settings/profiles", Title: "Quality profiles"},
+		// General groups the settings set once and rarely touched again: its pages show a
+		// tab bar of their own (views.pageNav).
+		{Href: "/settings/general", Title: "General", Sub: []views.Link{
+			{Href: "/settings/general", Title: "General"},
+			{Href: "/settings/profiles", Title: "Quality profiles"},
+			{Href: "/settings/lists", Title: "Import lists"},
+			{Href: "/settings/exclusions", Title: "Exclusions"},
+			{Href: "/settings/parsing", Title: "Parsing"},
+			{Href: "/settings/users", Title: "Users"},
+		}},
 		{Href: "/settings/roots", Title: "Root folders"},
 		{Href: "/settings/providers", Title: "Metadata providers"},
 		{Href: "/settings/sources", Title: "Download sources"},
 		{Href: "/settings/clients", Title: "Download clients"},
 		{Href: "/settings/mediaservers", Title: "Media servers"},
-		{Href: "/settings/lists", Title: "Import lists"},
-		{Href: "/settings/exclusions", Title: "Exclusions"},
-		{Href: "/settings/parsing", Title: "Parsing"},
 		{Href: "/settings/packs", Title: "Packs"},
 		{Href: "/settings/notifiers", Title: "Notifications"},
 		{Href: "/settings/health", Title: "Health"},
 		{Href: "/settings/backups", Title: "Backups"},
-		{Href: "/settings/users", Title: "Users"},
 		{Href: "/library", Title: "Library tools"},
 	}
 	views.SettingsSections = s.settingsSections

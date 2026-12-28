@@ -13,6 +13,20 @@ import (
 type Link struct {
 	Href  string
 	Title string
+	Sub   []Link // the pages grouped under it (Settings → General), its own first
+}
+
+// Current says the section holds path: its own page or one of its subsections.
+func (l Link) Current(path string) bool {
+	if under(path, l.Href) {
+		return true
+	}
+	for _, s := range l.Sub {
+		if under(path, s.Href) {
+			return true
+		}
+	}
+	return false
 }
 
 // Dashboard is the summary on the home page.
@@ -203,7 +217,7 @@ templ DashboardFragment(d Dashboard) {
 }
 
 var settingsHelp = map[string]string{
-	"/settings/general":      "Metadata keys, unpack passwords, Kodi .nfo",
+	"/settings/general":      "Language, quality profiles, import lists, exclusions, parsing, users and more",
 	"/settings/profiles":     "Allowed qualities, cutoff, upgrades, sizes",
 	"/settings/roots":        "Library folders per kind",
 	"/settings/providers":    "IMDb, TMDB, MusicBrainz, Open Library...: what exists and how it is called",

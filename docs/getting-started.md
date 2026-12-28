@@ -69,7 +69,7 @@ first:
    password of at least 10 characters (twice). This is the only administrator; users you add later
    are users or viewers. Leave it unticked to open arrgo without any login: whoever reaches it has
    full access, so do that only on a trusted network. Either choice can be changed later in
-   **Settings → Users → Access**.
+   **Settings → General → Users → Access**.
 2. **Library language.** The language of titles and overviews of movies and series (from TMDB's
    translations), and **Force my library to be in this language**: in the setup only *only for
    what is new* can be chosen (new items are named in that language and what you have is left
@@ -127,10 +127,10 @@ warning at the top of the home page says nothing can be downloaded, with a butto
 **Settings → Download sources** for the administrator (other users are told to ask them).
 
 On the first start arrgo also creates default quality profiles and one root folder per kind under
-`/data/media` (unless `config.yaml` lists its own). Check them in **Settings → Quality profiles** and
+`/data/media` (unless `config.yaml` lists its own). Check them in **Settings → General → Quality profiles** and
 **Settings → Root folders**.
 
-More users are created in **Settings → Users**; API tokens in **Account** (see
+More users are created in **Settings → General → Users**; API tokens in **Account** (see
 [users and API](users-and-api.md)).
 
 ## Your own TMDB key (optional)

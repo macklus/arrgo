@@ -54,7 +54,7 @@ var Groups = map[string][]string{
 	RuleMovie: {"title", "year", "group"},
 }
 
-// GroupHelp explains the named groups (shown in Settings → Parsing).
+// GroupHelp explains the named groups (shown in Settings → General → Parsing).
 var GroupHelp = []struct{ Name, Help string }{
 	{"title", "series or movie title (default: the text before the match)"},
 	{"year", "year of the movie or series"},
@@ -378,7 +378,7 @@ func stripExt(raw string) string {
 	return strings.TrimSpace(reExt.ReplaceAllString(strings.TrimSpace(raw), ""))
 }
 
-// Explanation is what every parser makes of one name (Settings → Parsing → Test).
+// Explanation is what every parser makes of one name (Settings → General → Parsing → Test).
 type Explanation struct {
 	Cleaned   string // after the clean rules and separators
 	TV        core.Parsed

@@ -159,6 +159,66 @@
     if (el && el.hasAttribute && el.hasAttribute("data-poll-visible") && document.visibilityState !== "visible") ev.preventDefault();
   });
 
+  // --- feedback on every button: pressed, with a spinner, until the answer arrives ---
+  // A form sent the classic way (not cancelled by data-confirm), an htmx request started by a
+  // button, a link styled as a button: the element gets .is-busy and aria-busy. It is not
+  // disabled (a disabled submit button would not send its name), it only takes no more
+  // clicks. Polling and live search (sections, inputs) are not buttons and get nothing.
+  var BUSY_SEL = "button, .btn, .seg a";
+  function setBusy(el) {
+    if (!el || !el.classList || el.classList.contains("is-busy")) return;
+    el.classList.add("is-busy");
+    el.setAttribute("aria-busy", "true");
+    // A download or an answer that never replaces the page: back to normal after a while.
+    setTimeout(function () { clearBusy(el); }, 20000);
+  }
+  function clearBusy(el) {
+    if (!el || !el.classList) return;
+    el.classList.remove("is-busy");
+    el.removeAttribute("aria-busy");
+  }
+  function submitterOf(form, ev) {
+    var s = ev && ev.submitter;
+    if (s && s.matches && s.matches(BUSY_SEL)) return s;
+    return form.querySelector && form.querySelector("button[type=submit], button:not([type])");
+  }
+  document.addEventListener("submit", function (ev) {
+    if (ev.defaultPrevented) return; // cancelled, or htmx sends it (htmx:beforeRequest below)
+    var b = submitterOf(ev.target, ev);
+    if (b && b.classList.contains("is-busy")) { ev.preventDefault(); return; } // a second click
+    setBusy(b);
+  });
+  function htmxBusyTarget(ev) {
+    var el = ev.detail && ev.detail.elt;
+    if (!el || !el.matches) return null;
+    if (el.matches("form")) {
+      var t = ev.detail.requestConfig && ev.detail.requestConfig.triggeringEvent;
+      return submitterOf(el, t);
+    }
+    return el.matches(BUSY_SEL) ? el : null;
+  }
+  document.addEventListener("htmx:beforeRequest", function (ev) {
+    if (ev.defaultPrevented) return;
+    var b = htmxBusyTarget(ev);
+    if (b) { setBusy(b); ev.detail.elt._arrgoBusy = b; }
+  });
+  document.addEventListener("htmx:afterRequest", function (ev) {
+    var el = ev.detail && ev.detail.elt;
+    if (el && el._arrgoBusy) { clearBusy(el._arrgoBusy); el._arrgoBusy = null; }
+  });
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a.btn, .seg a");
+    if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    if (a.hasAttribute("hx-get") || a.target === "_blank" || a.hasAttribute("download")) return; // htmx marks it itself
+    var href = a.getAttribute("href") || "";
+    if (href === "" || href.charAt(0) === "#" || a.href === window.location.href) return;
+    setBusy(a);
+  });
+  // Coming back with the browser's Back button shows the page as it was left.
+  window.addEventListener("pageshow", function (ev) {
+    if (ev.persisted) document.querySelectorAll(".is-busy").forEach(clearBusy);
+  });
+
   document.addEventListener("DOMContentLoaded", function () {
     applyTheme(storedTheme());
     document.querySelectorAll("img[data-noimg]").forEach(function (img) {

@@ -224,3 +224,16 @@ details.advanced > summary { cursor: pointer; font-weight: 550; }
 code.path { overflow-wrap: anywhere; }
 .bform { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
 .bsec > form.bform { padding: 0; }
+
+/* Every button: pressed while clicked, and a spinner while its answer comes (arrgo.js sets
+   .is-busy). The spinner takes the text colour, so it fits primary, ghost and danger. */
+button:not(:disabled):active, .btn:active, .seg a:active { transform: translateY(1px) scale(.98); }
+button, .btn, .seg a { transition: transform .06s, background-color .15s; }
+.is-busy { cursor: progress !important; pointer-events: none; filter: saturate(.85); }
+button.is-busy, .btn.is-busy { background: var(--surface-3); }
+button.primary.is-busy, .btn.primary.is-busy { background: var(--accent-strong); border-color: var(--accent-strong); }
+button.ghost.is-busy, .btn.ghost.is-busy { background: var(--surface-2); }
+.is-busy::after { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: arrgo-spin .7s linear infinite; }
+.seg a.is-busy { display: inline-flex; align-items: center; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { .is-busy::after { animation-duration: 2s; } button:active, .btn:active { transform: none; } }
+.ib.is-busy > *, button.icon.is-busy > * { display: none; }

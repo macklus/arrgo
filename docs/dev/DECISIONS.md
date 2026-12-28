@@ -1312,3 +1312,33 @@ Decision:
   made htmx drop it: hence the box.)
 - Result on that library: dashboard ~14 ms / 3.7 KB every 60 s; calendar ~75 ms on load.
 
+## 2026-12-28 — Search in the library language; button feedback; General groups settings
+
+Search:
+- `core.Query.Language` (the library language). TMDB's text lookup with a non-English language
+  asks `/search` twice at once (default and `language=`, both cached a day): Title stays TMDB's
+  default (English) title, which availability (`Finder.Available`) matches against release
+  names; the translation goes to `local_title`/`local_language`, unless TMDB answered the
+  original title untranslated (`searchResult.translated`). Results found only by their
+  translated title are added. The web's `lookupContent` (header search, Add pages, Requests;
+  not the API) shows `local_title` as `name_title` when it is in the library language, takes a
+  trailing year as `Query.Year`, and sorts by `metadb.EntityMatch` (textnorm.MatchScore over
+  title, local, original and alternative titles, ± year), the providers' order breaking ties.
+- Local catalogs: FTS with the last word as a prefix (`FTSPrefixQuery`), 60 candidates by
+  popularity re-ranked by match (an exact "Up" no longer loses to more popular "Up in the Air"),
+  20 returned; `json_remove(data_json, '$.Children')` so a series' episodes are not decoded on
+  every keystroke.
+- Thumbnails (`thumb`, `SmallImage`): TMDB w92 instead of w342 (a few KB), `decoding="async"`,
+  lazy; loaded by the browser from TMDB, arrgo serves nothing.
+
+Buttons: arrgo.js marks `.is-busy` + `aria-busy` on the submit button of a form sent the classic
+way (not one cancelled by data-confirm; htmx forms are left to htmx:beforeRequest), on the
+button or form submitter of an htmx request (cleared at htmx:afterRequest), and on `a.btn` /
+`.seg a` navigations. Not `disabled` (the submitter's name must be sent): pointer-events off and
+a second submit refused. Cleared after 20 s (downloads) and on bfcache `pageshow`. CSS in
+app.css: pressed (`:active`) and busy states, a spinner `::after` in the text colour.
+
+Settings: `views.Link.Sub`; General holds General, Quality profiles, Import lists, Exclusions,
+Parsing, Users (their URLs unchanged). The pills show General as current on any of them and a
+`.subnav` tab bar under it; docs say "Settings → General → Users" and so on.
+

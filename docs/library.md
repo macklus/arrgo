@@ -10,7 +10,15 @@ deletes anything. Renaming only happens through **Organize**, with a preview.
 The search box in the header is the quickest way to get something:
 
 1. The words are looked up in the content databases (local catalogs and live providers) of every
-   kind, so a title is found with its year, artist or author and provider ids.
+   kind, so a title is found with its year, artist or author and provider ids. Movies and series
+   are searched and shown in the **library language** (Settings → General): TMDB is asked in that
+   language and in English at once, so *El padrino* finds *The Godfather* and the result shows
+   *El padrino*; a title with no translation shows its English (TMDB's default) title. A year at
+   the end (`alien 1979`) is taken as the year, and the last word may be half typed (`godfa`).
+   The best matches come first: the exact title (in any of its languages, original and alternative
+   titles), then titles starting with your words, then those containing them; the providers'
+   relevance and popularity break the ties. Posters are TMDB's smallest size, loaded by your
+   browser straight from TMDB as they come into view.
 2. Each title is then checked in arrgo's own databases and shown with its state:
 
    | State | Meaning | Action |
@@ -102,7 +110,7 @@ What happens after **Search** (or an automatic search) finds something:
    blocklist, size) and ranked. Releases in the library language (Settings → General) come first,
    then multi-language ones, then the rest: a Spanish 720p beats an English Bluray. Among releases
    in the same language, quality decides, then PROPER, codec, group and seeders. A profile can name
-   its own languages (Settings → Quality profiles → Languages); then those are used instead of the
+   its own languages (Settings → General → Quality profiles → Languages); then those are used instead of the
    library language. When no release is in the language, the best of the others is taken. An
    upgrade of a file you already have must be in a preferred language: a better copy in another
    language never replaces it.
@@ -233,7 +241,7 @@ by the daily maintenance (0 keeps them forever).
 
 ## Import lists and the exclusion list
 
-**Settings → Import lists** adds items automatically (checked every hour, each list on its own
+**Settings → General → Import lists** adds items automatically (checked every hour, each list on its own
 interval, **Sync every list now** at once):
 
 | Type | Content |
@@ -244,7 +252,7 @@ interval, **Sync every list now** at once):
 
 Each list chooses the media kind, the monitoring of new series, whether to search at once and
 whether items are added unmonitored. Items already in the library are skipped, and so are the items
-in **Settings → Exclusion list** (add one by ticking **Exclude from import lists** when deleting it).
+in **Settings → General → Exclusion list** (add one by ticking **Exclude from import lists** when deleting it).
 
 ## Calendar
 

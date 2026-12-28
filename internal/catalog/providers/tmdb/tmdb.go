@@ -129,6 +129,7 @@ type searchResult struct {
 	Name          string `json:"name"`
 	OriginalTitle string `json:"original_title"`
 	OriginalName  string `json:"original_name"`
+	OriginalLang  string `json:"original_language"`
 	ReleaseDate   string `json:"release_date"`
 	FirstAirDate  string `json:"first_air_date"`
 	Overview      string `json:"overview"`
@@ -193,17 +194,92 @@ func (c *Client) Lookup(ctx context.Context, q core.Query) ([]core.Entity, error
 	if q.Year > 0 {
 		v.Set(yearKey, strconv.Itoa(q.Year))
 	}
-	var res struct {
-		Results []searchResult `json:"results"`
+	search := func(lang string) ([]searchResult, error) {
+		w := url.Values{}
+		for k, vs := range v {
+			w[k] = vs
+		}
+		if lang != "" {
+			w.Set("language", lang)
+		}
+		var res struct {
+			Results []searchResult `json:"results"`
+		}
+		err := c.get(ctx, path, w, 24*time.Hour, &res)
+		return res.Results, err
 	}
-	if err := c.get(ctx, path, v, 24*time.Hour, &res); err != nil {
+	lang := strings.TrimSpace(q.Language)
+	if prefix, _, _ := strings.Cut(lang, "-"); lang == "" || strings.EqualFold(prefix, "en") {
+		res, err := search("")
+		if err != nil {
+			return nil, err
+		}
+		out := make([]core.Entity, 0, len(res))
+		for _, r := range res {
+			out = append(out, r.entity(q.Kind))
+		}
+		return out, nil
+	}
+	// In the language asked for, and in TMDB's default (English) at once: Title stays the
+	// default one (what releases are usually named), the translation goes to local_title.
+	// Both answers are cached for a day.
+	var local []searchResult
+	var localErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		local, localErr = search(lang)
+	}()
+	base, err := search("")
+	<-done
+	if err != nil && localErr != nil {
 		return nil, err
 	}
-	out := make([]core.Entity, 0, len(res.Results))
-	for _, r := range res.Results {
-		out = append(out, r.entity(q.Kind))
+	byID := make(map[int64]searchResult, len(local))
+	for _, r := range local {
+		byID[r.ID] = r
+	}
+	seen := map[int64]bool{}
+	out := make([]core.Entity, 0, len(base)+len(local))
+	for _, r := range base {
+		seen[r.ID] = true
+		e := r.entity(q.Kind)
+		if l, ok := byID[r.ID]; ok {
+			setLocal(&e, l.translated(q.Kind, lang), lang)
+		}
+		out = append(out, e)
+	}
+	// Found only by their translated title ("El padrino"): their default title is unknown.
+	for _, r := range local {
+		if seen[r.ID] {
+			continue
+		}
+		e := r.entity(q.Kind)
+		setLocal(&e, r.translated(q.Kind, lang), lang)
+		out = append(out, e)
 	}
 	return out, nil
+}
+
+// translated is the title of a result searched in lang, "" when TMDB has no translation in
+// that language and answered with the original title instead.
+func (r searchResult) translated(kind core.MediaKind, lang string) string {
+	title, orig := r.Title, r.OriginalTitle
+	if kind == core.KindTV {
+		title, orig = r.Name, r.OriginalName
+	}
+	prefix, _, _ := strings.Cut(lang, "-")
+	if title == "" || title == orig && !strings.EqualFold(r.OriginalLang, prefix) {
+		return ""
+	}
+	return title
+}
+
+func setLocal(e *core.Entity, title, lang string) {
+	if title == "" || title == e.Title {
+		return
+	}
+	e.Extra["local_title"], e.Extra["local_language"] = title, lang
 }
 
 func (c *Client) findIMDb(ctx context.Context, kind core.MediaKind, imdb string) ([]core.Entity, error) {

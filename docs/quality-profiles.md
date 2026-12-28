@@ -50,7 +50,7 @@ profiles:
 
 ## Managing profiles
 
-Manage profiles in **Settings → Quality profiles**: pick the kind (movies, TV, music, books), tick the
+Manage profiles in **Settings → General → Quality profiles**: pick the kind (movies, TV, music, books), tick the
 allowed qualities of that kind's scale, set min/max/cutoff, size limits, delay and preferences.
 Invalid combinations (min above max, cutoff outside the range, limits on qualities that are not
 allowed) are rejected with the reason. A profile used by a root folder or a library item cannot be

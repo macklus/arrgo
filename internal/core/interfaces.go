@@ -16,6 +16,10 @@ type Query struct {
 	IDs     map[string]string // tmdb, imdb, tvdb, mbid, isbn
 	// Platform narrows a game search to one platform slug (internal/media/platform); "" = any.
 	Platform string
+	// Language asks for the titles in this language too (TMDB code, e.g. es-ES; "" = the
+	// provider's default): providers that can put them in Extra["local_title"] and
+	// Extra["local_language"], keeping Title as the provider's default title.
+	Language string
 }
 
 // Source is a source of items: Torznab, RSS, Telegram...

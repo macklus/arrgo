@@ -28,7 +28,7 @@
 | Login works but the next page asks to log in again | `secure_cookie: true` while browsing over plain HTTP. Set it to `false` or use HTTPS. |
 | `403 invalid or missing CSRF token` | The page was open too long or cookies are blocked. Reload the page. |
 | `/login` answers "Too many failed attempts" | The login limiter blocked your IP after `login.max_attempts` failures; wait for `login.window_minutes` or restart arrgo. |
-| A user cannot open Settings | Only `admin` can; change the role in **Settings → Users**. |
+| A user cannot open Settings | Only `admin` can; change the role in **Settings → General → Users**. |
 | A movie stays in **Wanted** | Open it and use **Interactive search**: the *Rejected* table says why each release was refused (quality outside the profile, blocklisted, size, blocked word, delay). |
 | "no download client accepts ..." in a job | No enabled client handles that kind of release (e.g. an NZB without a usenet client). |
 | "download not found at ..." | The client reports a path arrgo cannot see: set the client's save path or a remote path mapping so both see `/data/...`. |

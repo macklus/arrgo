@@ -6,7 +6,7 @@ arrgo reads the title, year, season, episodes, quality and group from two kinds 
 - **file names** of downloads and of your existing library, to know which episode each file is.
 
 Both use the same rules: regular expressions stored in the database (`parse_rules` in
-`app.db`) and editable in **Settings → Parsing**.
+`app.db`) and editable in **Settings → General → Parsing**.
 
 ## Two parsers: Sonarr/Radarr and arrgo
 
@@ -31,7 +31,7 @@ Quality, languages and release group come from the Sonarr/Radarr parsers, with a
 they find nothing (a quality guessed only from the `.mkv` extension is ignored). arrgo's language words
 win when they find something, because they know Spanish tracker words and ignore subtitle words.
 
-The Sonarr and Radarr rules are listed in **Settings → Parsing** under *Sonarr and Radarr rules*:
+The Sonarr and Radarr rules are listed in **Settings → General → Parsing** under *Sonarr and Radarr rules*:
 they can be disabled one by one, and you can add your own rules in their syntax (engine *Sonarr* or
 *Radarr*, .NET regex syntax and their group names: `title`, `season`, `episode`, `absoluteepisode`,
 `airyear`/`airmonth`/`airday` for Sonarr; `title`, `year`, `edition` for Radarr).
@@ -102,7 +102,7 @@ disabling one is remembered across upgrades.
 
 ## Adding a rule
 
-**Settings → Parsing → Add a rule**: kind, name, pattern, priority and an example name the
+**Settings → General → Parsing → Add a rule**: kind, name, pattern, priority and an example name the
 rule must parse. Patterns are Go regular expressions (RE2: no look-ahead or back-references),
 always case-insensitive, and run on the cleaned name, so write a space where the file has a
 dot. Named groups:

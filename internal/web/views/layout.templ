@@ -296,12 +296,21 @@ templ pageNav(p Page) {
 			if p.Can("admin") && p.Path != "/settings" {
 				<nav class="pills" aria-label="Settings sections">
 					for _, s := range SettingsSections {
-						<a href={ templ.SafeURL(s.Href) } { current(under(p.Path, s.Href))... }>
+						<a href={ templ.SafeURL(s.Href) } { current(s.Current(p.Path))... }>
 							@settingsIcon(s.Href)
 							{ s.Title }
 						</a>
 					}
 				</nav>
+				for _, s := range SettingsSections {
+					if len(s.Sub) > 0 && s.Current(p.Path) {
+						<nav class="subnav" aria-label={ s.Title + " settings" }>
+							for _, sub := range s.Sub {
+								<a href={ templ.SafeURL(sub.Href) } { current(under(p.Path, sub.Href))... }>{ sub.Title }</a>
+							}
+						</nav>
+					}
+				}
 			}
 	}
 }
