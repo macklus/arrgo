@@ -266,6 +266,12 @@ it is kept when you change month or view. The provider's own release date of a m
 the dates per country are known) counts as cinemas. The API and the iCal feed take the same filter:
 `&type=theatrical`, `digital`, `physical` or `tv`.
 
+The **home page** has the same calendar, with the same buttons: previous and next month,
+**Month / Agenda**, **All releases / My library**, the type of release, **Update** and the iCal
+feed. Changing them reloads only the calendar there (**Open calendar** opens the Calendar page
+with the same view), and the choice stays while the rest of the home page refreshes itself; the
+calendar reloads itself every 5 minutes.
+
 **Update <month>** (on the Calendar page and above the calendar of the home page; users and the
 administrator) asks TMDB again, without the cache, for the period the calendar shows (the month
 with the days around it, or the agenda's days): the releases of the period and, for your library,

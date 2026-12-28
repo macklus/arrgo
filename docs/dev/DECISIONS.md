@@ -1287,3 +1287,28 @@ buttons offered on catalogs never indexed):
   backup. Styles: `.bsec`, `.bcard`, `.bcols`, `.blist`, `.bactions` in app.css.
 - Checked with headless Chrome screenshots at 1280 px and 400 px.
 
+## 2026-12-28 — Home page: the Calendar page's calendar, and why it was slow
+
+Measured with a library of 4,000 movies, 300 series / 24,000 episodes and 3,000 files (a
+throwaway timing test, CPU profile): `/ui/dashboard` took ~310 ms and sent ~420 KB every 60 s;
+the calendar was almost all of it: one `HasFile` query per entry (~60 % of the CPU), every movie
+decoded whole to read its dates (~19 %), and `EpisodesAiring` reading every episode through the
+parent index with `json_extract` (~15 %). Besides, a running catalog was counted inside the
+request every 30 s (1.5 M titles: ~160 ms; Open Library's tens of millions: seconds), the first
+page after each run counted it again, and Wanted loaded every wanted job to count them.
+
+Decision:
+- `store.CalendarMovies` reads only what the calendar shows (json_extract of a few fields);
+  the entries' files come from one `WithFiles` query; migration 0015 indexes
+  `json_extract(extra_json, '$.air_date')` and `EpisodesAiring` drives from it (`+parent_id`).
+- `CountJobs` for Wanted.
+- `catalogItems` never makes a page count a catalog (except one never counted, once): the
+  count is kept in memory and in meta_state (`items`, `items_sync` = the last_sync it counts),
+  refreshed in the background while the catalog runs and at the end of each run.
+- The home calendar is `/ui/calendar` (`HomeCalendar` = `CalendarBody`, the Calendar page's
+  toolbar and grid, links with hx-get to /ui/calendar and href to /calendar as fallback), in
+  a `#home-calendar-box` with `hx-preserve` so the dashboard's 60 s refresh keeps it (and the
+  view chosen); it reloads itself every 5 minutes. (hx-preserve on the swapped element itself
+  made htmx drop it: hence the box.)
+- Result on that library: dashboard ~14 ms / 3.7 KB every 60 s; calendar ~75 ms on load.
+

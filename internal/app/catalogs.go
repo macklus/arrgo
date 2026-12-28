@@ -92,6 +92,7 @@ type catalogRunner struct {
 	turn     chan struct{}                 // held by the catalog indexing, updating or importing now: one at a time
 	backups  chan struct{}                 // held by the catalog being backed up now: one at a time
 	counts   map[string]catalogCount       // cached title counts (catalogItems)
+	counting map[string]bool               // a count running in the background
 	uploads  map[string]catalogUpload      // uploads to GitHub in progress
 	task     map[string]string             // what a run does, for the pages: catalogTask*
 	cancels  map[string]context.CancelFunc // stop a run (SkipCatalog)
@@ -398,9 +399,13 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		ctx = metanode.WithProgress(ctx, func(p metanode.Progress) { a.setCatalogProgress(prov, p) })
 		ctx = load.With(ctx, a.Load) // each batch of titles waits while the machine is busy
 		defer func() {
+			// Counted here, in the background, so no page waits for it: the count of a
+			// big catalog reads millions of rows.
+			if parent.Err() == nil {
+				a.countCatalog(context.WithoutCancel(parent), prov)
+			}
 			a.catalogs.mu.Lock()
 			delete(a.catalogs.running, prov)
-			delete(a.catalogs.counts, prov) // the sync changed what it holds
 			delete(a.catalogs.task, prov)
 			delete(a.catalogs.cancels, prov)
 			a.catalogs.mu.Unlock()
@@ -727,9 +732,11 @@ type catalogCount struct {
 	at       time.Time
 }
 
-// catalogItems counts the titles of a catalog. The count of a catalog that is not running
-// only changes with a new sync, so it is reused until last_sync changes; that of a running
-// one for catalogCountTTL.
+// catalogItems is the number of titles of a catalog for the pages, without making them wait
+// for a count of millions of rows: the count kept since the last one (in memory, and in the
+// catalog's meta_state for the next start), refreshed in the background while the catalog
+// runs (every catalogCountTTL) and at the end of each run. Only a catalog never counted
+// (the first start after an upgrade) is counted while the page waits, once.
 func (a *App) catalogItems(ctx context.Context, prov string, db *metadb.DB, lastSync string, running bool) int {
 	a.catalogs.mu.Lock()
 	c, ok := a.catalogs.counts[prov]
@@ -737,6 +744,44 @@ func (a *App) catalogItems(ctx context.Context, prov string, db *metadb.DB, last
 	if ok && c.lastSync == lastSync && (!running || time.Since(c.at) < catalogCountTTL) {
 		return c.n
 	}
+	stored, err := strconv.Atoi(db.State(ctx, "items"))
+	known := err == nil
+	if known && !running && db.State(ctx, "items_sync") == lastSync {
+		a.setCatalogCount(prov, stored, lastSync)
+		return stored
+	}
+	if running || known {
+		// A count that may be outdated now, a fresh one soon.
+		go a.countCatalog(context.WithoutCancel(ctx), prov)
+		if ok {
+			return c.n
+		}
+		return stored
+	}
+	return a.countCatalog(ctx, prov)
+}
+
+// countCatalog counts a catalog's titles and keeps the count, unless another count of it is
+// running (then the last count is returned).
+func (a *App) countCatalog(ctx context.Context, prov string) int {
+	db := a.MetaDBs[prov]
+	a.catalogs.mu.Lock()
+	if a.catalogs.counting == nil {
+		a.catalogs.counting = map[string]bool{}
+	}
+	if a.catalogs.counting[prov] {
+		n := a.catalogs.counts[prov].n
+		a.catalogs.mu.Unlock()
+		return n
+	}
+	a.catalogs.counting[prov] = true
+	a.catalogs.mu.Unlock()
+	defer func() {
+		a.catalogs.mu.Lock()
+		delete(a.catalogs.counting, prov)
+		a.catalogs.mu.Unlock()
+	}()
+	lastSync := db.State(ctx, "last_sync")
 	n := 0
 	for _, k := range db.Count(ctx) {
 		n += k
@@ -744,13 +789,19 @@ func (a *App) catalogItems(ctx context.Context, prov string, db *metadb.DB, last
 	if ctx.Err() != nil {
 		return n
 	}
+	a.setCatalogCount(prov, n, lastSync)
+	_ = db.SetState(ctx, "items", strconv.Itoa(n))
+	_ = db.SetState(ctx, "items_sync", lastSync)
+	return n
+}
+
+func (a *App) setCatalogCount(prov string, n int, lastSync string) {
 	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
 	if a.catalogs.counts == nil {
 		a.catalogs.counts = map[string]catalogCount{}
 	}
 	a.catalogs.counts[prov] = catalogCount{n: n, lastSync: lastSync, at: time.Now()}
-	a.catalogs.mu.Unlock()
-	return n
 }
 
 // catalogView describes one catalog for the web pages.

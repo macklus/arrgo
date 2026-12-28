@@ -11,6 +11,7 @@ import (
 // CalendarEntry is one dated event.
 type CalendarEntry struct {
 	Date      time.Time
+	EntityID  int64 // the library entity (0 = a release not in the library)
 	Title     string
 	What      string
 	URL       string
@@ -75,7 +76,27 @@ type CalendarView struct {
 	CanAdd      bool
 	// Type shows one kind of release only ("" = all): see ReleaseTypes.
 	Type string
+	// Home is the calendar of the home page: its links reload only the calendar there (htmx,
+	// /ui/calendar) and fall back to the Calendar page without scripts.
+	Home bool
 }
+
+// link is the attributes of a calendar link to the view q (see href): the Calendar page, or
+// on the home page the same calendar reloaded in place.
+func (v CalendarView) link(q string) templ.Attributes { return v.linkTo(v.href(q)) }
+
+func (v CalendarView) linkTo(h string) templ.Attributes {
+	a := templ.Attributes{"href": h}
+	if v.Home {
+		a["hx-get"] = "/ui" + h
+		a["hx-target"] = "#home-calendar"
+		a["hx-swap"] = "outerHTML"
+	}
+	return a
+}
+
+// self is the address that reloads this calendar as it is (the home page's refresh).
+func (v CalendarView) self() string { return "/ui" + v.here() }
 
 // ReleaseType is a choice of the calendar's type filter.
 type ReleaseType struct{ Key, Label, Title string }
@@ -128,19 +149,20 @@ func (v CalendarView) here() string {
 	return v.href("")
 }
 
-// filterHref switches the library filter, keeping the view, month and type.
-func (v CalendarView) filterHref(libraryOnly bool) string {
-	w := v
-	w.LibraryOnly = libraryOnly
-	return w.here()
+// withLibrary is v with the library filter switched (the view, month and type kept).
+func (v CalendarView) withLibrary(libraryOnly bool) CalendarView {
+	v.LibraryOnly = libraryOnly
+	return v
 }
 
-// typeHref switches the type filter, keeping the view, month and library filter.
-func (v CalendarView) typeHref(t string) string {
-	w := v
-	w.Type = t
-	return w.here()
+// withType is v with the type filter switched (the view, month and library filter kept).
+func (v CalendarView) withType(t string) CalendarView {
+	v.Type = t
+	return v
 }
+
+// linkHere is the link to the view and month v shows, with its filters.
+func (v CalendarView) linkHere() templ.Attributes { return v.linkTo(v.here()) }
 
 // CalendarRefresh is the button that fetches the air and release dates still missing.
 templ CalendarRefresh(v CalendarView) {
@@ -204,31 +226,50 @@ func entryStatus(e CalendarEntry, today time.Time) string {
 
 templ Calendar(p Page, v CalendarView) {
 	@layout(p) {
+		@CalendarBody(v)
+	}
+}
+
+// HomeCalendar is the calendar of the home page: the same as the Calendar page, filters
+// included, reloaded in place. The home page's refresh keeps its box (hx-preserve), so the
+// view chosen stays; it reloads itself every 5 minutes.
+templ HomeCalendar(v CalendarView) {
+	<section id="home-calendar" hx-get={ v.self() } hx-trigger="every 300s" data-poll-visible hx-swap="outerHTML">
+		@CalendarBody(v)
+	</section>
+}
+
+// CalendarBody is the calendar with its toolbar: month or agenda, all releases or only the
+// library, the type of release, Update and the iCal feed.
+templ CalendarBody(v CalendarView) {
 		<div class="toolbar">
 			<div style="display: flex; align-items: center; gap: 8px">
 				if !v.Agenda {
-					<a class="btn ghost" href={ templ.SafeURL(v.href("month=" + v.Month.AddDate(0, -1, 0).Format("2006-01"))) } aria-label="Previous month">‹</a>
+					<a class="btn ghost" { v.link("month=" + v.Month.AddDate(0, -1, 0).Format("2006-01"))... } aria-label="Previous month">‹</a>
 					<strong style="font-size: 17px">{ v.Month.Format("January 2006") }</strong>
-					<a class="btn ghost" href={ templ.SafeURL(v.href("month=" + v.Month.AddDate(0, 1, 0).Format("2006-01"))) } aria-label="Next month">›</a>
+					<a class="btn ghost" { v.link("month=" + v.Month.AddDate(0, 1, 0).Format("2006-01"))... } aria-label="Next month">›</a>
 				} else {
 					<strong style="font-size: 17px">The last 7 and next 30 days</strong>
 				}
 			</div>
 			<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
 				<div class="seg" role="group" aria-label="View">
-					<a href={ templ.SafeURL(v.href("")) } { current(!v.Agenda)... }>Month</a>
-					<a href={ templ.SafeURL(v.href("view=agenda")) } { current(v.Agenda)... }>Agenda</a>
+					<a { v.link("")... } { current(!v.Agenda)... }>Month</a>
+					<a { v.link("view=agenda")... } { current(v.Agenda)... }>Agenda</a>
 				</div>
 				<div class="seg" role="group" aria-label="What to show">
-					<a href={ templ.SafeURL(v.filterHref(false)) } { current(!v.LibraryOnly)... }>All releases</a>
-					<a href={ templ.SafeURL(v.filterHref(true)) } { current(v.LibraryOnly)... }>My library</a>
+					<a { v.withLibrary(false).linkHere()... } { current(!v.LibraryOnly)... }>All releases</a>
+					<a { v.withLibrary(true).linkHere()... } { current(v.LibraryOnly)... }>My library</a>
 				</div>
 				<div class="seg" role="group" aria-label="Type of release">
 					for _, t := range ReleaseTypes {
-						<a href={ templ.SafeURL(v.typeHref(t.Key)) } title={ t.Title } { current(v.Type == t.Key)... }>{ t.Label }</a>
+						<a { v.withType(t.Key).linkHere()... } title={ t.Title } { current(v.Type == t.Key)... }>{ t.Label }</a>
 					}
 				</div>
 				@CalendarRefresh(v)
+				if v.Home {
+					<a class="btn ghost" href={ templ.SafeURL(v.here()) }>Open calendar</a>
+				}
 				<a class="btn" href="/account" title="Subscribe from any calendar app with an API token: /api/v1/calendar.ics?apikey=&lt;token&gt;">iCal feed</a>
 			</div>
 		</div>
@@ -267,7 +308,6 @@ templ Calendar(p Page, v CalendarView) {
 		} else {
 			@CalendarMonth(v)
 		}
-	}
 }
 
 templ Exclusions(p Page, ex []store.Exclusion) {

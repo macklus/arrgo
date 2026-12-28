@@ -147,7 +147,7 @@ func TestCalendarReleases(t *testing.T) {
 		!strings.Contains(p, `href="/calendar?show=library"`) {
 		t.Fatalf("library only: %s", p)
 	}
-	if p := w.page("/ui/dashboard"); !strings.Contains(p, "La llegada 2") {
+	if p := w.page("/ui/calendar"); !strings.Contains(p, "La llegada 2") {
 		t.Fatalf("home calendar: %s", p)
 	}
 	if p := w.page("/settings/general"); !strings.Contains(p, `name="calendar_movies" checked`) || !strings.Contains(p, `name="calendar_min_popularity" value="10"`) {

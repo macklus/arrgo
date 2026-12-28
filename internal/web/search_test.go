@@ -68,10 +68,33 @@ func TestHomeCalendarAndQueue(t *testing.T) {
 	b := newBrowser(t, ts.URL)
 	b.login("admin", "admin password")
 	_, body := b.get("/ui/dashboard")
-	for _, want := range []string{`class="cal"`, nowFunc().UTC().Format("January 2006"), `id="home-queue"`, `hx-get="/ui/queue"`} {
+	// The calendar is loaded on its own and kept by the dashboard's refreshes.
+	for _, want := range []string{`id="home-calendar-box" hx-preserve="true"`, `id="home-calendar" hx-get="/ui/calendar"`, `id="home-queue"`, `hx-get="/ui/queue"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home lacks %q: %s", want, body)
 		}
+	}
+	if strings.Contains(body, `class="cal"`) {
+		t.Fatal("the dashboard still renders the calendar at every refresh")
+	}
+	// The same calendar as the Calendar page, with its filters, reloaded in place.
+	_, cal := b.get("/ui/calendar")
+	month := nowFunc().UTC().Format("2006-01")
+	for _, want := range []string{`id="home-calendar" hx-get="/ui/calendar?month=`, `class="cal"`, nowFunc().UTC().Format("January 2006"),
+		"All releases", "My library", "Cinemas", "Agenda", `hx-get="/ui/calendar?month=` + month + `&amp;show=library"`,
+		`href="/calendar?month=` + month + `&amp;show=library"`,
+		`hx-target="#home-calendar"`, `hx-trigger="every 300s"`} {
+		if !strings.Contains(cal, want) {
+			t.Fatalf("home calendar lacks %q: %s", want, cal)
+		}
+	}
+	_, cal = b.get("/ui/calendar?view=agenda&type=tv")
+	if !strings.Contains(cal, "The last 7 and next 30 days") || !strings.Contains(cal, `hx-get="/ui/calendar?view=agenda&amp;show=library&amp;type=tv"`) {
+		t.Fatalf("agenda with a filter: %s", cal)
+	}
+	// The Calendar page keeps plain links.
+	if _, page := b.get("/calendar"); strings.Contains(page, `hx-target="#home-calendar"`) || !strings.Contains(page, `href="/calendar?month=`+month+`&amp;show=library"`) {
+		t.Fatal("the Calendar page links reload the home calendar")
 	}
 	if strings.Contains(body, "<h2>Health</h2>") {
 		t.Fatal("health is shown only with problems")

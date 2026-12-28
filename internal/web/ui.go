@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -18,6 +17,7 @@ import (
 func (s *Server) uiRoutes(g *echo.Group) {
 	g.GET("/ui/dashboard", s.dashboard)
 	g.GET("/ui/indexing", s.indexing)
+	g.GET("/ui/calendar", s.homeCalendar)
 }
 
 func (s *Server) dashboard(c *echo.Context) error {
@@ -33,8 +33,7 @@ func (s *Server) dashboard(c *echo.Context) error {
 	d.Albums = s.App.CountEntities(ctx, core.KindMusic)
 	d.Books = s.App.CountEntities(ctx, core.KindBook)
 	d.Games = s.App.CountEntities(ctx, core.KindGame)
-	wanted, _ := s.App.Jobs(ctx, 0, core.StateWanted)
-	d.Wanted = len(wanted)
+	d.Wanted = s.App.CountJobs(ctx, core.StateWanted)
 	d.Queue = len(s.queueRows(ctx))
 	admin := auth.Role(currentUser(c).Role).Can(auth.RoleAdmin)
 	d.NoSources = s.noSources(ctx, admin)
@@ -46,13 +45,8 @@ func (s *Server) dashboard(c *echo.Context) error {
 			d.Health = append(d.Health, views.HealthItem{Name: h.Name, Level: h.Level, Message: h.Message})
 		}
 	}
-	today := nowFunc().UTC().Truncate(24 * time.Hour)
-	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
 	d.Indexing = s.indexingNow(ctx)
 	d.Indexing.SkipCSRF = s.skipCSRF(c)
-	d.Calendar = views.CalendarView{Today: today, Month: month,
-		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), true, "")}
-	s.calendarControls(c, &d.Calendar, "/", month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), month.Format("January 2006"))
 	return render(c, http.StatusOK, views.DashboardFragment(d))
 }
 

@@ -136,7 +136,7 @@ func TestReleaseDatesByCountry(t *testing.T) {
 		!strings.Contains(p, `name="from" value="`+month.AddDate(0, 0, -7).Format("2006-01-02")+`"`) {
 		t.Fatalf("no button on the calendar: %s", p)
 	}
-	if p := w.page("/ui/dashboard"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, `name="back" value="/"`) ||
+	if p := w.page("/ui/calendar"); !strings.Contains(p, `action="/calendar/refresh"`) || !strings.Contains(p, `name="back" value="/"`) ||
 		strings.Contains(p, "Updating the calendar") {
 		t.Fatalf("home page before: %s", p)
 	}

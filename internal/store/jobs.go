@@ -110,6 +110,13 @@ func (a App) ActiveJob(ctx context.Context, entityID int64) (JobRow, error) {
 }
 
 // Jobs lists jobs in the given states (none = all), newest first.
+// CountJobs counts the jobs in a state.
+func (a App) CountJobs(ctx context.Context, state core.JobState) int {
+	var n int
+	a.R.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE state = ?`, state).Scan(&n)
+	return n
+}
+
 func (a App) Jobs(ctx context.Context, limit int, states ...core.JobState) ([]JobRow, error) {
 	q := `SELECT ` + jobCols + ` FROM jobs`
 	var args []any

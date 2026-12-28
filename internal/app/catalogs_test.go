@@ -297,3 +297,38 @@ func TestCatalogsIndexOneAtATime(t *testing.T) {
 		t.Fatalf("waiting backup phase %q", a.catalogs.phase["openlibrary"])
 	}
 }
+
+// The pages never wait for the count of a big catalog: the count kept (in meta_state) is
+// used while it matches the catalog's last sync; a running catalog shows the last count and
+// is counted again in the background. Only a catalog never counted is counted at once.
+func TestCatalogItemsDoNotWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, err := New(ctx, testConfig(t), slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	db := a.MetaDBs["imdb"] // empty: a real count is 0
+	if n := a.catalogItems(ctx, "imdb", db, "", false); n != 0 || db.State(ctx, "items") != "0" {
+		t.Fatalf("never counted: %d, kept %q", n, db.State(ctx, "items"))
+	}
+	_ = db.SetState(ctx, "last_sync", "100")
+	_ = db.SetState(ctx, "items", "42")
+	_ = db.SetState(ctx, "items_sync", "100")
+	a.catalogs.counts = nil
+	if n := a.catalogItems(ctx, "imdb", db, "100", false); n != 42 {
+		t.Fatalf("kept count not used: %d", n)
+	}
+	a.catalogs.counts = nil
+	if n := a.catalogItems(ctx, "imdb", db, "100", true); n != 42 {
+		t.Fatalf("running: %d, want the last count at once", n)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for db.State(ctx, "items") != "0" {
+		if time.Now().After(deadline) {
+			t.Fatal("no count in the background")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

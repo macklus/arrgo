@@ -168,11 +168,13 @@ func (a App) Entities(ctx context.Context, f EntityFilter) ([]core.Entity, error
 
 // EpisodesAiring lists the episodes of the series in the library whose air date (YYYY-MM-DD)
 // falls between from and to, both included: one query for the calendar instead of one per series.
+// (The air date index drives it: "+parent_id" keeps the planner off the parent index, which
+// would read every episode of every series.)
 func (a App) EpisodesAiring(ctx context.Context, from, to string) ([]core.Entity, error) {
 	rows, err := a.R.QueryContext(ctx, `SELECT `+entityCols+` FROM entities
-		WHERE parent_id IN (SELECT id FROM entities WHERE kind = ? AND parent_id IS NULL)
-		AND json_extract(extra_json, '$.air_date') BETWEEN ? AND ?
-		ORDER BY parent_id, season, episode`, core.KindTV, from, to)
+		WHERE json_extract(extra_json, '$.air_date') BETWEEN ? AND ?
+		AND +parent_id IN (SELECT id FROM entities WHERE kind = ? AND parent_id IS NULL)
+		ORDER BY parent_id, season, episode`, from, to, core.KindTV)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +185,42 @@ func (a App) EpisodesAiring(ctx context.Context, from, to string) ([]core.Entity
 		if err != nil {
 			return nil, err
 		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// CalendarMovies are the top-level movies with only what the calendar shows of them: id,
+// title, year, TMDB id, poster and the extras holding their names and release dates. Much
+// lighter than Entities on a big library.
+func (a App) CalendarMovies(ctx context.Context) ([]core.Entity, error) {
+	rows, err := a.R.QueryContext(ctx, `SELECT id, title, coalesce(year, 0),
+		coalesce(json_extract(ids_json, '$.tmdb'), ''), coalesce(json_extract(images_json, '$.poster'), ''),
+		coalesce(json_extract(extra_json, '$.name_title'), ''), coalesce(json_extract(extra_json, '$.release_date'), ''),
+		coalesce(json_extract(extra_json, '$.digital_release'), ''), coalesce(json_extract(extra_json, '$.`+core.ExtraReleaseDates+`'), '')
+		FROM entities WHERE kind = ? AND parent_id IS NULL`, core.KindMovie)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []core.Entity
+	for rows.Next() {
+		e := core.Entity{Kind: core.KindMovie, IDs: map[string]string{}, ImageRefs: map[string]string{}, Extra: map[string]string{}}
+		var tmdb, poster, name, rel, dig, dates string
+		if err := rows.Scan(&e.ID, &e.Title, &e.Year, &tmdb, &poster, &name, &rel, &dig, &dates); err != nil {
+			return nil, err
+		}
+		set := func(m map[string]string, k, v string) {
+			if v != "" {
+				m[k] = v
+			}
+		}
+		set(e.IDs, "tmdb", tmdb)
+		set(e.ImageRefs, "poster", poster)
+		set(e.Extra, "name_title", name)
+		set(e.Extra, "release_date", rel)
+		set(e.Extra, "digital_release", dig)
+		set(e.Extra, core.ExtraReleaseDates, dates)
 		out = append(out, e)
 	}
 	return out, rows.Err()

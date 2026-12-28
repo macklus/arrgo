@@ -52,14 +52,15 @@ func (s *Server) calendarAll(ctx context.Context, from, to time.Time, all bool) 
 	}
 	countries := s.releaseCountries(ctx)
 	have := map[string]bool{} // "movie:603", "tv:1399": in the library
-	movies, _ := s.App.Entities(ctx, store.EntityFilter{Kind: core.KindMovie, ParentID: -1})
+	// Only what the calendar shows of each movie: a big library is read in milliseconds.
+	movies, _ := s.App.CalendarMovies(ctx)
 	for _, m := range movies {
 		if id := m.IDs["tmdb"]; id != "" {
 			have["movie:"+id] = true
 		}
 		movie := func(d time.Time, release, what, uid, country string) views.CalendarEntry {
 			return views.CalendarEntry{Date: d, Title: views.EntityTitle(m), What: what, Release: release, URL: entityURL(m),
-				HasFile: s.App.HasFile(ctx, m.ID), UID: uid, Kind: string(m.Kind), Image: m.ImageRefs["poster"], Country: country}
+				EntityID: m.ID, UID: uid, Kind: string(m.Kind), Image: m.ImageRefs["poster"], Country: country}
 		}
 		// The dates of the chosen countries; the provider's own dates when none of them has one.
 		rd, known := core.ParseReleaseDates(m.Extra[core.ExtraReleaseDates]), false
@@ -105,8 +106,18 @@ func (s *Server) calendarAll(ctx context.Context, from, to time.Time, all bool) 
 		}
 		if d, ok := in(ep.Extra["air_date"]); ok {
 			out = append(out, views.CalendarEntry{Date: d, Title: views.ChildTitle(sr, ep), What: "airs", Release: "tv", URL: entityURL(sr),
-				HasFile: s.App.HasFile(ctx, ep.ID), Monitored: ep.Monitored, UID: fmt.Sprintf("arrgo-%d", ep.ID),
+				EntityID: ep.ID, Monitored: ep.Monitored, UID: fmt.Sprintf("arrgo-%d", ep.ID),
 				Kind: string(sr.Kind), Image: sr.ImageRefs["poster"]})
+		}
+	}
+	// Which of them are downloaded: one query for the whole period, not one per entry.
+	ids := make([]int64, 0, len(out))
+	for _, e := range out {
+		ids = append(ids, e.EntityID)
+	}
+	if files, err := s.App.WithFiles(ctx, ids); err == nil {
+		for i := range out {
+			out[i].HasFile = files[out[i].EntityID]
 		}
 	}
 	if all {
@@ -263,6 +274,19 @@ func calendarRange(c *echo.Context) (time.Time, time.Time) {
 }
 
 func (s *Server) calendarPage(c *echo.Context) error {
+	v := s.calendarView(c, false)
+	return render(c, http.StatusOK, views.Calendar(s.settingsPage(c, "Calendar"), v))
+}
+
+// homeCalendar is the home page's calendar, the same as the Calendar page with its filters,
+// reloaded in place by its links.
+func (s *Server) homeCalendar(c *echo.Context) error {
+	return render(c, http.StatusOK, views.HomeCalendar(s.calendarView(c, true)))
+}
+
+// calendarView reads the view and filters asked (month or agenda, library, type) and fills
+// the calendar; home is the home page's (its Update button comes back there).
+func (s *Server) calendarView(c *echo.Context, home bool) views.CalendarView {
 	today := nowFunc().UTC().Truncate(24 * time.Hour)
 	v := views.CalendarView{Today: today, Agenda: c.QueryParam("view") == "agenda"}
 	v.LibraryOnly, v.Type = c.QueryParam("show") == "library", calendarType(c)
@@ -280,12 +304,16 @@ func (s *Server) calendarPage(c *echo.Context) error {
 		from, to, label = v.Month.AddDate(0, 0, -7), v.Month.AddDate(0, 1, 7), v.Month.Format("January 2006")
 	}
 	v.Entries = s.calendar(c.Request().Context(), from, to, !v.LibraryOnly, v.Type)
+	v.Home = home
 	back := "/calendar"
 	if q := c.Request().URL.RawQuery; q != "" {
 		back += "?" + q
 	}
+	if home {
+		back = "/"
+	}
 	s.calendarControls(c, &v, back, from, to, label)
-	return render(c, http.StatusOK, views.Calendar(s.settingsPage(c, "Calendar"), v))
+	return v
 }
 
 func (s *Server) apiCalendar(c *echo.Context) error {
