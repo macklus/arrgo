@@ -36,7 +36,9 @@ func (s *Server) dashboard(c *echo.Context) error {
 	wanted, _ := s.App.Jobs(ctx, 0, core.StateWanted)
 	d.Wanted = len(wanted)
 	d.Queue = len(s.queueRows(ctx))
-	if auth.Role(currentUser(c).Role).Can(auth.RoleAdmin) {
+	admin := auth.Role(currentUser(c).Role).Can(auth.RoleAdmin)
+	d.NoSources = s.noSources(ctx, admin)
+	if admin {
 		d.Steps = s.setupTasks(ctx, len(rs) > 0, d.Movies+d.Series+d.Albums+d.Books+d.Games > 0)
 	}
 	if s.B.Health != nil {
@@ -51,6 +53,17 @@ func (s *Server) dashboard(c *echo.Context) error {
 		Entries: s.calendar(ctx, month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), true, "")}
 	s.calendarControls(c, &d.Calendar, "/", month.AddDate(0, 0, -7), month.AddDate(0, 1, 7), month.Format("January 2006"))
 	return render(c, http.StatusOK, views.DashboardFragment(d))
+}
+
+// noSources is the home page's warning when no download source is enabled (nil = there is one).
+func (s *Server) noSources(ctx context.Context, admin bool) *views.NoSources {
+	cs, _ := s.App.Components(ctx, store.TableSources)
+	for _, c := range cs {
+		if c.Enabled {
+			return nil
+		}
+	}
+	return &views.NoSources{Disabled: len(cs) > 0, Admin: admin}
 }
 
 // setupTasks are the steps towards the first download, for the home page.

@@ -33,6 +33,14 @@ type Dashboard struct {
 	Indexing Indexing
 	// Steps is the "getting started" list shown to admins until arrgo can download.
 	Steps []SetupTask
+	// NoSources warns that nothing can be downloaded: no download source is enabled.
+	NoSources *NoSources
+}
+
+// NoSources is the home page's warning when arrgo has no enabled download source.
+type NoSources struct {
+	Disabled bool // there are sources, all of them disabled
+	Admin    bool // the viewer can add one
 }
 
 // SetupTask is one step towards the first download.
@@ -83,6 +91,29 @@ templ statCard(href, n, label, sub, colour string) {
 
 // DashboardFragment is the home page: counters, what is being indexed, health problems, the
 // month's calendar and the download queue.
+// noSourcesWarning is the highlighted notice at the top of the home page while no download
+// source is enabled.
+templ noSourcesWarning(n NoSources) {
+	<div class="nosrc" role="alert">
+		<span class="sev err" aria-hidden="true">!</span>
+		<div>
+			if n.Disabled {
+				<p><strong>All your download sources are disabled</strong></p>
+				<small>Nothing is searched or downloaded until one is enabled again.</small>
+			} else {
+				<p><strong>No download source yet</strong></p>
+				<small>arrgo cannot download anything until it knows where to look: your Prowlarr or Jackett, a Telegram channel, YouTube…</small>
+			}
+			if !n.Admin {
+				<small>Ask the administrator to set one up.</small>
+			}
+		</div>
+		if n.Admin {
+			<a class="btn primary" href="/settings/sources">{ ifElse(n.Disabled, "Open download sources", "Add a download source") }</a>
+		}
+	</div>
+}
+
 templ gettingStarted(ts []SetupTask) {
 	<section class="box" style="padding: 16px 20px">
 		<h2>Getting started</h2>
@@ -115,6 +146,9 @@ templ gettingStarted(ts []SetupTask) {
 }
 
 templ DashboardFragment(d Dashboard) {
+	if d.NoSources != nil {
+		@noSourcesWarning(*d.NoSources)
+	}
 	if stepsLeft(d.Steps) {
 		@gettingStarted(d.Steps)
 	}

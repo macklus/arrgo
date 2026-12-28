@@ -224,6 +224,12 @@ func (s *Server) setupGitHubSubmit(c *echo.Context) error {
 		if !formBool(c, "import_"+p) {
 			continue
 		}
+		// Turned on first, so the import goes on to bring the catalog up to date with the
+		// provider at once instead of at its next scheduled update. The next step shows it
+		// ticked; unticking it there turns it off again.
+		if err := cs.SaveCatalog(ctx, p, true, nil); err != nil {
+			return err
+		}
 		if err := cs.RestoreCatalogFromGitHub(p, rc.Tag); err != nil {
 			s.Log.Warn("setup: catalog not imported from github", "provider", p, "err", err)
 			continue
@@ -344,7 +350,21 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 		}
 	}
 	for _, cat := range d.Catalogs {
-		if !f.Pick[cat.Provider] || cat.Running || cat.Indexed() {
+		if !f.Pick[cat.Provider] || cat.Running {
+			continue
+		}
+		if cat.Indexed() {
+			// Imported from GitHub in the step before and finished, but not updated then (its
+			// TMDB key was only given now): it is brought up to date before the library scan.
+			// Not in debug mode, which would cut the update to a few titles.
+			if f.Debug {
+				continue
+			}
+			if err := cs.StartCatalog(cat.Provider); err != nil {
+				s.Log.Warn("setup: catalog not updated", "provider", cat.Provider, "err", err)
+			} else {
+				s.Log.Info("setup: catalog update started", "provider", cat.Provider)
+			}
 			continue
 		}
 		start := cs.StartCatalog

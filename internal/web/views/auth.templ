@@ -232,7 +232,7 @@ templ SetupGitHub(p Page, f SetupGitHubForm) {
 		<div style="display: flex; flex-direction: column; gap: 6px; text-align: center">
 			<small>Step 3 of 5 · optional</small>
 			<h1>Your catalogs on GitHub</h1>
-			<small>If you keep the backups of your local catalogs in a private GitHub repository, import them now instead of downloading them from the providers again: each catalog then updates itself from the time of its backup. Nothing of your settings is in them. Skip this step on a first installation.</small>
+			<small>If you keep the backups of your local catalogs in a private GitHub repository, import them now instead of downloading them from the providers again: right after its import, each catalog downloads what changed at the provider since its backup, so you start with the latest data. Nothing of your settings is in them. Skip this step on a first installation.</small>
 		</div>
 		if f.Error != "" {
 			<p role="alert">{ f.Error }</p>

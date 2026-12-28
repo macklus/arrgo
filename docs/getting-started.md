@@ -83,8 +83,10 @@ first:
 3. **Your catalogs on GitHub** (optional). If you keep the backups of your catalogs in a private
    GitHub repository (see [backups](backups.md#your-catalogs-on-github)), enter the repository and
    its token and **Connect**: the catalogs found are listed with their date, titles and size, all
-   ticked. **Import and continue** downloads and checks them in the background, and each one updates
-   itself from the time of its backup instead of being downloaded from the provider. Nothing of
+   ticked. **Import and continue** turns the ticked catalogs on and downloads and checks them in the
+   background instead of downloading them from the provider; right after its import, each one
+   downloads what changed at the provider since its backup, so you start with the latest data (a
+   TMDB catalog does so once its key is given in the next step). Nothing of
    your settings comes with them. On a first installation, **Skip** (an empty repository offers
    nothing to import; the catalogs are uploaded there after their first indexing). If an import
    fails, a catalog you tick in the next step is indexed from the provider instead.
@@ -117,7 +119,9 @@ the home page shows **Getting started** to the administrator: the library folder
 come from (Prowlarr or Jackett, a Telegram channel, YouTube…), the program that downloads
 (qBittorrent; Telegram and YouTube need none), Jellyfin or Plex (optional) and the first title, each
 with a button to the page that does it. Health problems on the home page have a **Fix it** button
-too.
+too. While no download source is enabled (none added yet, or all of them disabled), a highlighted
+warning at the top of the home page says nothing can be downloaded, with a button to
+**Settings → Download sources** for the administrator (other users are told to ask them).
 
 On the first start arrgo also creates default quality profiles and one root folder per kind under
 `/data/media` (unless `config.yaml` lists its own). Check them in **Settings → Quality profiles** and

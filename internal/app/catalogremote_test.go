@@ -206,8 +206,17 @@ func TestCatalogGitHub(t *testing.T) {
 	if got := db.Count(ctx)["music"]; got != n || db.State(ctx, "dump") != dumps.MBDump {
 		t.Fatalf("imported %d titles, want %d (%s)", got, n, b.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
 	}
-	if b.CatalogEnabled("musicbrainz") {
-		t.Fatal("importing turned the catalog on")
+	// The setup turns an imported catalog on, so the import went on to update it from the
+	// provider (here already current: the dump is not downloaded again).
+	if !b.CatalogEnabled("musicbrainz") {
+		t.Fatal("importing in the setup did not turn the catalog on")
+	}
+	// The automatic backup runs only after a successful update.
+	if r := b.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""); !strings.HasPrefix(r, "Backed up") {
+		t.Fatalf("no update after the import: %q", r)
+	}
+	if e := b.Repo.Setting(ctx, catalogKey("musicbrainz", "error"), ""); e != "" {
+		t.Fatalf("update after the import: %s", e)
 	}
 	if _, _, p := w2.get("/setup/catalogs"); !strings.Contains(p, `name="cat_musicbrainz" checked`) || !strings.Contains(p, "Already indexed") {
 		t.Fatalf("catalogs step after the import: %s", p)

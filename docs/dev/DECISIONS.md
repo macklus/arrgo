@@ -1175,3 +1175,22 @@ Not done yet, proposed as separate work: a setup rebuilt around the goal (source
 as steps, with detection of the usual hosts), Spanish translation of the interface, quality
 presets over the profile editor, qBittorrent bundled and preconfigured in the deployment.
 
+## 2026-12-28 — Setup import from GitHub starts up to date; no-source warning
+
+Context: in the setup, step 3 imports the catalogs kept in GitHub before step 4 turns catalogs
+on. The import ends with an update only for an enabled catalog, so an imported catalog waited for
+its next scheduled update (step 4 skips catalogs already indexed or running) and the first
+library scan ran against data as old as the backup.
+
+Decision:
+- Step 3 turns each catalog it imports on (`SaveCatalog(prov, true, nil)`, options untouched)
+  before `RestoreCatalogFromGitHub`, so the import run goes on with the update at once. Step 4
+  shows it ticked; unticking it turns it off and the update is skipped (`catalogUpdateBlocked`).
+- Step 4 starts an update (`StartCatalog`) for a ticked catalog already indexed and not running:
+  the import finished but was not updated (TMDB without its own key until this step). Not in
+  debug mode, which would cut the update to a few titles and later re-index it from scratch.
+- Home page: a highlighted `role="alert"` warning (`.nosrc` in app.css) for everyone while no
+  download source is enabled, distinguishing none added from all disabled; admins get a button
+  to Settings → Download sources, other users are told to ask the administrator. It sits above
+  Getting started, which still lists the source step.
+
