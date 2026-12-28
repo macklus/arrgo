@@ -16,6 +16,8 @@ Only features that work today are listed here.
 - Every button shows it was pressed and a spinner until its answer arrives (forms, htmx requests, button links), and takes no second click meanwhile.
 - Available: identified releases by name in the library language with a small poster, the name opening the title's page in arrgo (its library page, or its add page as the *arr apps do); episodes as `S05E01 · Gala 1` (the library's episode title, else the one in the release name); the raw name on hover.
 - Per-source language ("Language of its releases"): applied to the releases whose names do not say theirs; changing it parses the source's items again.
+- Add pages: the search works as the header search does, as you type, filtered to the page's kind (Options… opens the full add form of a result).
+- Library scans can explore only the first N new or changed items (the rest at the next scan); they hand on their changes every 100 items, survive a file that cannot be recorded, and read each series' episodes once.
 - Add pages: choose the item's folder inside its root folder with a folder browser (already downloaded: the folder is scanned and imported before any search).
 - Settings sections: General groups Quality profiles, Import lists, Exclusions, Parsing and Users under a tab bar of its own.
 - Designed interface: header with the search, main menu, light/dark/system theme, poster grids or lists, month calendar, mobile layout.

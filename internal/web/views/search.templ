@@ -40,6 +40,14 @@ type SearchData struct {
 	Errors  []string
 	// Groups are the kinds the dropdown shows, each loading its own results.
 	Groups []string
+	// AddPath is the add page the results are listed on ("/movies/add"): each title not in
+	// the library also gets Options, its add form with the folder, profile and episodes.
+	AddPath string
+}
+
+// optionsURL is the add form of one result.
+func (d SearchData) optionsURL(h SearchHit) string {
+	return d.AddPath + "?" + url.Values{"q": {d.Query}, "key": {h.Key}}.Encode()
 }
 
 // stateBadge is the badge of a result's state.
@@ -200,6 +208,9 @@ templ SearchGroupRows(d SearchData) {
 				@searchBadge(h)
 				if h.URL == "" {
 					@searchAction(d, h, false)
+					if d.AddPath != "" && h.Key != "" && h.Action != "request" {
+						<a class="btn ghost" href={ templ.SafeURL(d.optionsURL(h)) } title="Choose its root folder, quality profile, folder and episodes before adding it">Options…</a>
+					}
 				}
 			</div>
 		}

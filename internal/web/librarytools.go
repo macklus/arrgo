@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -25,9 +26,15 @@ import (
 type Scanner interface {
 	ScanAll(ctx context.Context) []library.Report
 	ScanRoot(ctx context.Context, root store.RootFolder, sub string) (library.Report, error)
+	// The same, exploring at most maxItems new or changed items per root folder (0 = all).
+	ScanAllLimit(ctx context.Context, maxItems int) []library.Report
+	ScanRootLimit(ctx context.Context, root store.RootFolder, sub string, maxItems int) (library.Report, error)
 	Last() map[int64]library.Report
 	Active() []library.Activity
 }
+
+// settingScanMaxItems remembers the last "only the first N items" of a scan, to fill the forms.
+const settingScanMaxItems = "scan.max_items"
 
 func (s *Server) libraryToolRoutes(viewer, admin *echo.Group) {
 	viewer.GET("/library", s.libraryHome)
@@ -59,9 +66,8 @@ func (s *Server) libraryHome(c *echo.Context) error {
 		}
 		h.Roots = append(h.Roots, row)
 	}
-	un, _ := s.App.FilesByStatus(ctx, "unmapped", 100000)
-	mi, _ := s.App.FilesByStatus(ctx, "missing", 100000)
-	h.Unmapped, h.Missing = len(un), len(mi)
+	h.Unmapped, h.Missing = s.App.CountFilesByStatus(ctx, "unmapped"), s.App.CountFilesByStatus(ctx, "missing")
+	h.MaxItems = s.App.Setting(ctx, settingScanMaxItems, "")
 	for _, k := range core.Kinds {
 		if !s.available(k) {
 			continue
@@ -195,16 +201,22 @@ func (s *Server) libraryScan(c *echo.Context) error {
 		return s.redirect(c, back, "Scanning is not available.")
 	}
 	ctx := context.WithoutCancel(c.Request().Context())
+	limit := max(int(formInt(c, "max_items")), 0)
+	_ = s.App.SetSetting(c.Request().Context(), settingScanMaxItems, ifText(limit > 0, strconv.Itoa(limit), ""))
+	which := ""
+	if limit > 0 {
+		which = fmt.Sprintf(" (the first %d new or changed items; the rest at the next scan)", limit)
+	}
 	if id := formInt(c, "root_id"); id > 0 {
 		r, err := s.App.RootFolder(c.Request().Context(), id)
 		if err != nil {
 			return err
 		}
-		go s.B.Scanner.ScanRoot(ctx, r, "")
-		return s.redirect(c, back, "Scanning "+r.Path+" in the background: the results are in Settings → Library tools.")
+		go s.B.Scanner.ScanRootLimit(ctx, r, "", limit)
+		return s.redirect(c, back, "Scanning "+r.Path+which+" in the background: the home page shows its progress, the results are in Settings → Library tools.")
 	}
-	go s.B.Scanner.ScanAll(ctx)
-	return s.redirect(c, back, "Scanning every root folder in the background.")
+	go s.B.Scanner.ScanAllLimit(ctx, limit)
+	return s.redirect(c, back, "Scanning every root folder"+which+" in the background.")
 }
 
 // manualImportPage lists the media files under a folder with a guess of their item.

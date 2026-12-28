@@ -1385,3 +1385,23 @@ and says "Finishing…".
   `TestUploadAfterIndexing` checks that a catalog whose indexing ended is uploaded by itself
   (first update, repository connected) and that Upload now works then and not while it runs.
 
+## 2026-12-28 — Menu order, live search on Add pages, library scan review
+
+- Main menu: Calendar after Games, before Activity.
+- Add pages: the search input queries `/ui/search/group?kind=<kind>&only=1&add=1` as you type
+  into `#add-live` (the header search's rows, actions and states); `add=1` sets
+  `SearchData.AddPath`, which adds "Options…" (`/<kind>/add?q=&key=`, the full add form with
+  root folder, profile and folder). Enter still opens the full results with every option.
+- Scanner review (a long scan): Changed was called only at the end, so a scan cut by a restart
+  lost the jobs of what it had recorded (the next scan sees those files unchanged); one database
+  error on one file aborted the whole scan; `episode()` read all the episodes of a series for
+  each of its files. Now: Changed every `changedBatch` (100) items and on any return (not on
+  cancellation, whose DB may be closing); a file that cannot be recorded is counted
+  (`Report.Failed`) and retried next scan, the scan stopping after `maxFailedInARow` (20); a
+  `scanCache` keeps each series' episodes for the scan.
+- `ScanRootLimit` / `ScanAllLimit(maxItems)`: `limitItems` keeps the files of the first N top
+  folders (path order) of the new and changed ones, counting the rest as `Left`/`LeftItems`;
+  removed files are handled in full. Library tools has "Only the first N items" on Scan and Scan
+  all, remembered in `scan.max_items`. Its unmapped/missing counts use `CountFilesByStatus`
+  instead of loading up to 100,000 rows each.
+

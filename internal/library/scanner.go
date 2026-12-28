@@ -46,7 +46,13 @@ type Report struct {
 	// Unreadable counts the folders that could not be read: their recorded files were left
 	// as they were instead of being taken as removed.
 	Unreadable int
-	Duration   time.Duration
+	// Left counts the new or changed files left for the next scan by a limit on the items
+	// explored (LeftItems: their titles' folders).
+	Left, LeftItems int
+	// Failed counts the files that could not be recorded (a busy database...): they are
+	// tried again by the next scan.
+	Failed   int
+	Duration time.Duration
 	// Error is why the scan failed (an unmounted disk...); nothing was changed then.
 	Error string
 }
@@ -59,6 +65,12 @@ func (r Report) String() string {
 		r.Root, r.Added, r.Changed, r.Removed, r.Moved, r.Unchanged, r.Unmapped, r.NewEntities, r.Duration.Round(time.Millisecond))
 	if r.Unreadable > 0 {
 		s += fmt.Sprintf(" (%d unreadable folders left as they were)", r.Unreadable)
+	}
+	if r.LeftItems > 0 {
+		s += fmt.Sprintf("; %d more items (%d files) left for the next scan", r.LeftItems, r.Left)
+	}
+	if r.Failed > 0 {
+		s += fmt.Sprintf("; %d files not recorded, tried again next time", r.Failed)
 	}
 	return s
 }
@@ -167,7 +179,12 @@ func (s *Scanner) Last() map[int64]Report {
 }
 
 // ScanAll scans every root folder.
-func (s *Scanner) ScanAll(ctx context.Context) []Report {
+func (s *Scanner) ScanAll(ctx context.Context) []Report { return s.ScanAllLimit(ctx, 0) }
+
+// ScanAllLimit scans every root folder, exploring at most maxItems new or changed items
+// (titles: a movie's or a series' folder) in each one (0 = all); the rest is left for the
+// next scan.
+func (s *Scanner) ScanAllLimit(ctx context.Context, maxItems int) []Report {
 	roots, err := s.App.RootFolders(ctx, "")
 	if err != nil {
 		s.Log.Error("scan", "err", err)
@@ -185,7 +202,7 @@ func (s *Scanner) ScanAll(ctx context.Context) []Report {
 			s.mu.Unlock()
 			continue
 		}
-		rep, err := s.ScanRoot(ctx, r, "")
+		rep, err := s.ScanRootLimit(ctx, r, "", maxItems)
 		if err != nil {
 			s.Log.Warn("scan failed", "root", r.Path, "err", err)
 			continue
@@ -217,7 +234,22 @@ func (s *Scanner) ScanPath(ctx context.Context, path string) error {
 }
 
 // ScanRoot scans one root folder, or only its sub folder when sub is set.
-func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub string) (rep Report, err error) {
+func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub string) (Report, error) {
+	return s.ScanRootLimit(ctx, root, sub, 0)
+}
+
+// Changes of a scan are handed on (Changed: jobs, searches) every changedBatch items, not
+// only at its end: a long scan cut by a restart does not lose them. A scan gives up after
+// maxFailedInARow files in a row could not be recorded.
+const (
+	changedBatch    = 100
+	maxFailedInARow = 20
+)
+
+// ScanRootLimit is ScanRoot exploring at most maxItems new or changed items (titles: the
+// folder of a movie, a series, an album...; 0 = all). The files of the others are left as
+// they are for the next scan; removed files are handled in full.
+func (s *Scanner) ScanRootLimit(ctx context.Context, root store.RootFolder, sub string, maxItems int) (rep Report, err error) {
 	rep = Report{Root: root.Path}
 	start := time.Now()
 	s.mu.Lock()
@@ -302,6 +334,29 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 	d.Removed = slices.DeleteFunc(d.Removed, func(f FileStat) bool { return list.Covers(f.RelPath) })
 	rep.Unchanged = d.Unchanged
 	touched := map[int64]bool{}
+	flush := func() {
+		if s.Changed == nil || len(touched) == 0 || ctx.Err() != nil {
+			return
+		}
+		ids := make([]int64, 0, len(touched))
+		for id := range touched {
+			ids = append(ids, id)
+		}
+		s.Changed(ctx, ids)
+		touched = map[int64]bool{}
+	}
+	defer flush() // also when the scan stops early: what it recorded is handed on
+	inARow := 0
+	// failed counts a file that could not be recorded; too many in a row stop the scan.
+	failed := func(path string, e error) error {
+		rep.Failed++
+		inARow++
+		s.Log.Warn("scan: file not recorded, tried again next time", "path", path, "err", e)
+		if inARow >= maxFailedInARow {
+			return fmt.Errorf("%d files in a row could not be recorded: %w", inARow, e)
+		}
+		return nil
+	}
 
 	// Moved files: same size and partial hash as a removed (or missing) one keep their entity.
 	removedBySize := map[int64][]store.LibraryFile{}
@@ -312,13 +367,20 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 		removedBySize[m.Size] = append(removedBySize[m.Size], m)
 	}
 	cache := map[string]int64{} // top folder → entity id
+	sc := &scanCache{episodes: map[int64][]core.Entity{}}
 	todo := append(d.Added, d.Changed...)
+	if maxItems > 0 {
+		todo = limitItems(todo, h, maxItems, &rep)
+	}
 	setTotal(len(todo))
 	for _, f := range todo {
 		if err := s.Guard.Wait(ctx); err != nil {
 			return rep, err
 		}
 		step()
+		if len(touched) >= changedBatch {
+			flush()
+		}
 		abs := filepath.Join(root.Path, f.RelPath)
 		old, known := byPath[f.RelPath]
 		// A file recorded with its item (matched, or missing and back) keeps it: the item may
@@ -328,8 +390,12 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 			fid, err := s.App.UpsertFile(ctx, store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime,
 				Inode: f.Inode, PHash: phash, EntityID: old.EntityID, Quality: old.Quality, Status: "matched"})
 			if err != nil {
-				return rep, err
+				if err := failed(abs, err); err != nil {
+					return rep, err
+				}
+				continue
 			}
+			inARow = 0
 			if old.Status == "missing" {
 				rep.Added++
 			} else {
@@ -348,8 +414,13 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 					_, err := s.App.UpsertFile(ctx, store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime,
 						Inode: f.Inode, PHash: phash, EntityID: old.EntityID, Quality: old.Quality, Probe: old.Probe, Status: movedStatus(old)})
 					if err != nil {
-						return rep, err
+						if err := failed(abs, err); err != nil {
+							return rep, err
+						}
+						moved = true // not handled now: tried again next time
+						break
 					}
+					inARow = 0
 					removedBySize[f.Size] = append(cands[:i], cands[i+1:]...)
 					markRemoved(&d, old.RelPath)
 					if old.EntityID > 0 {
@@ -377,7 +448,7 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 			rep.Added++
 		}
 		lf := store.LibraryFile{RootID: root.ID, RelPath: f.RelPath, Size: f.Size, MTime: f.MTime, Inode: f.Inode, PHash: phash}
-		ids, topID, q, err := s.identify(ctx, root, h, f.RelPath, cache, &rep)
+		ids, topID, q, err := s.identify(ctx, root, h, f.RelPath, cache, sc, &rep)
 		if err != nil {
 			s.Log.Debug("unmapped", "path", abs, "err", err)
 			lf.Status = "unmapped"
@@ -388,12 +459,16 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 		}
 		fid, err := s.App.UpsertFile(ctx, lf)
 		if err != nil {
-			return rep, err
+			if err := failed(abs, err); err != nil {
+				return rep, err
+			}
+			continue
 		}
+		inARow = 0
 		if len(ids) > 1 {
 			for _, extra := range ids[1:] {
 				if err := s.App.LinkFile(ctx, fid, extra); err != nil {
-					return rep, err
+					s.Log.Warn("scan: episode not linked to its file", "path", abs, "err", err)
 				}
 			}
 		}
@@ -404,12 +479,17 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 			// Still there but no longer a file of this kind (a sample, a booklet): not missing,
 			// just not counted.
 			if err := s.App.DeleteFile(ctx, old.ID); err != nil {
-				return rep, err
+				if err := failed(r.RelPath, err); err != nil {
+					return rep, err
+				}
 			}
 			continue
 		}
 		if err := s.App.SetFileStatus(ctx, old.ID, "missing", old.EntityID); err != nil {
-			return rep, err
+			if err := failed(r.RelPath, err); err != nil {
+				return rep, err
+			}
+			continue
 		}
 		rep.Removed++
 		if old.EntityID > 0 {
@@ -417,18 +497,40 @@ func (s *Scanner) ScanRoot(ctx context.Context, root store.RootFolder, sub strin
 		}
 	}
 	rep.Duration = time.Since(start)
-	if s.Changed != nil && len(touched) > 0 {
-		ids := make([]int64, 0, len(touched))
-		for id := range touched {
-			ids = append(ids, id)
-		}
-		s.Changed(ctx, ids)
-	}
+	flush()
 	if s.Probe != nil {
 		go s.probeRoot(context.WithoutCancel(ctx), root)
 	}
 	s.Log.Info("scan finished", "report", rep.String())
 	return rep, nil
+}
+
+// scanCache keeps what a scan reads more than once: the episodes of each series (a series of
+// a thousand files would read its thousand episodes for each of them).
+type scanCache struct {
+	episodes map[int64][]core.Entity
+}
+
+// limitItems keeps the files of the first maxItems items (top folders, in path order) of
+// todo, and counts the others in rep as left for the next scan.
+func limitItems(todo []FileStat, h core.MediaHandler, maxItems int, rep *Report) []FileStat {
+	sort.SliceStable(todo, func(i, j int) bool { return todo[i].RelPath < todo[j].RelPath })
+	depth := core.FolderDepth(h)
+	kept := map[string]bool{}
+	left := map[string]bool{}
+	out := todo[:0:0]
+	for _, f := range todo {
+		folder := media.TopFolder(f.RelPath, depth)
+		if !kept[folder] && len(kept) >= maxItems {
+			left[folder] = true
+			rep.Left++
+			continue
+		}
+		kept[folder] = true
+		out = append(out, f)
+	}
+	rep.LeftItems = len(left)
+	return out
 }
 
 // touch records the top-level entity of an entity as changed.
@@ -466,7 +568,7 @@ func markRemoved(d *Diff, rel string) {
 
 // identify finds (or creates) the entities a file belongs to (several for multi-episode files).
 func (s *Scanner) identify(ctx context.Context, root store.RootFolder, h core.MediaHandler, rel string,
-	cache map[string]int64, rep *Report) (ids []int64, topID int64, quality string, err error) {
+	cache map[string]int64, sc *scanCache, rep *Report) (ids []int64, topID int64, quality string, err error) {
 	pp, ok := h.(core.PathParser)
 	if !ok {
 		return nil, 0, "", fmt.Errorf("%s does not recognise library files", root.Kind)
@@ -508,7 +610,7 @@ func (s *Scanner) identify(ctx context.Context, root store.RootFolder, h core.Me
 	for _, n := range eps {
 		pe := p
 		pe.Episode = n
-		id, err := s.episode(ctx, top, pe)
+		id, err := s.episode(ctx, top, pe, sc)
 		if err != nil {
 			return nil, 0, "", err
 		}
@@ -606,13 +708,17 @@ func (s *Scanner) resolveTop(ctx context.Context, root store.RootFolder, folder 
 }
 
 // episode returns (or creates) the child of a series for a parsed file.
-func (s *Scanner) episode(ctx context.Context, seriesID int64, p core.Parsed) (int64, error) {
+func (s *Scanner) episode(ctx context.Context, seriesID int64, p core.Parsed, sc *scanCache) (int64, error) {
 	if p.Season == 0 && p.Episode == 0 && p.Absolute == 0 && p.AirDate == "" {
 		return 0, fmt.Errorf("no episode number")
 	}
-	kids, err := s.App.Entities(ctx, store.EntityFilter{ParentID: seriesID})
-	if err != nil {
-		return 0, err
+	kids, ok := sc.episodes[seriesID]
+	if !ok {
+		var err error
+		if kids, err = s.App.Entities(ctx, store.EntityFilter{ParentID: seriesID}); err != nil {
+			return 0, err
+		}
+		sc.episodes[seriesID] = kids
 	}
 	for _, k := range kids {
 		switch {
@@ -628,8 +734,14 @@ func (s *Scanner) episode(ctx context.Context, seriesID int64, p core.Parsed) (i
 		return 0, fmt.Errorf("episode not found in the series")
 	}
 	// Unknown episode (no metadata): create it.
-	return s.App.SaveEntity(ctx, core.Entity{Kind: core.KindTV, ParentID: seriesID, Season: p.Season, Episode: p.Episode,
-		Monitored: s.monitorNew(), Extra: map[string]string{}})
+	ep := core.Entity{Kind: core.KindTV, ParentID: seriesID, Season: p.Season, Episode: p.Episode,
+		Monitored: s.monitorNew(), Extra: map[string]string{}}
+	id, err := s.App.SaveEntity(ctx, ep)
+	if err == nil {
+		ep.ID = id
+		sc.episodes[seriesID] = append(kids, ep)
+	}
+	return id, err
 }
 
 // ProbeFailed is the probe summary stored for a file ffprobe could not read.

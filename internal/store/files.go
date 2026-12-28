@@ -181,6 +181,13 @@ func (a App) HasFile(ctx context.Context, entityID int64) bool {
 	return n > 0
 }
 
+// CountFilesByStatus counts the files in a status (matched, unmapped, missing).
+func (a App) CountFilesByStatus(ctx context.Context, status string) int {
+	var n int
+	a.R.QueryRowContext(ctx, `SELECT count(*) FROM library_files WHERE status = ?`, status).Scan(&n)
+	return n
+}
+
 // CountFilesInRoot counts the files recorded in a root folder (missing ones too).
 func (a App) CountFilesInRoot(ctx context.Context, rootID int64) int {
 	var n int

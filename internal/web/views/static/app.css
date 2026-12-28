@@ -248,3 +248,7 @@ a.ext:hover { color: var(--accent); }
 .addfolder { display: flex; flex-direction: column; gap: 8px; }
 .fs-row { display: flex; align-items: center; gap: 6px; }
 .fs-row .fs-item { flex: 1; }
+
+/* Add pages: the live results of the search, as under the header search box. */
+.add-live { padding: 6px; margin-bottom: 16px; }
+.add-live:empty { display: none; }

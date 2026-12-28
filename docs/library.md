@@ -57,6 +57,12 @@ NAS for a while. A scan runs only:
   enable it on NFS/SMB mounts: they do not deliver change events reliably.
 - Imports record their files directly; they do not need a scan.
 
+A scan of a big library takes long. **Only the first N items** next to **Scan** and **Scan all
+root folders** in **Settings → Library tools** explores that many new or changed titles (a
+movie's, a series' or an album's folder, in folder order) and leaves the others for the next
+scan, which goes on with them; removed and moved files are always handled. The number is kept
+for the next time; empty explores everything. The report says how many items were left.
+
 ## What a scan does
 
 1. Walks the root folder and compares size and modification time with what is stored: new,
@@ -93,6 +99,10 @@ What a scan never does:
 - Files under a folder that cannot be read (permissions, a network share that hiccups, a link to a
   disk that is not there) are left as they were, not reported gone; the scan report counts those
   folders.
+- It does not stop for one file it cannot record (a database busy with a catalog): that file is
+  tried again by the next scan and counted in the report; only 20 failures in a row stop it.
+- It does not keep what it found until the end: every 100 items the new and changed ones are
+  handed on (wanted episodes, searches), so a long scan cut by a restart loses none of them.
 
 While a scan runs, the **home page** shows each root folder being scanned with a progress bar
 (*30 of 120 new or changed files*; *Listing the files* while it walks the folder), and then the

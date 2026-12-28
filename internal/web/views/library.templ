@@ -444,7 +444,13 @@ templ Add(p Page, f AddForm) {
 		if f.MetaAvailable {
 			<form method="get" action={ templ.SafeURL("/" + f.KindPath + "/add") } role="search">
 				<p>
-					<label>Search <input name="q" value={ f.Query } placeholder="title, title year, or an id like tmdb:438631" required/></label>
+					<label>
+						Search
+						<input name="q" type="search" value={ f.Query } placeholder="title, title year, or an id like tmdb:438631" required autocomplete="off"
+							hx-get="/ui/search/group" hx-vals={ `{"kind":"` + f.Kind + `","only":"1","add":"1"}` } hx-trigger="input changed delay:250ms, search"
+							hx-target="#add-live" hx-sync="this:replace" aria-controls="add-live"/>
+						<span class="hint">As you type: the same results as the search at the top, of this kind only. Press Enter for the full list with every option.</span>
+					</label>
 					if f.Kind == "game" {
 						<label>
 							Platform
@@ -459,6 +465,7 @@ templ Add(p Page, f AddForm) {
 					<button type="submit">Search</button>
 				</p>
 			</form>
+			<div id="add-live" class="box add-live" aria-live="polite"></div>
 			if f.Query != "" && len(f.Results) == 0 && f.Error == "" {
 				<p>No results.</p>
 			}

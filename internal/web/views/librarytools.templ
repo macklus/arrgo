@@ -20,6 +20,17 @@ type LibraryHome struct {
 	Upgradable int
 	Unmapped   int
 	Missing    int
+	MaxItems   string // the last "only the first N items" of a scan ("" = all)
+}
+
+// scanLimitField is the "only the first N items" of a scan form: a scan of a big library is
+// long, this explores part of it now and the rest at the next scan.
+templ scanLimitField(value string) {
+	<label class="inline-label scan-limit" title="New or changed titles explored by this scan (a movie's, a series' or an album's folder); the others are left for the next scan. Empty: all.">
+		Only the first
+		<input type="number" name="max_items" min="1" step="1" value={ value } placeholder="all" class="num" aria-label="Only the first N new or changed items (empty: all)"/>
+		items
+	</label>
 }
 
 // Option is a select option.
@@ -78,6 +89,7 @@ templ LibraryOverview(p Page, h LibraryHome) {
 								<form method="post" action="/library/scan">
 									@csrfField(p)
 									<input type="hidden" name="root_id" value={ fmt.Sprint(r.Root.ID) }/>
+									@scanLimitField(h.MaxItems)
 									<button type="submit">Scan</button>
 								</form>
 							}
@@ -87,10 +99,12 @@ templ LibraryOverview(p Page, h LibraryHome) {
 			</tbody>
 		</table>
 		if p.Can("admin") {
-			<form method="post" action="/library/scan">
+			<form method="post" action="/library/scan" class="inline-opt">
 				@csrfField(p)
-				<p><button type="submit">Scan all root folders</button></p>
+				@scanLimitField(h.MaxItems)
+				<button type="submit">Scan all root folders</button>
 			</form>
+			<p class="hint">A scan reads every folder, identifies what is new and checks each video: on a big library it takes long. "Only the first N items" explores that many new or changed titles now (in folder order) and leaves the rest for the next scan; removed files are always handled.</p>
 			<p><a href="/library/import">Manual import</a></p>
 		}
 	}

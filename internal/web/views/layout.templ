@@ -256,7 +256,6 @@ templ header(p Page) {
 		</div>
 		<nav class="nav" aria-label="Main">
 			<a href="/" { current(section(p.Path) == "home")... }>Home</a>
-			<a href="/calendar" { current(section(p.Path) == "calendar")... }>Calendar</a>
 			if p.showKind("movie", "movies") {
 				<a href="/movies" { current(section(p.Path) == "movies")... }>Movies</a>
 			}
@@ -272,6 +271,7 @@ templ header(p Page) {
 			if p.showKind("game", "games") {
 				<a href="/games" { current(section(p.Path) == "games")... }>Games</a>
 			}
+			<a href="/calendar" { current(section(p.Path) == "calendar")... }>Calendar</a>
 			<a href="/queue" { current(section(p.Path) == "activity")... }>Activity</a>
 			<a href="/requests" { current(section(p.Path) == "requests")... }>Requests</a>
 			<a href="/available" { current(section(p.Path) == "available")... }>Available</a>

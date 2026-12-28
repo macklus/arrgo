@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -217,5 +218,42 @@ func TestScanByPattern(t *testing.T) {
 	}
 	if got["Arrival"] != "2016 2016" || got["Moonlight"] != "2016 2016" || got["Dune"] != "2021 2021" {
 		t.Fatalf("entities %v", got)
+	}
+}
+
+// A scan can explore only the first N new items (folders, in path order): the others are
+// left for the next scan, which goes on with them. The changes are handed on in batches, and
+// what a scan recorded is handed on even when it stops early.
+func TestScanLimitAndBatches(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenMigrated(ctx, filepath.Join(t.TempDir(), "app.db"), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := store.App{DB: db}
+	root := t.TempDir()
+	pid, _ := app.SaveProfile(ctx, store.Profile{Profile: quality.Profile{Name: "HD", Kind: "movie", Qualities: quality.VideoScale, Upgrades: true}})
+	rid, _ := app.SaveRootFolder(ctx, store.RootFolder{Kind: core.KindMovie, Path: root, ProfileID: pid})
+	rf, _ := app.RootFolder(ctx, rid)
+	for i := 0; i < 5; i++ {
+		write(t, filepath.Join(root, fmt.Sprintf("Movie %d (20%02d)", i, i+10), fmt.Sprintf("Movie %d (20%02d).mkv", i, i+10)), 1000+i)
+	}
+	var calls, handed int
+	s := &Scanner{App: app, Kinds: media.Registry{core.KindMovie: movie.Handler{}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Changed: func(_ context.Context, ids []int64) { calls++; handed += len(ids) }}
+	rep, err := s.ScanRootLimit(ctx, rf, "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Added != 2 || rep.LeftItems != 3 || rep.Left != 3 || app.CountFilesInRoot(ctx, rid) != 2 {
+		t.Fatalf("limited scan: %+v, %d files", rep, app.CountFilesInRoot(ctx, rid))
+	}
+	if !strings.Contains(rep.String(), "3 more items (3 files) left for the next scan") {
+		t.Fatalf("report: %s", rep)
+	}
+	rep, _ = s.ScanRootLimit(ctx, rf, "", 0)
+	if rep.Added != 3 || rep.Unchanged != 2 || rep.LeftItems != 0 || handed != 5 {
+		t.Fatalf("next scan: %+v, handed %d", rep, handed)
 	}
 }

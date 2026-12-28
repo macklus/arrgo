@@ -74,7 +74,11 @@ func (s *Server) searchGroup(c *echo.Context) error {
 	if c.QueryParam("only") == "1" { // the kind's tab: a longer list
 		perKind = 10
 	}
-	return render(c, http.StatusOK, views.SearchGroupRows(s.searchData(c, perKind)))
+	d := s.searchData(c, perKind)
+	if c.QueryParam("add") == "1" { // listed on the kind's add page
+		d.AddPath = "/" + kindPaths[core.MediaKind(c.QueryParam("kind"))] + "/add"
+	}
+	return render(c, http.StatusOK, views.SearchGroupRows(d))
 }
 
 // searchData resolves the query in the content databases of every kind (or of the kind asked

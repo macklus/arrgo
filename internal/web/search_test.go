@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"maps"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -217,5 +218,64 @@ func TestSearchLanguageAndRanking(t *testing.T) {
 	b.get("/ui/search/group?q=the+godfather+1974&kind=movie")
 	if meta.last.Year != 1974 || meta.last.Text != "the godfather" {
 		t.Fatalf("year at the end: %+v", meta.last)
+	}
+}
+
+// An add page searches as the header search does, as you type, filtered to its kind; each
+// title not in the library also offers Options, its full add form.
+func TestAddPageLiveSearch(t *testing.T) {
+	a := testDB(t)
+	meta := &fakeMeta{res: []core.Entity{{Kind: core.KindMovie, Title: "The Godfather", Year: 1972, IDs: map[string]string{"tmdb": "238"}, Extra: map[string]string{}}}}
+	ts := newTS(t, New(Options{App: a, Version: "test", Log: quietLog(), Backend: &Backend{
+		Meta: &catalog.Chain{Providers: []core.MetadataProvider{meta}}, Kinds: media.Registry{core.KindMovie: movie.Handler{}}}}))
+	createUser(t, a, "admin", "admin password", "admin")
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	if _, body := b.get("/movies/add"); !strings.Contains(body, `hx-get="/ui/search/group"`) || !strings.Contains(body, `&#34;kind&#34;:&#34;movie&#34;`) ||
+		!strings.Contains(body, `id="add-live"`) {
+		t.Fatalf("add page: %s", body)
+	}
+	_, body := b.get("/ui/search/group?q=godfather&kind=movie&only=1&add=1")
+	if !strings.Contains(body, "The Godfather") || !strings.Contains(body, `href="/movies/add?key=tmdb%3A238&amp;q=godfather"`) || !strings.Contains(body, "Want it") {
+		t.Fatalf("live results: %s", body)
+	}
+	if _, body := b.get("/ui/search/group?q=godfather&kind=movie"); strings.Contains(body, "Options…") {
+		t.Fatal("Options in the header search")
+	}
+}
+
+// limitScanner records the limit a scan was asked with.
+type limitScanner struct {
+	Scanner
+	limit chan int
+}
+
+func (l limitScanner) ScanAllLimit(_ context.Context, n int) []library.Report {
+	l.limit <- n
+	return nil
+}
+func (l limitScanner) Last() map[int64]library.Report { return nil }
+func (l limitScanner) Active() []library.Activity     { return nil }
+
+// Library tools scans everything, or only the first N new items; the number is remembered.
+func TestScanOnlyFirstItems(t *testing.T) {
+	a := testDB(t)
+	sc := limitScanner{limit: make(chan int, 1)}
+	ts := newTS(t, New(Options{App: a, Version: "test", Log: quietLog(), Backend: &Backend{Scanner: sc}}))
+	createUser(t, a, "admin", "admin password", "admin")
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	tok := b.csrf("/library")
+	b.post("/library/scan", url.Values{"_csrf": {tok}, "max_items": {"100"}})
+	select {
+	case n := <-sc.limit:
+		if n != 100 {
+			t.Fatalf("limit %d", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no scan")
+	}
+	if _, body := b.get("/library"); !strings.Contains(body, `name="max_items"`) || !strings.Contains(body, `value="100"`) {
+		t.Fatalf("the limit is not remembered: %s", body)
 	}
 }
