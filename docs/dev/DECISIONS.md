@@ -1442,3 +1442,12 @@ fills the title/year/tmdb/imdb inputs left empty (sent with hx-include). Folder 
 already configurable per kind (Settings → Root folders → Folder and file names, e.g.
 `{year}/{title} ({year})/…`); the destination links there.
 
+## 2026-12-28 — Library scans slow down near the load limits
+
+The scanner already paused over the limits (Guard.Wait per new or changed file, and per probed
+file; ffprobe at nice 10 / idle IO). Two gaps: the listing (Walk stats every file of the library
+before anything is processed) never paused, and work ran flat out until the 10-second pressure
+average crossed a limit. Now `load.Guard.Throttle` (Wait, then a wait of up to `maxSlow` 500 ms
+growing from `slowFrom` 50% of the closest limit) is used per folder by `WalkPaced`, per file by
+the scan and per file by the probe pass.
+

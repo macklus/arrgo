@@ -295,7 +295,7 @@ func (s *Scanner) ScanRootLimit(ctx context.Context, root store.RootFolder, sub 
 	var list Listing
 	if _, err := os.Stat(walkRoot); sub != "" && os.IsNotExist(err) {
 		// The sub folder is gone (deleted or renamed): its files are removed or moved.
-	} else if list, err = Walk(ctx, walkRoot, keep); err != nil {
+	} else if list, err = WalkPaced(ctx, walkRoot, keep, s.Guard.Throttle); err != nil {
 		return rep, err
 	}
 	disk := list.Files
@@ -374,7 +374,8 @@ func (s *Scanner) ScanRootLimit(ctx context.Context, root store.RootFolder, sub 
 	}
 	setTotal(len(todo))
 	for _, f := range todo {
-		if err := s.Guard.Wait(ctx); err != nil {
+		// Paused over the limits, slowed near them (each file is read, looked up, recorded).
+		if err := s.Guard.Throttle(ctx); err != nil {
 			return rep, err
 		}
 		step()
@@ -766,7 +767,7 @@ func (s *Scanner) probeRoot(ctx context.Context, root store.RootFolder) {
 	defer end()
 	setTotal(len(todo))
 	for _, f := range todo {
-		if s.Guard.Wait(ctx) != nil {
+		if s.Guard.Throttle(ctx) != nil {
 			return
 		}
 		step()

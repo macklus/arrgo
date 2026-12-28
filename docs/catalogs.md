@@ -125,6 +125,12 @@ saturating the machine:
   scans and file probes, the identification of releases, loading a whole source and re-parsing names.
   The limits are `limits.*` in the [configuration](configuration.md); `limits.enabled: false` turns
   the pauses off.
+- **Library scans slow down before they pause.** A scan checks the machine before each folder it
+  lists (listing a big library stats every file, which loads a NAS) and before each new or changed
+  file it reads; so does the quality check of the files. From half a limit on it waits a little
+  between files (up to half a second at the limit) instead of running flat out until it stops: the
+  pressure is an average of the last 10 seconds, so work that only stopped at the limit would push
+  the machine past it first.
 - **Low priority helpers.** ffprobe (reading the real quality of library files) and yt-dlp run at low
   CPU priority (nice 10) and in the idle disk class, so they only use what the machine has left.
 - **A CPU kept free.** Release names are parsed on every CPU but one (`limits.workers`).

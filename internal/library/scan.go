@@ -50,6 +50,13 @@ func (l Listing) Covers(rel string) bool {
 // folders and files are skipped. A root that does not exist or is not a folder is an error,
 // so a disk that is not mounted is never taken as a library whose files were all deleted.
 func Walk(ctx context.Context, root string, keep func(name string, size int64) bool) (Listing, error) {
+	return WalkPaced(ctx, root, keep, nil)
+}
+
+// WalkPaced is Walk calling pace before each folder it reads (nil = never): listing a big
+// library stats every file, which loads a NAS; pace pauses or slows it while the machine is
+// busy (load.Guard.Throttle).
+func WalkPaced(ctx context.Context, root string, keep func(name string, size int64) bool, pace func(context.Context) error) (Listing, error) {
 	info, err := os.Stat(root)
 	if err != nil {
 		return Listing{}, fmt.Errorf("root folder %s is not reachable: %w", root, err)
@@ -60,7 +67,7 @@ func Walk(ctx context.Context, root string, keep func(name string, size int64) b
 	if keep == nil {
 		keep = func(name string, _ int64) bool { return IsMedia(name) }
 	}
-	w := walker{ctx: ctx, keep: keep, seen: map[string]bool{}}
+	w := walker{ctx: ctx, keep: keep, seen: map[string]bool{}, pace: pace}
 	err = w.dir(root, "")
 	return w.out, err
 }
@@ -70,6 +77,7 @@ type walker struct {
 	keep func(string, int64) bool
 	seen map[string]bool // real paths of the folders walked (links may loop)
 	out  Listing
+	pace func(context.Context) error
 }
 
 func (w *walker) dir(abs, rel string) error {
@@ -78,6 +86,11 @@ func (w *walker) dir(abs, rel string) error {
 			return nil
 		}
 		w.seen[real] = true
+	}
+	if w.pace != nil {
+		if err := w.pace(w.ctx); err != nil {
+			return err
+		}
 	}
 	ents, err := os.ReadDir(abs)
 	if err != nil {

@@ -158,7 +158,8 @@ func TestScanActivityAndPause(t *testing.T) {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if a := s.Active(); len(a) == 1 && a[0].Root == root && a[0].Total == 2 && a[0].Done == 0 && !a[0].Probing {
+		// Paused already while listing the folders (Total not known yet).
+		if a := s.Active(); len(a) == 1 && a[0].Root == root && a[0].Total == 0 && a[0].Done == 0 && !a[0].Probing {
 			break
 		}
 		if time.Now().After(deadline) {

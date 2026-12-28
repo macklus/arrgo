@@ -88,6 +88,61 @@ func (g *Guard) Wait(ctx context.Context) error {
 	}
 }
 
+// Work that throttles (Throttle) slows down from slowFrom of a limit, waiting up to
+// maxSlow between its steps at the limit: the pressure is an average of the last 10
+// seconds, so work that only stopped at the limit would push the machine past it first.
+const (
+	slowFrom = 0.5
+	maxSlow  = 500 * time.Millisecond
+)
+
+// Throttle is Wait for work done in many small steps (a file of a library scan): it pauses
+// over the limits, as Wait, and below them waits a little between steps once the machine
+// passes half a limit, more the closer it gets.
+func (g *Guard) Throttle(ctx context.Context) error {
+	if err := g.Wait(ctx); err != nil || g == nil || !g.Limits.Enabled {
+		return err
+	}
+	g.mu.Lock()
+	share := g.share(g.last)
+	g.mu.Unlock()
+	if share <= slowFrom {
+		return nil
+	}
+	d := time.Duration(float64(maxSlow) * min((share-slowFrom)/(1-slowFrom), 1))
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// share is how close a reading is to the limits: the highest of its values over its limit
+// (1 = at a limit).
+func (g *Guard) share(r Reading) float64 {
+	l := g.Limits
+	best := 0.0
+	of := func(v, limit float64) {
+		if limit > 0 {
+			best = max(best, v/limit)
+		}
+	}
+	if r.PSI {
+		of(r.CPU, l.CPU)
+		of(r.IO, l.IO)
+		of(r.Memory, l.Memory)
+	} else if r.CPUs > 0 && l.CPU > 0 {
+		of(r.Load1, float64(r.CPUs)*l.CPU/25)
+	}
+	if r.FreeMB > 0 && l.MinFreeMB > 0 {
+		of(float64(l.MinFreeMB), float64(r.FreeMB))
+	}
+	return best
+}
+
 // Paused tells whether the background work is paused, why and since when.
 func (g *Guard) Paused() (reason string, since time.Time) {
 	if g == nil {

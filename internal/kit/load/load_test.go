@@ -101,3 +101,27 @@ func TestWorkers(t *testing.T) {
 		t.Fatal(Workers(0))
 	}
 }
+
+// Throttle goes at full speed below half a limit, waits a little between steps closer to it,
+// and pauses over it like Wait.
+func TestThrottle(t *testing.T) {
+	cpu := 10.0
+	g := &Guard{Limits: Limits{Enabled: true, CPU: 60}, Every: time.Millisecond,
+		Read: func() Reading { return Reading{PSI: true, CPU: cpu, FreeMB: -1} }}
+	ctx := context.Background()
+	start := time.Now()
+	g.Throttle(ctx)
+	if time.Since(start) > 50*time.Millisecond {
+		t.Fatal("slowed under half the limit")
+	}
+	cpu = 54 // 90% of the limit
+	g.at = time.Time{}
+	start = time.Now()
+	g.Throttle(ctx)
+	if el := time.Since(start); el < 300*time.Millisecond || el > 2*time.Second {
+		t.Fatalf("near the limit it waited %s", el)
+	}
+	if (&Guard{}).Throttle(ctx) != nil || (*Guard)(nil).Throttle(ctx) != nil {
+		t.Fatal("a disabled or nil guard throttles")
+	}
+}
