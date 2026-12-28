@@ -61,6 +61,7 @@ type CatalogBackupRow struct {
 	Backups []CatalogBackup
 	// GitHubMessage is the result of the last upload; Uploading what the upload running does.
 	GitHubMessage, Uploading string
+	UploadQueued             bool // "Upload now" was pressed during a backup: it uploads when it ends
 }
 
 // CatalogBackup is one backup of a catalog.
@@ -158,6 +159,35 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 		if len(cb.Rows) == 0 {
 			<p class="hint">No local catalog.</p>
 		} else {
+			@CatalogBackupTable(p, cb)
+		}
+	</section>
+}
+
+// Busy says a catalog is running (a backup, an update…) or uploading.
+func (cb CatalogBackups) Busy() bool {
+	for _, r := range cb.Rows {
+		if r.Catalog.Running || r.Uploading != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// CanUpload says "Upload now" works now: the catalog is indexed and idle, or being backed up
+// (the upload then follows the backup), and not uploading already.
+func (r CatalogBackupRow) CanUpload() bool {
+	return r.Catalog.Indexed() && r.Uploading == "" && (!r.Catalog.Running || r.Catalog.Task == "backing up") && !r.UploadQueued
+}
+
+// CatalogBackupTable lists the catalogs with their backups. While one runs or uploads it
+// reloads itself every 5 seconds (only the table: a token typed above is kept).
+templ CatalogBackupTable(p Page, cb CatalogBackups) {
+	<div id="catalog-backup-table"
+		if cb.Busy() {
+			hx-get="/settings/backups" hx-select="#catalog-backup-table" hx-trigger="every 5s" data-poll-visible hx-swap="outerHTML"
+		}
+	>
 			<table>
 				<thead>
 					<tr>
@@ -235,12 +265,14 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 									}
 									if r.Uploading != "" {
 										<br/><span class="hint" role="status">{ r.Uploading }</span>
+									} else if r.UploadQueued {
+										<br/><span class="hint" role="status">Uploaded when the backup running now ends.</span>
 									} else if r.GitHubMessage != "" {
 										<br/><span class="hint" role="status">{ r.GitHubMessage }</span>
 									}
 									<form method="post" action={ templ.SafeURL("/settings/backups/catalogs/" + r.Catalog.Provider + "/upload") }>
 										@csrfField(p)
-										<button type="submit" disabled?={ r.Catalog.Running || !r.Catalog.Indexed() || r.Uploading != "" }>Upload now</button>
+										<button type="submit" disabled?={ !r.CanUpload() } title={ ifElse(r.Catalog.Running && r.Catalog.Task != "backing up", "Available once it finishes "+r.Catalog.TaskLabel(), "") }>Upload now</button>
 									</form>
 								</td>
 							}
@@ -248,8 +280,7 @@ templ catalogBackups(p Page, cb CatalogBackups) {
 					}
 				</tbody>
 			</table>
-		}
-	</section>
+	</div>
 }
 
 // githubCatalogs connects the private GitHub repository the catalogs' backups are uploaded to.

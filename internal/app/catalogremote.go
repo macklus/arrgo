@@ -174,7 +174,8 @@ func newestCatalogRelease(rels []ghrelease.Release, prov string) (ghrelease.Rele
 }
 
 // UploadCatalog uploads the newest backup of a catalog to GitHub in the background, backing
-// the catalog up first when it changed since its newest backup.
+// the catalog up first when it changed since its newest backup (an outdated backup is never
+// uploaded). Asked while the catalog is being backed up, that backup is uploaded when it ends.
 func (a *App) UploadCatalog(prov string) error {
 	ctx := context.Background()
 	if _, ok := a.githubClient(ctx); !ok {
@@ -185,6 +186,22 @@ func (a *App) UploadCatalog(prov string) error {
 	}
 	if a.uploadRunning(prov) {
 		return errors.New("it is already uploading")
+	}
+	a.catalogs.mu.Lock()
+	_, running := a.catalogs.running[prov]
+	task := a.catalogs.task[prov]
+	if running && task == catalogTaskBackingUp {
+		// Being backed up now: that backup is uploaded when it ends.
+		if a.catalogs.uploadAfter == nil {
+			a.catalogs.uploadAfter = map[string]bool{}
+		}
+		a.catalogs.uploadAfter[prov] = true
+		a.catalogs.mu.Unlock()
+		return nil
+	}
+	a.catalogs.mu.Unlock()
+	if running {
+		return errors.New("it is " + ifEmpty(task, "running") + " now: upload it when that ends")
 	}
 	if bs := a.localBackups(prov); len(bs) > 0 && !bs[0].LastSync.Before(a.catalogLastSync(prov)) {
 		return a.startUpload(prov, bs[0].Name)

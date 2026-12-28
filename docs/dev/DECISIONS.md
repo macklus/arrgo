@@ -1251,3 +1251,16 @@ after a skip (checked against the app context, not the run's). Admin route
 `POST /settings/providers/:prov/skip` (`back=/` returns to the home page); buttons on the home
 page (running and waiting catalogs, admins only: `Indexing.SkipCSRF`) and in `CatalogStatus`.
 
+## 2026-12-28 — Upload to GitHub after a manual backup
+
+Context: after **Back up now**, **Upload now** was disabled while the catalog ran and the
+Backups page never refreshed, so it stayed disabled until a reload.
+
+Decision: the catalogs' table (`CatalogBackupTable`) polls `/settings/backups` with
+`hx-select="#catalog-backup-table"` every 5 s while a catalog runs or uploads (only the table,
+so a token typed in the GitHub form above is kept). **Upload now** is enabled during the
+catalog's backup: `UploadCatalog` sets `catalogs.uploadAfter[prov]` and the backup run uploads
+its backup when it ends; a request left over when the run ends (automatic backup after an
+update, or asked as the backup finished) is handled in the run's cleanup through
+`UploadCatalog`. During an indexing, update or import it is refused with the reason.
+

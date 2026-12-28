@@ -15,6 +15,7 @@ import (
 	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
 	"github.com/macklus/arrgo/internal/kit/config"
 	"github.com/macklus/arrgo/internal/kit/ghrelease/ghreleasetest"
+	"github.com/macklus/arrgo/internal/web/views"
 )
 
 func waitUpload(t *testing.T, a *App, prov string) {
@@ -327,4 +328,71 @@ func TestCatalogGitHubImportFails(t *testing.T) {
 		!strings.Contains(on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""), "Restore failed") {
 		t.Fatalf("indexed catalog: dump downloaded %d times (%s)", again, on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
 	}
+}
+
+// "Upload now" pressed while the catalog is being backed up is not refused: that backup is
+// uploaded when it ends. While it updates, it is refused with the reason. Idle and with a
+// current backup, that backup is uploaded without a new one.
+func TestCatalogUploadDuringBackup(t *testing.T) {
+	dumps := metanodetest.New(t)
+	gh := ghreleasetest.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := testConfig(t)
+	c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+	a, err := New(ctx, c, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx, a.githubAPI = ctx, gh.URL
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, map[string]string{"albums_only": "true"})
+	indexing := a.turnChan(false)
+	indexing <- struct{}{} // another catalog indexes: this one waits, updating
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.UploadCatalog("musicbrainz"); err == nil || !strings.Contains(err.Error(), "indexing now") {
+		t.Fatalf("upload while indexing: %v", err)
+	}
+	<-indexing
+	waitCatalog(t, a, "musicbrainz")
+	waitUpload(t, a, "musicbrainz") // the GitHub repository is connected: uploaded after the update
+
+	backups := a.turnChan(true)
+	backups <- struct{}{} // another catalog is backed up: this backup waits
+	if err := a.BackUpCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.UploadCatalog("musicbrainz"); err != nil {
+		t.Fatalf("upload during the backup refused: %v", err)
+	}
+	if row := uploadRow(a, ctx); !row.UploadQueued || row.CanUpload() {
+		t.Fatalf("queued upload not shown: %+v", row)
+	}
+	<-backups
+	waitCatalog(t, a, "musicbrainz")
+	waitUpload(t, a, "musicbrainz")
+	// The backup made while "Upload now" waited is the one in GitHub (only the newest is kept).
+	pub := gh.Published(githubTagPrefix + "musicbrainz-")
+	bs := a.localBackups("musicbrainz")
+	if len(bs) == 0 || len(pub) != 1 || pub[0].Tag != githubTag("musicbrainz", bs[0].Name) {
+		t.Fatalf("not uploaded after the backup: %d published, %d backups (%s)", len(pub), len(bs),
+			a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
+	}
+	if row := uploadRow(a, ctx); row.UploadQueued || !row.CanUpload() {
+		t.Fatalf("after the upload: %+v", row)
+	}
+}
+
+func uploadRow(a *App, ctx context.Context) views.CatalogBackupRow {
+	for _, r := range a.CatalogBackups(ctx).Rows {
+		if r.Catalog.Provider == "musicbrainz" {
+			return r
+		}
+	}
+	return views.CatalogBackupRow{}
 }

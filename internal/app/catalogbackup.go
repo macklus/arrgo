@@ -66,6 +66,7 @@ func (a *App) CatalogBackups(ctx context.Context) views.CatalogBackups {
 		if u, ok := a.catalogs.uploads[c.Provider]; ok {
 			row.Uploading = u.phase
 		}
+		row.UploadQueued = a.catalogs.uploadAfter[c.Provider]
 		a.catalogs.mu.Unlock()
 		out.Rows = append(out.Rows, row)
 	}

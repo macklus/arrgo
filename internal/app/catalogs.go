@@ -95,6 +95,18 @@ type catalogRunner struct {
 	uploads  map[string]catalogUpload      // uploads to GitHub in progress
 	task     map[string]string             // what a run does, for the pages: catalogTask*
 	cancels  map[string]context.CancelFunc // stop a run (SkipCatalog)
+	// uploadAfter: "Upload now" was pressed while the catalog was being backed up; the run
+	// uploads that backup when it ends.
+	uploadAfter map[string]bool
+}
+
+// takeUploadAfter reports and clears an upload asked during the catalog's backup.
+func (a *App) takeUploadAfter(prov string) bool {
+	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
+	asked := a.catalogs.uploadAfter[prov]
+	delete(a.catalogs.uploadAfter, prov)
+	return asked
 }
 
 // SkipCatalog stops the indexing or update of a catalog, running or waiting its turn, and
@@ -392,6 +404,13 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			delete(a.catalogs.task, prov)
 			delete(a.catalogs.cancels, prov)
 			a.catalogs.mu.Unlock()
+			// An upload asked during a backup this run did not upload itself (its automatic
+			// backup after an update, or asked as the backup ended): done now.
+			if parent.Err() == nil && a.takeUploadAfter(prov) && !a.uploadRunning(prov) {
+				if err := a.UploadCatalog(prov); err != nil {
+					a.setCatalogGitHubResult(prov, "Not uploaded: "+err.Error())
+				}
+			}
 			// The library folders a scan postponed for this catalog are scanned now (a
 			// failed or skipped first indexing ends the wait too, as in the setup).
 			if a.Scanner != nil && parent.Err() == nil {
@@ -406,7 +425,11 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 				a.Log.Warn("catalog backup failed", "provider", prov, "err", err)
 				a.setCatalogBackupResult(prov, "Backup failed: "+err.Error())
 			}
-			if err == nil && run.upload {
+			upload := a.takeUploadAfter(prov) || run.upload
+			if err != nil && upload && ctx.Err() == nil {
+				a.setCatalogGitHubResult(prov, "Not uploaded: the backup failed.")
+			}
+			if err == nil && upload {
 				if err := a.startUpload(prov, filepath.Base(final)); err != nil {
 					a.setCatalogGitHubResult(prov, "Not uploaded: "+err.Error())
 				}

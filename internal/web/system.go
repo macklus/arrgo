@@ -156,7 +156,7 @@ func (s *Server) catalogUpload(c *echo.Context) error {
 		return s.redirect(c, catalogBackupsBack, "Cannot upload: "+err.Error()+".")
 	}
 	s.Log.Info("catalog upload asked", "provider", c.Param("prov"), "by", currentUser(c).Username)
-	return s.redirect(c, catalogBackupsBack, "Uploading to GitHub in the background: the home page shows its progress.")
+	return s.redirect(c, catalogBackupsBack, "Uploading to GitHub in the background (after the backup running now, if any): this page and the home page show its progress.")
 }
 
 // catalogGitHubRestore replaces a local catalog with its backup in GitHub.

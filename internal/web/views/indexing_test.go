@@ -64,3 +64,28 @@ func TestCatalogStatusSkip(t *testing.T) {
 		t.Fatalf("skipped: %s", b.String())
 	}
 }
+
+// The catalogs' backup table reloads itself while a catalog runs or uploads, so "Upload now"
+// comes back on its own once a backup ends; during a backup it stays enabled.
+func TestCatalogBackupTableRefreshes(t *testing.T) {
+	p := Page{CSRF: "tok"}
+	row := func(c Catalog) CatalogBackups {
+		c.Provider, c.Label, c.LastSync = "imdb", "IMDb", time.Now()
+		return CatalogBackups{GitHub: GitHubCatalogs{Connected: true}, Rows: []CatalogBackupRow{{Catalog: c}}}
+	}
+	var b strings.Builder
+	CatalogBackupTable(p, row(Catalog{Running: true, Task: "backing up"})).Render(context.Background(), &b)
+	if !strings.Contains(b.String(), `hx-select="#catalog-backup-table"`) || strings.Contains(b.String(), "disabled>Upload now") {
+		t.Fatalf("during a backup: %s", b.String())
+	}
+	b.Reset()
+	CatalogBackupTable(p, row(Catalog{Running: true, Task: "updating"})).Render(context.Background(), &b)
+	if !strings.Contains(b.String(), "Available once it finishes updating") {
+		t.Fatalf("during an update: %s", b.String())
+	}
+	b.Reset()
+	CatalogBackupTable(p, row(Catalog{})).Render(context.Background(), &b)
+	if strings.Contains(b.String(), "hx-get") {
+		t.Fatal("an idle table keeps reloading")
+	}
+}

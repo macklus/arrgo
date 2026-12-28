@@ -102,7 +102,12 @@ token; what was uploaded stays there.
 
 - After an update of a catalog, at most **once a week** per catalog (IMDb included), its backup
   is uploaded: the newest local backup when it is current, a new one otherwise (whether or not
-  automatic local backups are on). **Upload now** in the catalog's row does it at once.
+  automatic local backups are on). **Upload now** in the catalog's row does it at once, the same
+  way: you do not need **Back up now** first. If the catalog changed since its newest backup, a new
+  backup is made and uploaded; an outdated backup is never uploaded. Pressed while the catalog is
+  being backed up, that backup is uploaded when it ends (the row says so); while it indexes or
+  updates, it is available once that finishes. The table refreshes itself every 5 seconds while a
+  catalog runs or uploads, so the buttons come back on their own.
 - Each catalog is a release `arrgo-catalog-<provider>-<time>`: its parts (at most 1 GB each) and
   `manifest.json` with their checksums. The release is uploaded as a **draft** and published once
   every file is there, then the older releases of that catalog are deleted: only the newest is
