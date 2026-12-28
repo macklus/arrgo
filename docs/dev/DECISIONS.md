@@ -1226,3 +1226,16 @@ and switched to updating/indexing once an import ends; `views.Catalog.Task` carr
 home page and the setup panel show "<label> catalog · <task>", waiting ones as
 "<label> (<task>)", and the section title is "Working on …" instead of "Indexing …".
 
+## 2026-12-28 — Backups and indexing run at the same time on different catalogs
+
+Context: every catalog run (indexing, update, import, backup) shared one turn, so a backup
+waited for the indexing of any other catalog, and the automatic backup after an update held the
+next catalog's indexing.
+
+Decision: two turns (`catalogTurn(ctx, prov, backup)`): indexing runs (index, update, import)
+one at a time, as before, to spare the machine; backups one at a time among themselves, so two
+big copies do not hit the disk together. `backUpCatalog` takes the backups' turn itself; a sync
+run releases the indexing turn before its automatic backup/upload. The same catalog still never
+runs twice at once (`catalogs.running`), so it is not backed up while it is written. A backup
+waiting shows "Waiting for another backup to finish".
+

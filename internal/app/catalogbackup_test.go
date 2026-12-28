@@ -214,8 +214,8 @@ func TestCatalogBackupRestore(t *testing.T) {
 	}
 }
 
-// The home page names what a catalog run does: a backup is "backing up", also while it waits
-// for another catalog's turn, and the waiting line says it.
+// A backup does not wait for another catalog's indexing, only for another backup. The home
+// page names what a catalog run does: a backup is "backing up", also while it waits.
 func TestCatalogBackupShownOnHome(t *testing.T) {
 	dumps := metanodetest.New(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -238,10 +238,20 @@ func TestCatalogBackupShownOnHome(t *testing.T) {
 	}
 	waitCatalog(t, a, "musicbrainz")
 
-	// Another catalog holds the turn: the backup waits for it.
-	a.catalogs.mu.Lock()
-	turn := a.catalogs.turn
-	a.catalogs.mu.Unlock()
+	// Another catalog indexing does not hold the backup: it is written at once.
+	indexing := a.turnChan(false)
+	indexing <- struct{}{}
+	if err := a.BackUpCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	if bs := a.catalogBackups("musicbrainz"); len(bs) != 1 {
+		t.Fatalf("backup while another catalog indexes: %+v (%s)", bs, a.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
+	}
+	<-indexing
+
+	// Another catalog being backed up holds it: the backup waits for it.
+	turn := a.turnChan(true)
 	turn <- struct{}{}
 	if err := a.BackUpCatalog("musicbrainz"); err != nil {
 		t.Fatal(err)
@@ -268,8 +278,8 @@ func TestCatalogBackupShownOnHome(t *testing.T) {
 	}
 	<-turn
 	waitCatalog(t, a, "musicbrainz")
-	if bs := a.catalogBackups("musicbrainz"); len(bs) != 1 {
-		t.Fatalf("backups %+v", bs)
+	if r := a.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""); !strings.HasPrefix(r, "Backed up") {
+		t.Fatalf("second backup: %q", r)
 	}
 	if acts := a.CatalogActivity(ctx); len(acts) != 0 {
 		t.Fatalf("still shown after the backup: %+v", acts)

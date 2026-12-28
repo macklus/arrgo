@@ -89,7 +89,8 @@ type catalogRunner struct {
 	running  map[string]time.Time
 	phase    map[string]string            // what a running sync is doing, when it says
 	progress map[string]metanode.Progress // how far a running sync went
-	turn     chan struct{}                // held by the catalog indexing now: one at a time
+	turn     chan struct{}                // held by the catalog indexing, updating or importing now: one at a time
+	backups  chan struct{}                // held by the catalog being backed up now: one at a time
 	counts   map[string]catalogCount      // cached title counts (catalogItems)
 	uploads  map[string]catalogUpload     // uploads to GitHub in progress
 	task     map[string]string            // what a run does, for the pages: catalogTask*
@@ -117,26 +118,46 @@ func (a *App) setCatalogTask(prov, task string) {
 	}
 }
 
-// catalogWaiting is the phase of a catalog waiting for another to finish.
-const catalogWaiting = "Waiting for another catalog to finish"
+// The phases of a catalog waiting for its turn.
+const (
+	catalogWaiting       = "Waiting for another catalog to finish"
+	catalogWaitingBackup = "Waiting for another backup to finish"
+)
 
-// catalogTurn waits until no other catalog is indexing, so that several catalogs started at
-// once (the setup, autostart, the debug mode turned off) do not load the machine together.
-// ok is false when ctx ended first.
-func (a *App) catalogTurn(ctx context.Context, prov string) (release func(), ok bool) {
+// turnChan is the turn of the indexing runs (indexing, updating, importing) or of the backups.
+func (a *App) turnChan(backup bool) chan struct{} {
 	a.catalogs.mu.Lock()
+	defer a.catalogs.mu.Unlock()
+	if backup {
+		if a.catalogs.backups == nil {
+			a.catalogs.backups = make(chan struct{}, 1)
+		}
+		return a.catalogs.backups
+	}
 	if a.catalogs.turn == nil {
 		a.catalogs.turn = make(chan struct{}, 1)
 	}
-	turn := a.catalogs.turn
-	a.catalogs.mu.Unlock()
+	return a.catalogs.turn
+}
+
+// catalogTurn waits until no other catalog is indexing (backup false), or being backed up
+// (backup true), so that several catalogs started at once (the setup, autostart, the debug
+// mode turned off) do not load the machine together. The two turns are apart: a catalog is
+// backed up while another one indexes (one catalog never runs twice at once: startCatalog).
+// ok is false when ctx ended first.
+func (a *App) catalogTurn(ctx context.Context, prov string, backup bool) (release func(), ok bool) {
+	turn := a.turnChan(backup)
 	release = func() { <-turn }
 	select {
 	case turn <- struct{}{}:
 		return release, true
 	default:
 	}
-	a.setCatalogPhase(prov, catalogWaiting)
+	waiting := catalogWaiting
+	if backup {
+		waiting = catalogWaitingBackup
+	}
+	a.setCatalogPhase(prov, waiting)
 	select {
 	case turn <- struct{}{}:
 		a.setCatalogPhase(prov, "")
@@ -327,12 +348,8 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			}
 		}()
 		defer a.setCatalogPhase(prov, "")
-		release, ok := a.catalogTurn(ctx, prov)
-		if !ok {
-			return // stopped by a shutdown: it starts again with arrgo
-		}
-		defer release()
 		if run.backup {
+			// backUpCatalog takes the backups' turn: it does not wait for other catalogs' indexing.
 			final, err := a.backUpCatalog(ctx, def)
 			if err != nil && ctx.Err() == nil {
 				a.Log.Warn("catalog backup failed", "provider", prov, "err", err)
@@ -345,6 +362,18 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			}
 			return
 		}
+		release, ok := a.catalogTurn(ctx, prov, false)
+		if !ok {
+			return // stopped by a shutdown: it starts again with arrgo
+		}
+		released := false
+		releaseTurn := func() {
+			if !released {
+				released = true
+				release()
+			}
+		}
+		defer releaseTurn()
 		if importing {
 			var err error
 			if run.restore != "" {
@@ -413,6 +442,8 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		}
 		_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), msg)
 		if err == nil {
+			// The next catalog indexes meanwhile: the backups have a turn of their own.
+			releaseTurn()
 			a.autoBackUpCatalog(ctx, def)
 			a.autoUploadCatalog(ctx, def)
 		}
@@ -656,8 +687,8 @@ func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapsho
 	c.Kinds = strings.Join(kinds, ", ")
 	if since, ok := snap.running[d.Provider]; ok {
 		c.Running, c.Since, c.Phase, c.Task = true, since, snap.phase[d.Provider], snap.task[d.Provider]
-		c.Waiting = c.Phase == catalogWaiting
-		if why, _ := a.Load.Paused(); why != "" && c.Phase != catalogWaiting {
+		c.Waiting = c.Phase == catalogWaiting || c.Phase == catalogWaitingBackup
+		if why, _ := a.Load.Paused(); why != "" && !c.Waiting {
 			c.Phase = "Paused while the machine is busy (" + why + ")"
 		}
 		if p, ok := snap.progress[d.Provider]; ok {

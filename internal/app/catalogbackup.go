@@ -210,7 +210,8 @@ func (a *App) setCatalogBackupResult(prov, msg string) {
 	_ = a.Repo.SetSetting(context.Background(), catalogKey(prov, "backup_result"), msg)
 }
 
-// backUpCatalog writes the backup; it runs in the catalog's turn, so no sync writes meanwhile.
+// backUpCatalog writes the backup. It runs inside the catalog's own run (startCatalog), so no
+// sync of this catalog writes meanwhile, and waits for the backups' turn.
 func (a *App) backUpCatalog(ctx context.Context, def catalogDef) (string, error) {
 	prov := def.Provider
 	db := a.MetaDBs[prov]
@@ -232,6 +233,13 @@ func (a *App) backUpCatalog(ctx context.Context, def catalogDef) (string, error)
 				root, views.HumanSize(st.Size()*3/2), views.HumanSize(free))
 		}
 	}
+	// In the backups' turn, not the indexing one: other catalogs go on indexing meanwhile.
+	a.setCatalogTask(prov, catalogTaskBackingUp)
+	release, turned := a.catalogTurn(ctx, prov, true)
+	if !turned {
+		return "", ctx.Err()
+	}
+	defer release()
 	now := time.Now().UTC()
 	final := filepath.Join(root, now.Format(backupStamp))
 	work := final + ".partial"

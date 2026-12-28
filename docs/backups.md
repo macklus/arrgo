@@ -41,7 +41,10 @@ folder, and what can be imported into it:
 - **Back up now** copies the catalog while it is in use and compresses it (zstd) into
   `<backup.catalog_dir>/<provider>/<time>/`: the parts and a `manifest.json` with their checksums,
   the number of titles and the time it was updated to. No setting of yours goes in it. It runs in
-  the background, in turn with the catalogs' updates, with its progress on the home page. A backup
+  the background with its progress on the home page (*backing up*). It does not wait for other
+  catalogs indexing or updating: one catalog is backed up while another indexes. Backups go one
+  at a time among themselves (a second one shows *Next: … (backing up)*), and a catalog is never
+  backed up and updated at once. A backup
   takes about a third of the catalog's size; the newest `backup.catalog_keep` (default 1) per
   catalog are kept.
 - **Back up each catalog after its updates, at most once a week** does it by itself.
