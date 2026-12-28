@@ -134,6 +134,7 @@ type Catalog struct {
 	Waiting                       bool   // running, but waiting for another catalog to finish first
 	Task                          string // what a run does: indexing, updating, importing, backing up, uploading to GitHub
 	Skipped                       time.Time // an admin skipped its indexing or update (zero = not since its last start)
+	Step                          string    // what it does once everything is downloaded and read ("" = still reading)
 	// Progress of a running sync: Fraction 0..1 of the whole (-1 = unknown: only Read, the
 	// records read so far, is known) and the step it is in.
 	Fraction float64
@@ -206,7 +207,7 @@ templ CatalogProgress(c Catalog, now time.Time, title bool) {
 			if c.Waiting {
 				<span>Waiting its turn</span>
 			} else if c.Finishing() {
-				<span><strong>Finishing…</strong></span>
+				<span><strong>Downloaded · finishing</strong></span>
 			} else if c.Fraction >= 0 {
 				<span><strong>{ fmt.Sprintf("%d%%", c.Percent()) }</strong> done · { fmt.Sprintf("%d%%", 100-c.Percent()) } left</span>
 			} else {
@@ -219,17 +220,28 @@ templ CatalogProgress(c Catalog, now time.Time, title bool) {
 			<progress aria-label={ c.Label + " " + c.TaskLabel() + ", " + ifElse(c.Waiting, "waiting", c.Count()) }></progress>
 		}
 		if c.Finishing() {
-			<small>Everything is read: saving it and removing what the provider no longer has.</small>
+			<small>{ c.FinishingText() }</small>
 		} else if d := c.IndexingDetail(now); d != "" && !c.Waiting {
 			<small>{ d }</small>
 		}
 	</div>
 }
 
-// Finishing says a run read everything (100%) and is still saving and tidying up, with no
-// progress to show: removing what the provider no longer has, the last writes.
+// Finishing says a run downloaded and read everything and is still saving and tidying up,
+// with no progress to show: the last titles, removing what the provider no longer has.
 func (c Catalog) Finishing() bool {
-	return c.Running && !c.Waiting && c.Phase == "" && c.Fraction >= 0.999 && (c.Task == "indexing" || c.Task == "updating")
+	return c.Running && !c.Waiting && c.Phase == "" && (c.Step != "" || c.Fraction >= 0.999) &&
+		(c.Task == "indexing" || c.Task == "updating")
+}
+
+// FinishingText says what a finishing run does now.
+func (c Catalog) FinishingText() string {
+	step := c.Step
+	if step == "" {
+		step = "Saving what was read"
+	}
+	return "Everything is downloaded and read. Now: " + strings.ToLower(step[:1]) + step[1:] +
+		"… It can take a few minutes on a big catalog; it leaves this list when it ends."
 }
 
 // CanSkip says the run is an indexing or an update, which an admin can skip.

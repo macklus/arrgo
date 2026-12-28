@@ -12,7 +12,16 @@ type Progress struct {
 	Stage, Stages int
 	Label         string // what the stage reads, e.g. "title.basics.tsv.gz"
 	Done, Total   int64
+	// Step is what the sync does once everything is read ("" = still reading): saving the
+	// last titles, removing those the provider no longer has.
+	Step string
 }
+
+// The finishing steps of a sync, as the pages show them.
+const (
+	StepSaving   = "Saving the last titles"
+	StepSweeping = "Removing the titles the provider no longer has"
+)
 
 // Fraction is the share of the whole sync done, 0 to 1 (-1 when unknown).
 func (p Progress) Fraction() float64 {
@@ -49,6 +58,17 @@ func stage(ctx context.Context, i, n int, label string) {
 	if pr := progressOf(ctx); pr != nil {
 		pr.mu.Lock()
 		pr.p = Progress{Stage: i, Stages: n, Label: label}
+		p := pr.p
+		pr.mu.Unlock()
+		pr.fn(p)
+	}
+}
+
+// finishing reports the step a sync is in once everything is read (see Progress.Step).
+func finishing(ctx context.Context, step string) {
+	if pr := progressOf(ctx); pr != nil {
+		pr.mu.Lock()
+		pr.p.Step = step
 		p := pr.p
 		pr.mu.Unlock()
 		pr.fn(p)

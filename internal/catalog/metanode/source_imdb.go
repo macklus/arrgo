@@ -301,9 +301,11 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 			return err
 		}
 	}
+	finishing(ctx, StepSaving)
 	if err := bt.flush(ctx); err != nil {
 		return err
 	}
+	finishing(ctx, StepSweeping)
 	removed, err := db.Sweep(ctx, s.Kinds(), now)
 	if err != nil {
 		return err

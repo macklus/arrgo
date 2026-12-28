@@ -266,5 +266,6 @@ func (s *TMDBSource) fetch(ctx context.Context, db *metadb.DB, now time.Time, k 
 	if skipped > 0 && s.Log != nil {
 		s.Log.Warn("tmdb catalog: titles skipped after their retries; they are asked again when they next change", "kind", k, "skipped", skipped)
 	}
+	finishing(ctx, StepSaving)
 	return b.flush(ctx)
 }

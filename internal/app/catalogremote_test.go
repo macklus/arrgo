@@ -396,3 +396,51 @@ func uploadRow(a *App, ctx context.Context) views.CatalogBackupRow {
 	}
 	return views.CatalogBackupRow{}
 }
+
+// Once a catalog's indexing ends it can be uploaded to GitHub: with a repository connected
+// its first update is uploaded by itself, the Backups page offers the upload (not while it
+// runs), and Upload now uploads its current backup again.
+func TestUploadAfterIndexing(t *testing.T) {
+	dumps := metanodetest.New(t)
+	gh := ghreleasetest.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := testConfig(t)
+	c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+	a, err := New(ctx, c, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx, a.githubAPI = ctx, gh.URL
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, map[string]string{"albums_only": "true"})
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	if row := uploadRow(a, ctx); row.CanUpload() {
+		t.Fatalf("upload offered while it indexes: %+v", row)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	waitUpload(t, a, "musicbrainz")
+	prefix := githubTagPrefix + "musicbrainz-"
+	if pub := gh.Published(prefix); len(pub) != 1 {
+		t.Fatalf("not uploaded after its first indexing: %d (%s)", len(pub), a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
+	}
+	row := uploadRow(a, ctx)
+	if !row.CanUpload() || row.UploadLabel() != "Upload now" || row.Catalog.Running {
+		t.Fatalf("after the indexing: %+v", row)
+	}
+	if err := a.UploadCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitUpload(t, a, "musicbrainz")
+	if r := a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""); !strings.HasPrefix(r, "Uploaded") {
+		t.Fatalf("Upload now: %q", r)
+	}
+	if pub := gh.Published(prefix); len(pub) != 1 {
+		t.Fatalf("releases after uploading again: %d (only the newest is kept)", len(pub))
+	}
+}

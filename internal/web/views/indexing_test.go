@@ -148,12 +148,17 @@ func TestCatalogProgressFinishing(t *testing.T) {
 	var b strings.Builder
 	CatalogProgress(Catalog{Label: "MusicBrainz", Running: true, Task: "updating", Fraction: 1, Stage: "release-group.tar.xz"}, time.Now(), true).Render(context.Background(), &b)
 	h := b.String()
-	if !strings.Contains(h, "Finishing…") || strings.Contains(h, "100%") || strings.Contains(h, `value="100"`) {
+	if !strings.Contains(h, "Downloaded · finishing") || strings.Contains(h, "100%") || strings.Contains(h, `value="100"`) {
 		t.Fatalf("finishing: %s", h)
 	}
 	b.Reset()
+	CatalogProgress(Catalog{Label: "MusicBrainz", Running: true, Task: "updating", Fraction: 1, Step: "Removing the titles the provider no longer has"}, time.Now(), true).Render(context.Background(), &b)
+	if !strings.Contains(b.String(), "Now: removing the titles the provider no longer has…") {
+		t.Fatalf("finishing step: %s", b.String())
+	}
+	b.Reset()
 	CatalogProgress(Catalog{Label: "MusicBrainz", Running: true, Task: "backing up", Fraction: 1, Phase: "Backing up: compressing 4 MiB of 4 MiB"}, time.Now(), true).Render(context.Background(), &b)
-	if strings.Contains(b.String(), "Finishing…") {
+	if strings.Contains(b.String(), "finishing") {
 		t.Fatal("a backup with its own phase is not finishing")
 	}
 }

@@ -140,11 +140,13 @@ func (s *OpenLibrarySource) importDump(ctx context.Context, db *metadb.DB, now t
 		return bt.add(ctx, metadb.Record{Kind: core.KindBook, ID: e.IDs["olid"], Entity: &e})
 	})
 	if err == nil {
+		finishing(ctx, StepSaving)
 		err = bt.flush(ctx)
 	}
 	if err != nil {
 		return fmt.Errorf("openlibrary works: %w", err)
 	}
+	finishing(ctx, StepSweeping)
 	removed, err := db.Sweep(ctx, s.Kinds(), now)
 	if err != nil {
 		return err

@@ -235,12 +235,14 @@ func liveRecord(e core.Entity, key string, pop float64) metadb.Record {
 // finishLive writes the last batch and removes what the full listing no longer has. An
 // empty listing is an error, so a provider outage never empties the copy.
 func finishLive(ctx context.Context, db *metadb.DB, bt *batcher, kinds []core.MediaKind, now time.Time, pages int) error {
+	finishing(ctx, StepSaving)
 	if err := bt.flush(ctx); err != nil {
 		return err
 	}
 	if pages == 0 || bt.n == 0 {
 		return errors.New("the provider listed nothing")
 	}
+	finishing(ctx, StepSweeping)
 	_, err := db.Sweep(ctx, kinds, now)
 	return err
 }
@@ -318,6 +320,7 @@ func (s *LibretroSource) Sync(ctx context.Context, db *metadb.DB, now time.Time)
 		// The platforms that failed keep what they had: nothing is swept this time.
 		return nil
 	}
+	finishing(ctx, StepSweeping)
 	if _, err := db.Sweep(ctx, s.Kinds(), now); err != nil {
 		return err
 	}

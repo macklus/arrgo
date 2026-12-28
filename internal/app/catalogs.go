@@ -821,7 +821,7 @@ func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapsho
 			c.Phase = "Paused while the machine is busy (" + why + ")"
 		}
 		if p, ok := snap.progress[d.Provider]; ok {
-			c.Fraction, c.Read = p.Fraction(), p.Done
+			c.Fraction, c.Read, c.Step = p.Fraction(), p.Done, p.Step
 			if p.Stages > 1 {
 				c.Stage = fmt.Sprintf("Step %d of %d: %s", p.Stage, p.Stages, p.Label)
 			} else {

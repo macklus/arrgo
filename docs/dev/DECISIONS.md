@@ -1379,4 +1379,9 @@ metanode's "synced" log has no count; the run's count is started in the backgrou
 is removed from `catalogs.running`. While a run has read everything but has work left without
 progress (`Catalog.Finishing`: indexing/updating, no phase, ≥ 99.9%), the bar is indeterminate
 and says "Finishing…".
+- Follow-up: `metanode.Progress.Step` (`finishing(ctx, step)`): the sources report
+  `StepSaving` before their last flush and `StepSweeping` before `Sweep`; the app copies it to
+  `Catalog.Step`, and `CatalogProgress` shows "Downloaded · finishing" with "Now: <step>…".
+  `TestUploadAfterIndexing` checks that a catalog whose indexing ended is uploaded by itself
+  (first update, repository connected) and that Upload now works then and not while it runs.
 

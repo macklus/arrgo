@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -214,5 +215,28 @@ func TestIMDbWholeCatalog(t *testing.T) {
 	}
 	if _, err := os.Stat(db.Path + ".scratch"); !os.IsNotExist(err) {
 		t.Fatalf("the scratch file is left behind: %v", err)
+	}
+}
+
+// Once a dump is read, the sync says what it still does: saving the last titles, then removing
+// those the provider no longer has.
+func TestSyncReportsFinishingSteps(t *testing.T) {
+	f := metanodetest.New(t)
+	db := openDB(t, "musicbrainz", core.KindMusic)
+	var mu sync.Mutex
+	var steps []string
+	ctx := WithProgress(context.Background(), func(p Progress) {
+		mu.Lock()
+		defer mu.Unlock()
+		if p.Step != "" && (len(steps) == 0 || steps[len(steps)-1] != p.Step) {
+			steps = append(steps, p.Step)
+		}
+	})
+	src := &MusicBrainzSource{DumpURL: f.URL + "/mb", Log: quiet()}
+	if err := src.Sync(ctx, db, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 2 || steps[0] != StepSaving || steps[1] != StepSweeping {
+		t.Fatalf("steps %v", steps)
 	}
 }
