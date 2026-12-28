@@ -25,6 +25,7 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/load"
 	"github.com/macklus/arrgo/internal/kit/schedule"
+	"github.com/macklus/arrgo/internal/kit/textnorm"
 	"github.com/macklus/arrgo/internal/media"
 	"github.com/macklus/arrgo/internal/store"
 )
@@ -55,6 +56,9 @@ type Identifier struct {
 	// LivePerMinute() a minute (nil or 0 = never).
 	Live          []core.MetadataProvider
 	LivePerMinute func() int
+	// Language is the library language (nil or "" = none): the providers that can are asked
+	// for the titles in it too, so a release named in it is recognised.
+	Language func() string
 	// Guard pauses the passes while the machine is busy (nil = never).
 	Guard *load.Guard
 	// Details completes identified library items (nil = they keep what the lookup gave).
@@ -380,7 +384,11 @@ func (x *Identifier) save(ctx context.Context, ids []store.Ident, found *[]store
 // guessed). Only errors that are not "not found" or "not configured" are returned.
 func (x *Identifier) identify(ctx context.Context, provs []core.MetadataProvider, p core.Parsed, via string) (store.Ident, error) {
 	id := store.Ident{Kind: p.Kind, Status: store.IdentNone, Via: via, At: x.now()}
-	r, prov, kind, err := Lookup(ctx, provs, p)
+	opts := LookupOptions{Splits: via == ViaLocal}
+	if x.Language != nil {
+		opts.Language = x.Language()
+	}
+	r, prov, kind, err := LookupWith(ctx, provs, p, opts)
 	if err != nil {
 		return id, err
 	}
@@ -398,35 +406,103 @@ func (x *Identifier) identify(ctx context.Context, provs []core.MetadataProvider
 // titles with the same words does not hide the next one. An error is returned only when
 // every provider asked failed (a provider that is down does not stop the others).
 func Lookup(ctx context.Context, provs []core.MetadataProvider, p core.Parsed) (core.Entity, core.MetadataProvider, core.MediaKind, error) {
+	return LookupWith(ctx, provs, p, LookupOptions{})
+}
+
+// articles are never a title of their own when a name is split in two.
+var articles = map[string]bool{"the": true, "a": true, "an": true, "el": true, "la": true, "los": true, "las": true,
+	"un": true, "una": true, "le": true, "les": true, "il": true, "lo": true, "der": true, "die": true, "das": true}
+
+// LookupOptions are the ways LookupWith may try a name besides its title.
+type LookupOptions struct {
+	// Language asks the providers for the titles in it too (Query.Language).
+	Language string
+	// Splits tries a name of two to four words that may hold two titles side by side
+	// ("Animales Animals"): each part, accepted only when both parts are titles of the same
+	// result. Meant for the local catalogs (each try is a query).
+	Splits bool
+}
+
+// LookupWith is Lookup trying, after the name's title, its alternative titles ("Animales
+// (Animals)"), the title with its numerals written the other way ("II" and "2") and, with
+// Splits, the parts of a name that holds two titles.
+func LookupWith(ctx context.Context, provs []core.MetadataProvider, p core.Parsed, o LookupOptions) (core.Entity, core.MetadataProvider, core.MediaKind, error) {
 	kinds := []core.MediaKind{p.Kind}
 	if p.Kind == core.KindMovie {
 		kinds = append(kinds, core.KindTV)
 	}
-	// A colon would read as "<provider>:<id>" in some providers.
-	text := strings.ReplaceAll(p.Title, ":", " ")
-	if who := strings.TrimSpace(p.Artist + p.Author); who != "" {
-		text = who + " - " + text
+	type try struct {
+		title string
+		both  string // with a split: the other part, that must be a title of the result too
+	}
+	var tries []try
+	seen := map[string]bool{}
+	add := func(t, both string) {
+		n := textnorm.Title(t)
+		if n != "" && !seen[n+"|"+both] {
+			seen[n+"|"+both] = true
+			tries = append(tries, try{t, both})
+		}
+	}
+	add(p.Title, "")
+	for _, t := range p.AltTitles {
+		add(t, "")
+	}
+	for _, t := range append([]string{p.Title}, p.AltTitles...) {
+		if v := textnorm.Numerals(t); v != "" {
+			add(v, "")
+		}
+	}
+	// Two titles side by side come from two languages: only with a library language other
+	// than English, and never with a part that is only an article ("The", "El").
+	if prefix, _, _ := strings.Cut(o.Language, "-"); o.Splits && o.Language != "" && !strings.EqualFold(prefix, "en") &&
+		p.Artist == "" && p.Author == "" {
+		if w := strings.Fields(p.Title); len(w) >= 2 && len(w) <= 4 {
+			for i := 1; i < len(w); i++ {
+				left, right := strings.Join(w[:i], " "), strings.Join(w[i:], " ")
+				if articles[textnorm.Title(left)] || articles[textnorm.Title(right)] {
+					continue
+				}
+				add(left, right)
+				add(right, left)
+			}
+		}
 	}
 	var errs []error
 	answered := false
-	for _, k := range kinds {
-		for _, prov := range provs {
-			if !slicesHas(prov.Kinds(), k) {
-				continue
-			}
-			res, err := prov.Lookup(ctx, core.Query{Kind: k, Text: text, Year: p.Year, Platform: p.Platform})
-			if err != nil {
-				if !errors.Is(err, catalog.ErrNotConfigured) && !errors.Is(err, core.ErrNotFound) && ctx.Err() == nil {
-					errs = append(errs, err)
+	for _, t := range tries {
+		pt := p
+		pt.Title = t.title
+		// A colon would read as "<provider>:<id>" in some providers.
+		text := strings.ReplaceAll(t.title, ":", " ")
+		if who := strings.TrimSpace(p.Artist + p.Author); who != "" {
+			text = who + " - " + text
+		}
+		for _, k := range kinds {
+			for _, prov := range provs {
+				if !slicesHas(prov.Kinds(), k) {
+					continue
 				}
-				continue
-			}
-			answered = true
-			// Only titles of the kind asked for: a provider serving several kinds must not
-			// turn a movie into a book.
-			res = slices.DeleteFunc(res, func(e core.Entity) bool { return e.Kind != "" && e.Kind != k })
-			if r, ok := media.Identify(res, p); ok {
-				return r, prov, k, nil
+				res, err := prov.Lookup(ctx, core.Query{Kind: k, Text: text, Year: p.Year, Platform: p.Platform, Language: o.Language})
+				if err != nil {
+					if !errors.Is(err, catalog.ErrNotConfigured) && !errors.Is(err, core.ErrNotFound) && ctx.Err() == nil {
+						errs = append(errs, err)
+					}
+					continue
+				}
+				answered = true
+				// Only titles of the kind asked for: a provider serving several kinds must not
+				// turn a movie into a book.
+				res = slices.DeleteFunc(res, func(e core.Entity) bool { return e.Kind != "" && e.Kind != k })
+				for _, r := range res {
+					if !media.Identifies(r, pt) {
+						continue
+					}
+					if t.both != "" && !slices.Contains(media.AltTitles(r), textnorm.Title(t.both)) {
+						continue // one part only: not a name holding two titles of it
+					}
+					return r, prov, k, nil
+				}
 			}
 		}
 	}

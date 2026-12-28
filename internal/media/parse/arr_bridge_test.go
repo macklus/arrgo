@@ -92,7 +92,13 @@ func TestSonarrCorpusThroughFullParser(t *testing.T) {
 		}
 		checked++
 		p, _, ok := rs.parseTV(c.in, false)
-		if ok && c.check(p) || ok && episodic(p) && reExplicitSeason.MatchString(c.in) {
+		// arrgo moves an alternative title in brackets out of the title ("Series E
+		// (Series J)"): put back, it is Sonarr's title.
+		whole := p
+		if len(p.AltTitles) > 0 {
+			whole.Title = p.Title + " (" + p.AltTitles[0] + ")"
+		}
+		if ok && (c.check(p) || c.check(whole)) || ok && episodic(p) && reExplicitSeason.MatchString(c.in) {
 			continue
 		}
 		t.Errorf("%q: full parser got %+v (%v)", c.in, p, ok)

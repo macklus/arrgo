@@ -259,7 +259,8 @@ func validGroup(g string) bool {
 		return false
 	}
 	switch strings.ToLower(g) {
-	case "dl", "web", "rip", "hd", "sd", "uhd", "hdr", "dv", "proper", "repack", "internal":
+	case "dl", "web", "rip", "hd", "sd", "uhd", "hdr", "dv", "proper", "repack", "internal",
+		"audio", "dual", "latino", "castellano", "spanish", "multi", "subs", "vose": // Dual-Audio, Multi-Subs
 		return false
 	}
 	return Codec(g) == "" && Resolution(g) == 0 && !HasSource(g) && Audio(g) == ""

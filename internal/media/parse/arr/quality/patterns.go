@@ -91,7 +91,7 @@ var (
 	// ResolutionRegex (Radarr).
 	radarrResolutionRe = arr.Pattern{Name: "Radarr ResolutionRegex", Expr: `\b(?:(?<R360p>360p)|(?<R480p>480p|480i|640x480|848x480)|(?<R540p>540p)|(?<R576p>576p)|(?<R720p>720p|1280x720|960p)|(?<R1080p>1080p|1920x1080|1440p|FHD|1080i|4kto1080p)|(?<R2160p>2160p|3840x2160|4k[-_. ](?:UHD|HEVC|BD|H\.?26[56])|(?:UHD|HEVC|BD|H\.?26[56])[-_. ]4k))\b`, IgnoreCase: true}.MustCompile()
 	// AlternativeResolutionRegex (Sonarr, Radarr).
-	alternativeResolutionRe = arr.Pattern{Name: "Sonarr AlternativeResolutionRegex", Expr: `\b(?<R2160p>UHD)\b|(?<R2160p>\[4K\])`, IgnoreCase: true}.MustCompile()
+	alternativeResolutionRe = arr.Pattern{Name: "Sonarr AlternativeResolutionRegex", Expr: `\b(?<R2160p>UHD|4K)\b|(?<R2160p>\[4K\])`, IgnoreCase: true}.MustCompile()
 	// CodecRegex (Sonarr).
 	sonarrCodecRe = arr.Pattern{Name: "Sonarr CodecRegex", Expr: `\b(?:(?<x264>x264)|(?<h264>h264)|(?<xvidhd>XvidHD)|(?<xvid>Xvid)|(?<divx>divx))\b`, IgnoreCase: true}.MustCompile()
 	// CodecRegex (Radarr).

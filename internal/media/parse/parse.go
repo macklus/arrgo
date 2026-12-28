@@ -15,7 +15,7 @@ import (
 
 // Version is stored with every indexed item; bump it when parsing changes so the
 // index is re-parsed on start-up.
-const Version = 6
+const Version = 7
 
 var (
 	reSep    = regexp.MustCompile(`[._]+`)
@@ -354,6 +354,7 @@ type tvInfo struct {
 // Sonarr result without a series title ("S01E05.mkv") is left to arrgo's rules, which
 // may find the title elsewhere.
 func (rs *RuleSet) parseTV(raw string, path bool) (core.Parsed, tvInfo, bool) {
+	raw = prepare(raw)
 	ap, ainfo, aok := rs.parseTVArrgo(raw, path)
 	sp, rule, sok := rs.sonarrTV(raw)
 	if sok && sp.Title == "" && !path {
@@ -373,6 +374,7 @@ func (rs *RuleSet) parseTV(raw string, path bool) (core.Parsed, tvInfo, bool) {
 	}
 	if ok {
 		enrichTV(raw, &p, info.subGroup)
+		splitAltTitle(&p)
 	}
 	return p, info, ok
 }
@@ -486,6 +488,7 @@ func tvMatch(r compiled, c string, m []int) (core.Parsed, tvInfo, bool) {
 
 // parseMovie reads a movie release: the Radarr port first, then arrgo's rules.
 func (rs *RuleSet) parseMovie(raw string) (core.Parsed, string, bool) {
+	raw = prepare(raw)
 	p, rule, ok := rs.radarrMovie(raw)
 	if !ok {
 		p, rule, ok = rs.parseMovieArrgo(raw)
@@ -496,6 +499,7 @@ func (rs *RuleSet) parseMovie(raw string) (core.Parsed, string, bool) {
 		if validGroup(group) {
 			p.Group = group // the group the title rule captured
 		}
+		splitAltTitle(&p)
 	}
 	return p, rule, ok
 }
@@ -664,12 +668,22 @@ func Book(raw string) (core.Parsed, bool) {
 func Guess(raw string, category int) (core.Parsed, bool) {
 	switch {
 	case category >= 2000 && category < 3000:
-		return Movie(raw)
+		if p, ok := Movie(raw); ok {
+			return p, true
+		}
+		return bareTitle(raw)
 	case category >= 5000 && category < 6000:
 		if p, ok := TV(raw); ok {
 			return p, true
 		}
-		return Movie(raw)
+		if p, ok := Movie(raw); ok {
+			return p, true
+		}
+		if p, ok := bareTitle(raw); ok {
+			p.Kind = core.KindTV
+			return p, true
+		}
+		return core.Parsed{}, false
 	case category >= 3000 && category < 4000:
 		return Music(raw)
 	case category >= 7000 && category < 8000:
@@ -693,5 +707,8 @@ func Guess(raw string, category int) (core.Parsed, bool) {
 			return p, true
 		}
 	}
-	return Movie(raw)
+	if p, ok := Movie(raw); ok {
+		return p, true
+	}
+	return bareTitle(raw) // only a title: "El Arca", "Amsterdamned II"
 }

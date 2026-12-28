@@ -40,9 +40,16 @@ This runs in the background, by itself; there is nothing to set up.
    local or alternative title) is the release's title, its year is within one of the release's
    year when both are known, and the artist or author is the same when both are known. This makes
    no API calls and handles thousands of titles a minute.
+   When the title alone finds nothing, the release's alternative titles are tried (`Animales
+   (Animals)`), and the title with its sequel number written the other way (`Amsterdamned II` and
+   `Amsterdamned 2`). With a library language other than English, a name of two to four words
+   that may hold two titles side by side (`Animales Animals`) is tried by its parts, accepted only
+   when both parts are titles of the same result. Titles in the library language come from the
+   IMDb catalog's **Titles in the library language** (IMDb's title.akas) and from TMDB.
 3. Titles the catalogs do not know are asked to the **live providers** (TMDB with a key,
    MusicBrainz, Open Library and the live providers connected in Settings → Metadata providers), at most
-   `index.identify.live_per_minute` a minute (20 by default). Their answers are cached.
+   `index.identify.live_per_minute` a minute (20 by default). Their answers are cached. TMDB is
+   asked in the library language too, so a release named `El Arca` finds *The Ark*.
 4. Titles nobody knows are tried again after `index.identify.retry_days` (7 days): the catalogs
    grow.
 

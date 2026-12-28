@@ -16,6 +16,7 @@ import (
 	"github.com/macklus/arrgo/internal/catalog/metanode"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/load"
+	"github.com/macklus/arrgo/internal/web"
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
@@ -280,6 +281,7 @@ func (a *App) catalogSource(prov string) metanode.Source {
 	switch s := src.(type) {
 	case *metanode.IMDbSource:
 		s.MinVotes, s.MaxItems = num("min_votes", cc.IMDbMinVotes), 0
+		s.Language = a.imdbAkasLanguage(ctx)
 	case *metanode.TMDBSource:
 		s.MinPopularity, s.MaxItems = cc.TMDBMinPopularity, 0
 		if v, err := strconv.ParseFloat(a.Repo.Setting(ctx, catalogKey(prov, "min_popularity"), ""), 64); err == nil && v >= 0 {
@@ -804,6 +806,17 @@ func (a *App) setCatalogCount(prov string, n int, lastSync string) {
 	a.catalogs.counts[prov] = catalogCount{n: n, lastSync: lastSync, at: time.Now()}
 }
 
+// imdbAkasLanguage is the language whose titles the IMDb catalog adds ("" = none): the
+// library language, unless it is English or the option is off.
+func (a *App) imdbAkasLanguage(ctx context.Context) string {
+	lang := a.Repo.Setting(ctx, web.SettingLanguage, "")
+	prefix, _, _ := strings.Cut(lang, "-")
+	if lang == "" || strings.EqualFold(prefix, "en") || a.Repo.Setting(ctx, catalogKey("imdb", "akas"), "true") == "false" {
+		return ""
+	}
+	return lang
+}
+
 // catalogView describes one catalog for the web pages.
 func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapshot) views.Catalog {
 	c := views.Catalog{Provider: d.Provider, Label: d.Label, About: d.About, Download: d.Download, Disk: d.Disk,
@@ -849,7 +862,10 @@ func (a *App) catalogView(ctx context.Context, d catalogDef, snap catalogSnapsho
 	case "imdb":
 		c.Options = []views.CatalogOption{{Name: "min_votes", Label: "Minimum IMDb votes", Type: "number",
 			Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_votes"), strconv.Itoa(a.Cfg.Catalog.IMDbMinVotes)),
-			Help:  "Titles with fewer votes are left out. 1 keeps almost everything; 1000 only well-known titles."}}
+			Help:  "Titles with fewer votes are left out. 1 keeps almost everything; 1000 only well-known titles."},
+			{Name: "akas", Label: "Titles in the library language", Type: "checkbox",
+				Value: strconv.FormatBool(a.Repo.Setting(ctx, catalogKey(d.Provider, "akas"), "true") != "false"),
+				Help:  "Adds each title's name in the library language (IMDb's title.akas, about 450 MB more to download): releases named in it, like \"El arca\" for The Ark, are then identified. Only with a library language other than English."}}
 	case "tmdb":
 		c.Options = []views.CatalogOption{{Name: "min_popularity", Label: "Minimum TMDB popularity", Type: "number",
 			Value: a.Repo.Setting(ctx, catalogKey(d.Provider, "min_popularity"), fmt.Sprint(a.Cfg.Metanode.TMDB.MinPopularity)),

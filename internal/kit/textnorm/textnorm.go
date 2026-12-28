@@ -108,3 +108,28 @@ func hasWords(t, q []string, prefix bool) bool {
 	}
 	return true
 }
+
+var (
+	romanToArabic = map[string]string{"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10"}
+	arabicToRoman = map[string]string{"2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI", "7": "VII", "8": "VIII", "9": "IX", "10": "X"}
+)
+
+// Numerals is a title with its sequel number written the other way ("Rocky II" → "Rocky 2",
+// "Rocky 2" → "Rocky II"), "" when it has none. Only the last word counts: a numeral inside a
+// title ("V for Vendetta", "X-Men") is part of its name.
+func Numerals(title string) string {
+	w := strings.Fields(title)
+	if len(w) < 2 {
+		return ""
+	}
+	last := w[len(w)-1]
+	if a, ok := romanToArabic[strings.ToLower(last)]; ok && last == strings.ToUpper(last) {
+		w[len(w)-1] = a
+		return strings.Join(w, " ")
+	}
+	if r, ok := arabicToRoman[last]; ok {
+		w[len(w)-1] = r
+		return strings.Join(w, " ")
+	}
+	return ""
+}

@@ -53,6 +53,7 @@ type Item struct {
 type Parsed struct {
 	Kind       MediaKind
 	Title      string
+	AltTitles  []string // other titles the name gives: "Animales (Animals)", "El arca / The Ark"
 	Year       int
 	Season     int
 	Episode    int

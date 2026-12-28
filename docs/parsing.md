@@ -39,6 +39,23 @@ they can be disabled one by one, and you can add your own rules in their syntax 
 Sonarr and Radarr are GPL-3.0, like arrgo; the port lives in `internal/media/parse/arr` and names the
 upstream files and commits it comes from.
 
+## Names from channels and Spanish trackers
+
+Before the parsers read a name, arrgo puts the names that trip them into the shape they read, and
+tidies the title after:
+
+| Name | Read as |
+| --- | --- |
+| `ElCastillo1x64KUHD` (no separators) | `El Castillo`, 1x6, 4K UHD |
+| `En directo Web-dl 4K DV HDR (2026)` (the year after the tags) | `En directo` (2026), WEBDL-2160p |
+| `Pioneras.by xusman`, `Title [by Someone]` (an uploader's signature) | `Pioneras` |
+| `Animales (Animals) (2026)`, `El arca / The Ark` (two titles) | `Animales`, also known as `Animals` |
+| `El Arca`, `Amsterdamned II` (only a title) | that title, a movie guess also looked up as a series |
+| `[1080P][Dual-Audio latino` | `Dual-Audio` is not a release group; the language is *multi* |
+
+`4K` alone counts as 2160p, as `UHD` and `[4K]` did. The alternative titles go with the release and
+are tried by the identification too.
+
 ## How a name is read (arrgo's rules)
 
 1. The extension is dropped (`.mkv`, `.mp4`, `.avi`, ...).

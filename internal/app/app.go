@@ -215,7 +215,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 			catalog.Keyed{MetadataProvider: a.MetaDBs["libretro"], Key: "libretro"}},
 		// ...then the provider APIs for what they do not know, a few a minute.
 		Live:          append([]core.MetadataProvider{a.TMDB, mb, ol}, liveSearch...),
-		LivePerMinute: func() int { return cfg.Index.Identify.LivePerMinute }}
+		LivePerMinute: func() int { return cfg.Index.Identify.LivePerMinute },
+		Language:      func() string { return a.Repo.Setting(context.Background(), web.SettingLanguage, "") }}
 	// Folder and file names follow the pattern of each kind (Settings → Root folders).
 	names := naming.Source(func(k core.MediaKind) string { return a.Repo.Setting(context.Background(), naming.SettingKey(k), "") })
 	a.Kinds = media.Registry{core.KindMovie: movie.Handler{Naming: names}, core.KindTV: tv.Handler{Naming: names},

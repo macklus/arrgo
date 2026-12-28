@@ -35,6 +35,7 @@ type Server struct {
 	IMDbRatings []string
 	IMDbEpisode []string
 	IMDbBasics  []string
+	IMDbAkas    []string          // title.akas (nil = not served, as a mirror without it)
 	Wikidata    map[string]string // property → CSV body
 
 	Calls map[string]int
@@ -140,6 +141,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			lines = s.IMDbEpisode
 		case "title.basics.tsv.gz":
 			lines = s.IMDbBasics
+		case "title.akas.tsv.gz":
+			if s.IMDbAkas == nil {
+				http.NotFound(w, r)
+				return
+			}
+			lines = s.IMDbAkas
 		default:
 			http.NotFound(w, r)
 			return

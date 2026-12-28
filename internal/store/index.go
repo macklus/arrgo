@@ -21,14 +21,15 @@ var _ core.IndexRepo = Index{}
 
 // itemExtra holds the parsed fields without their own column.
 type itemExtra struct {
-	Episodes   []int  `json:"episodes,omitempty"`
-	FullSeason bool   `json:"full_season,omitempty"`
-	AirDate    string `json:"air_date,omitempty"`
-	Absolute   int    `json:"absolute,omitempty"`
-	Artist     string `json:"artist,omitempty"`
-	Author     string `json:"author,omitempty"`
-	Platform   string `json:"platform,omitempty"`
-	ParsedName string `json:"parsed_title,omitempty"`
+	Episodes   []int    `json:"episodes,omitempty"`
+	FullSeason bool     `json:"full_season,omitempty"`
+	AirDate    string   `json:"air_date,omitempty"`
+	Absolute   int      `json:"absolute,omitempty"`
+	Artist     string   `json:"artist,omitempty"`
+	Author     string   `json:"author,omitempty"`
+	Platform   string   `json:"platform,omitempty"`
+	ParsedName string   `json:"parsed_title,omitempty"`
+	AltTitles  []string `json:"alt_titles,omitempty"`
 }
 
 // Subject is what identifies the title of a parsed release, whatever its quality, episode or
@@ -91,7 +92,7 @@ func (x Index) UpsertParsed(ctx context.Context, items []core.Item, parsedVer in
 				}
 				p := it.Parsed
 				ex, _ := json.Marshal(itemExtra{Episodes: p.Episodes, FullSeason: p.FullSeason, AirDate: p.AirDate,
-					Absolute: p.Absolute, Artist: p.Artist, Author: p.Author, Platform: p.Platform, ParsedName: p.Title})
+					Absolute: p.Absolute, Artist: p.Artist, Author: p.Author, Platform: p.Platform, ParsedName: p.Title, AltTitles: p.AltTitles})
 				var pub int64
 				if !it.PublishedAt.IsZero() {
 					pub = it.PublishedAt.Unix()
@@ -145,6 +146,7 @@ func scanItem(sc interface{ Scan(...any) error }) (IndexedItem, error) {
 	var e itemExtra
 	_ = json.Unmarshal([]byte(ex), &e)
 	p.Episodes, p.FullSeason, p.AirDate, p.Absolute, p.Artist, p.Author, p.Platform, p.Title = e.Episodes, e.FullSeason, e.AirDate, e.Absolute, e.Artist, e.Author, e.Platform, e.ParsedName
+	p.AltTitles = e.AltTitles
 	return it, nil
 }
 

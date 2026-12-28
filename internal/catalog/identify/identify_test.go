@@ -344,3 +344,41 @@ func TestIdentifiesOnlyTheSameKind(t *testing.T) {
 		t.Fatalf("movie: %+v %v %s %v", r, prov, k, err)
 	}
 }
+
+// A name is also tried by its alternative titles, by its sequel number written the other way
+// and, in a library language other than English, by the two titles it may hold side by side
+// (accepted only when both are titles of the same result).
+func TestLookupTries(t *testing.T) {
+	ctx := context.Background()
+	prov := &fakeProv{name: "local", kinds: []core.MediaKind{core.KindMovie, core.KindTV}, ents: []core.Entity{
+		{Kind: core.KindMovie, Title: "Animals", Year: 2026, IDs: map[string]string{"imdb": "tt1"}, Extra: map[string]string{"alt_titles": "Animales"}},
+		{Kind: core.KindMovie, Title: "Amsterdamned 2", Year: 2025, IDs: map[string]string{"imdb": "tt2"}, Extra: map[string]string{}},
+		{Kind: core.KindTV, Title: "The Office", Year: 2005, IDs: map[string]string{"imdb": "tt3"}, Extra: map[string]string{}},
+		{Kind: core.KindMovie, Title: "Office", Year: 2015, IDs: map[string]string{"imdb": "tt4"}, Extra: map[string]string{}},
+	}}
+	provs := []core.MetadataProvider{prov}
+	es := LookupOptions{Language: "es-ES", Splits: true}
+	for _, c := range []struct {
+		p    core.Parsed
+		o    LookupOptions
+		want string
+	}{
+		{core.Parsed{Kind: core.KindMovie, Title: "Animales", AltTitles: []string{"Animals"}, Year: 2026}, LookupOptions{}, "tt1"},
+		{core.Parsed{Kind: core.KindMovie, Title: "Amsterdamned II"}, LookupOptions{}, "tt2"},
+		{core.Parsed{Kind: core.KindMovie, Title: "Animales Animals", Year: 2026}, es, "tt1"},
+		{core.Parsed{Kind: core.KindMovie, Title: "Animales Animals", Year: 2026}, LookupOptions{Splits: true}, ""}, // English: no splits
+		{core.Parsed{Kind: core.KindMovie, Title: "Unknown Office"}, es, ""},                                        // one part only
+	} {
+		r, p, _, err := LookupWith(ctx, provs, c.p, c.o)
+		got := ""
+		if p != nil {
+			got = r.IDs["imdb"]
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%+v: got %q, want %q (%v)", c.p, got, c.want, err)
+		}
+	}
+	if textnorm.Numerals("V for Vendetta") != "" || textnorm.Numerals("Rocky II") != "Rocky 2" || textnorm.Numerals("Rocky 2") != "Rocky II" {
+		t.Error("numerals")
+	}
+}

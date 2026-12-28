@@ -1405,3 +1405,26 @@ and says "Finishing…".
   all, remembered in `scan.max_items`. Its unmapped/missing counts use `CountFilesByStatus`
   instead of loading up to 100,000 rows each.
 
+## 2026-12-28 — Names from channels; identification by other titles; IMDb akas
+
+From the user's examples (the same title identified two ways, `El Arca` / `The Ark`; names not
+read at all):
+- `parse/prepare.go` runs before both parsers: a squashed name is split (camel case, `1x64K` →
+  `1x6 4K`), a trailing `(YYYY)` after quality tags is moved after the title, `.by <name>` /
+  `[by …]` signatures are cut. After: `splitAltTitle` moves `Title (Alt)` / `Title / Alt` into
+  `core.Parsed.AltTitles` (stored in the index's extra_json). `Guess` falls back to `bareTitle`
+  (only words: a movie guess) instead of failing, so those releases get a subject and are
+  identified. `validGroup` rejects Audio/Dual/Latino/… ("Dual-Audio"). The alternative resolution
+  pattern also takes a lone `4K`. Parser version 7: the index is parsed again. The Sonarr corpus
+  test compares the title with its bracketed alternative put back.
+- `identify.LookupWith`: tries the title, the alternative titles, `textnorm.Numerals` (last word
+  II..X ↔ 2..10) and, for local catalogs with a non-English library language, the parts of a 2–4
+  word name (no article alone), accepted only when both parts are titles of the same result; the
+  queries carry the library language (`Identifier.Language`), so TMDB returns translated titles.
+- IMDb catalog: `IMDbSource.Language` (option "Titles in the library language", default on,
+  never for English) reads `title.akas` between ratings and basics into the scratch table (rows of
+  kept titles whose language is it, or whose region is one of `akasRegions[lang]`; the language's
+  own country sorted first) and `setAkas` puts them in alt_titles, the first as
+  local_title/local_language. The dataset state carries `|akas:<lang>`, so changing it imports
+  again; a mirror without the file imports without them and tries next time.
+

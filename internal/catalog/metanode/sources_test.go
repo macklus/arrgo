@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -238,5 +239,48 @@ func TestSyncReportsFinishingSteps(t *testing.T) {
 	}
 	if len(steps) != 2 || steps[0] != StepSaving || steps[1] != StepSweeping {
 		t.Fatalf("steps %v", steps)
+	}
+}
+
+// With a library language, the IMDb catalog adds each title's names in it (title.akas, by
+// language or by a country of it, the language's own country first): releases named in it
+// are found, and shown in it. A mirror without the file still imports the rest.
+func TestIMDbTitlesInLanguage(t *testing.T) {
+	ctx := context.Background()
+	f := metanodetest.New(t)
+	f.Mu.Lock()
+	f.IMDbAkas = []string{"titleId\tordering\ttitle\tregion\tlanguage\ttypes\tattributes\tisOriginalTitle",
+		"tt0133093\t1\tThe Matrix\tUS\t\\N\t\\N\t\\N\t0",
+		"tt0133093\t2\tMatrix\tAR\t\\N\t\\N\t\\N\t0",
+		"tt0133093\t3\tLa matriz\tES\t\\N\t\\N\t\\N\t0",
+		"tt0133093\t4\tMatrix (fr)\tFR\t\\N\t\\N\t\\N\t0",
+		"tt0903747\t1\tBreaking Bad: Rompiendo el mal\t\\N\tes\t\\N\t\\N\t0"}
+	f.Mu.Unlock()
+	db := openDB(t, "imdb", core.KindMovie, core.KindTV)
+	src := &IMDbSource{DatasetURL: f.URL + "/imdb", WikidataURL: "off", MinVotes: 1000, Language: "es-ES", Log: quiet()}
+	if err := src.Sync(ctx, db, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	m, err := db.Get(ctx, core.KindMovie, "tt0133093")
+	if err != nil || m.Extra["local_title"] != "La matriz" || m.Extra["local_language"] != "es-ES" ||
+		!strings.Contains(m.Extra["alt_titles"], "Matrix") || strings.Contains(m.Extra["alt_titles"], "(fr)") {
+		t.Fatalf("movie %+v %v", m, err)
+	}
+	if res, _ := db.Lookup(ctx, core.Query{Kind: core.KindMovie, Text: "la matriz"}); len(res) != 1 {
+		t.Fatalf("found by its Spanish title: %+v", res)
+	}
+	if res, _ := db.Lookup(ctx, core.Query{Kind: core.KindTV, Text: "rompiendo el mal"}); len(res) != 1 {
+		t.Fatalf("found by its title marked Spanish: %+v", res)
+	}
+	// Without the file: imported all the same, the titles in the language tried next time.
+	f.Mu.Lock()
+	f.IMDbAkas, f.IMDbStamp = nil, "Mon, 02 Jan 2027 00:00:00 GMT"
+	f.Mu.Unlock()
+	db2 := openDB(t, "imdb", core.KindMovie, core.KindTV)
+	if err := src.Sync(ctx, db2, time.Now()); err != nil || db2.Count(ctx)[core.KindMovie] != 1 {
+		t.Fatalf("without akas: %v %v", err, db2.Count(ctx))
+	}
+	if strings.Contains(db2.State(ctx, "dataset"), "akas") {
+		t.Fatal("marked as imported with its titles in the language")
 	}
 }

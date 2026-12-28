@@ -67,6 +67,11 @@ To connect a provider, click its tile:
 
 1. Adjust its filter if you want a smaller catalog:
    - IMDb: **Minimum IMDb votes**, 0 = everything, also unrated titles (`catalog.imdb_min_votes`).
+     **Titles in the library language** (on by default; only with a library language other than
+     English) adds each title's names in that language from IMDb's `title.akas` (its titles marked
+     with the language or given in a country of it, the language's own country first; about 450 MB
+     more to download): they are searched and identified, and the first one is shown. Changing the
+     library language or this option imports the catalog again at its next update.
      1000 keeps only well-known titles.
    - TMDB: **Minimum TMDB popularity**, 0 = everything (`catalog.tmdb_min_popularity`). Each title is
      one API call: 5 keeps about 5% of the titles and takes minutes instead of hours. arrgo asks 16

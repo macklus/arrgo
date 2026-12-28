@@ -35,8 +35,11 @@ type IMDbSource struct {
 	WikidataURL string // SPARQL endpoint ("" = Wikidata's, "off" = no cross ids)
 	MinVotes    int
 	MaxItems    int // per kind, most voted first (0 = no limit)
-	Client      *http.Client
-	Log         *slog.Logger
+	// Language adds the titles of each movie and series in this language (TMDB code, e.g.
+	// es-ES; "" = none) from title.akas: releases named in it ("El arca") are then found.
+	Language string
+	Client   *http.Client
+	Log      *slog.Logger
 }
 
 func (s *IMDbSource) Provider() string        { return "imdb" }
@@ -74,6 +77,104 @@ func (s *IMDbSource) tsv(ctx context.Context, file string, fn func(cols []string
 	return resp.Header.Get("Last-Modified"), sc.Err()
 }
 
+// akasMark is what the dataset state adds for the titles in a language ("" = none).
+func (s *IMDbSource) akasMark() string {
+	if s.Language == "" {
+		return ""
+	}
+	return "|akas:" + s.Language
+}
+
+// akasRegions are the countries whose titles are in a language, besides the titles IMDb
+// marks with that language: IMDb gives most local titles a country and no language.
+var akasRegions = map[string][]string{
+	"es": {"ES", "MX", "AR", "CO", "CL", "PE", "VE", "UY", "EC", "BO", "PY", "CR", "PA", "DO", "GT", "HN", "NI", "SV", "CU", "PR"},
+	"fr": {"FR", "BE", "CA", "CH", "LU"},
+	"de": {"DE", "AT", "CH"},
+	"it": {"IT"},
+	"pt": {"PT", "BR"},
+	"nl": {"NL", "BE"},
+	"pl": {"PL"},
+	"ru": {"RU"},
+	"ja": {"JP"},
+	"ko": {"KR"},
+	"zh": {"CN", "TW", "HK"},
+	"sv": {"SE"},
+	"da": {"DK"},
+	"no": {"NO"},
+	"fi": {"FI"},
+	"tr": {"TR"},
+	"cs": {"CZ"},
+	"hu": {"HU"},
+	"el": {"GR"},
+	"ca": {"ES"},
+}
+
+// readAkas keeps, in the scratch table, the titles in s.Language of the titles kept: by
+// their language, or by a country of it ("a/<tconst>/<ordering>" → title).
+func (s *IMDbSource) readAkas(ctx context.Context, db *metadb.DB, scratch *scratchWriter, kept func(string) (int, bool)) error {
+	if s.Language == "" {
+		return nil
+	}
+	lang, home, _ := strings.Cut(strings.ToLower(s.Language), "-")
+	home = strings.ToUpper(home) // es-ES: Spain's titles first
+	regions := map[string]bool{}
+	for _, r := range akasRegions[lang] {
+		regions[r] = true
+	}
+	stage(ctx, 2, 5, "title.akas.tsv.gz")
+	var err error
+	if _, terr := s.tsv(ctx, "title.akas.tsv.gz", func(c []string) {
+		// titleId, ordering, title, region, language, types, attributes, isOriginalTitle
+		if len(c) < 5 || err != nil || c[2] == "" {
+			return
+		}
+		if !(strings.EqualFold(nullable(c[4]), lang) || regions[nullable(c[3])]) {
+			return
+		}
+		if _, ok := kept(c[0]); !ok {
+			return
+		}
+		// Its own country's titles first, then the language's: the first is the one shown.
+		first := "1"
+		if home != "" && nullable(c[3]) == home {
+			first = "0"
+		}
+		order, _ := strconv.Atoi(c[1])
+		err = scratch.add(ctx, fmt.Sprintf("a/%s/%s%04d", c[0], first, order), c[2])
+	}); terr != nil {
+		return terr
+	}
+	if err != nil {
+		return err
+	}
+	return scratch.flush(ctx)
+}
+
+// setAkas adds to a movie or series its titles in the language, from the scratch table, as
+// alternative titles: they are searched and matched like its own.
+func setAkas(ctx context.Context, db *metadb.DB, e *core.Entity, tconst, lang string) {
+	rows, err := db.ScratchPrefix(ctx, "a/"+tconst+"/")
+	if err != nil || len(rows) == 0 {
+		return
+	}
+	seen := map[string]bool{strings.ToLower(e.Title): true, strings.ToLower(e.Extra["original_title"]): true}
+	var alts []string
+	for _, kv := range rows {
+		t := strings.TrimSpace(kv[1])
+		if t == "" || seen[strings.ToLower(t)] || strings.Contains(t, "|") {
+			continue
+		}
+		seen[strings.ToLower(t)] = true
+		alts = append(alts, t)
+	}
+	if len(alts) > 0 {
+		e.Extra["alt_titles"] = strings.Join(alts, "|")
+		// The first one is its title in the library language (shown in it).
+		e.Extra["local_title"], e.Extra["local_language"] = alts[0], lang
+	}
+}
+
 func nullable(v string) string {
 	if v == `\N` {
 		return ""
@@ -104,7 +205,8 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	if err != nil {
 		return fmt.Errorf("imdb ratings: %w", err)
 	}
-	if stamp != "" && stamp == db.State(ctx, "dataset") {
+	// The language of the titles added is part of what was imported: changing it imports again.
+	if stamp != "" && stamp+s.akasMark() == db.State(ctx, "dataset") {
 		return nil
 	}
 	kept := func(tconst string) (int, bool) {
@@ -145,7 +247,25 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	nMovies := 0
 	// Titles: movies are written at once; series ("s/<id>", JSON) and episode titles
 	// ("t/<id>") go to the scratch table.
-	stage(ctx, 2, 4, "title.basics.tsv.gz")
+	stages := 4
+	if s.Language != "" {
+		stages = 5
+	}
+	akas := s.Language != ""
+	if akas {
+		if err := s.readAkas(ctx, db, scratch, kept); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			// Without them this time: the titles are still imported, and the next update
+			// tries them again (the dataset state does not say they are in).
+			akas = false
+			if s.Log != nil {
+				s.Log.Warn("imdb titles in the library language not read", "language", s.Language, "err", err)
+			}
+		}
+	}
+	stage(ctx, stages-2, stages, "title.basics.tsv.gz")
 	if _, err := s.tsv(ctx, "title.basics.tsv.gz", func(c []string) {
 		if len(c) < 9 || c[4] == "1" || err != nil { // adult titles are skipped
 			return
@@ -183,6 +303,9 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 		}
 		if t := tmdbIDs[kind][c[0]]; t != "" {
 			e.IDs["tmdb"] = t
+		}
+		if akas {
+			setAkas(ctx, db, &e, c[0], s.Language)
 		}
 		r := metadb.Record{Kind: kind, ID: c[0], Popularity: float64(n), Entity: &e}
 		switch {
@@ -226,7 +349,7 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 		}
 	}
 	// Episodes of the series kept, by series and number: "p/<series>/<season><episode>/<id>".
-	stage(ctx, 3, 4, "title.episode.tsv.gz")
+	stage(ctx, stages-1, stages, "title.episode.tsv.gz")
 	if _, err := s.tsv(ctx, "title.episode.tsv.gz", func(c []string) {
 		if len(c) < 4 || err != nil {
 			return
@@ -255,7 +378,7 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	keptSeries = nil
 	// Series with their episodes as children, in order, with absolute numbers like the
 	// TMDB provider; written 100 at a time.
-	stage(ctx, 4, 4, "series and episodes")
+	stage(ctx, stages, stages, "series and episodes")
 	for i, sr := range series {
 		if i%100 == 0 {
 			advance(ctx, int64(i), int64(len(series)))
@@ -313,7 +436,11 @@ func (s *IMDbSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) err
 	if s.Log != nil {
 		s.Log.Info("imdb datasets imported", "movies", nMovies, "series", len(series), "removed", removed)
 	}
-	return db.SetState(ctx, "dataset", stamp)
+	mark := ""
+	if akas {
+		mark = s.akasMark()
+	}
+	return db.SetState(ctx, "dataset", stamp+mark)
 }
 
 // imdbNum is the number of an IMDb id ("tt0133093" → 133093).
