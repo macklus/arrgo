@@ -232,17 +232,73 @@ templ Blocklist(p Page, b []store.BlockEntry) {
 	}
 }
 
+// mediaServerLogo is the mark of a media server type (static/mediaservers/<type>.svg).
+templ mediaServerLogo(typ string, size int) {
+	<img src={ "/static/mediaservers/" + typ + ".svg" } alt="" width={ fmt.Sprint(size) } height={ fmt.Sprint(size) } class="slogo"/>
+}
+
+// typeCount is how many components of a type there are, and how many of them are enabled.
+func typeCount(comps []store.Component, typ string) (n, on int) {
+	for _, c := range comps {
+		if c.Type == typ {
+			n++
+			if c.Enabled {
+				on++
+			}
+		}
+	}
+	return n, on
+}
+
+// tileStatus is the line under a media server's tile.
+func tileStatus(n, on int) string {
+	switch {
+	case n == 0:
+		return "Add"
+	case on == 0:
+		return "Disabled · add"
+	case on == 1:
+		return "1 connected · add"
+	}
+	return fmt.Sprintf("%d connected · add", on)
+}
+
+// specLabel names a component type ("Jellyfin"), the type itself when unknown.
+func specLabel(specs []registry.Spec, typ string) string {
+	for _, s := range specs {
+		if s.Type == typ {
+			return s.Label
+		}
+	}
+	return typ
+}
+
 templ Components(p Page, seg string, comps []store.Component, specs []registry.Spec, st map[int64]SourceStatus) {
 	@layout(p) {
 		@backToSettings()
-		<section>
-			<h2>Add</h2>
-			<div class="pills">
+		if seg == "mediaservers" {
+			// One tile per media server, with its logo: green when one is connected.
+			<div class="ptiles" role="list">
 				for _, s := range specs {
-					<a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/new?type=%s", seg, s.Type)) }>+ { s.Label }</a>
+					{{ n, on := typeCount(comps, s.Type) }}
+					<a role="listitem" class={ "ptile", templ.KV("on", on > 0), templ.KV("off", n == 0) } href={ templ.SafeURL(fmt.Sprintf("/settings/%s/new?type=%s", seg, s.Type)) }
+						title={ "Add a " + s.Label + " server" }>
+						@mediaServerLogo(s.Type, 44)
+						<strong>{ s.Label }</strong>
+						<small>{ tileStatus(n, on) }</small>
+					</a>
 				}
 			</div>
-		</section>
+		} else {
+			<section>
+				<h2>Add</h2>
+				<div class="pills">
+					for _, s := range specs {
+						<a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/new?type=%s", seg, s.Type)) }>+ { s.Label }</a>
+					}
+				</div>
+			</section>
+		}
 		<div class="box">
 		<table>
 			<thead>
@@ -258,7 +314,16 @@ templ Components(p Page, seg string, comps []store.Component, specs []registry.S
 				for _, c := range comps {
 					<tr>
 						<td><a href={ templ.SafeURL(fmt.Sprintf("/settings/%s/%d", seg, c.ID)) }>{ c.Name }</a></td>
-						<td>{ c.Type }</td>
+						if seg == "mediaservers" {
+							<td>
+								<span class="skind">
+									@mediaServerLogo(c.Type, 22)
+									{ specLabel(specs, c.Type) }
+								</span>
+							</td>
+						} else {
+							<td>{ c.Type }</td>
+						}
 						<td>
 							if c.Enabled {
 								<span class="st st-ok">Enabled</span>
@@ -317,6 +382,15 @@ templ ComponentForm(p Page, seg, table string, c store.Component, spec registry.
 			<nav class="crumb" aria-label="Breadcrumb">
 				<a href="/settings/sources">Download sources</a> / <a href={ templ.SafeURL("/settings/sources/" + c.Type) }>{ sourceKindLabel(c.Type) }</a> /
 				{ ifElse(c.ID == 0, "New", c.Name) }
+			</nav>
+		} else if seg == "mediaservers" {
+			<nav class="crumb" aria-label="Breadcrumb">
+				<a href="/settings/mediaservers">Media servers</a> /
+				<span class="skind">
+					@mediaServerLogo(c.Type, 20)
+					{ spec.Label }
+				</span>
+				/ { ifElse(c.ID == 0, "New", c.Name) }
 			</nav>
 		} else {
 			<p><a href={ templ.SafeURL("/settings/" + seg) }>Back</a></p>

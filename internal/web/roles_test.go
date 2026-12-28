@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/macklus/arrgo/internal/kit/auth"
+	"github.com/macklus/arrgo/internal/store"
 )
 
 // Done-when of iteration 1: two users with different roles only see what they are allowed to.
@@ -290,5 +291,27 @@ func TestSettingsGeneralGroup(t *testing.T) {
 	}
 	if _, body := b.get("/settings/sources"); strings.Contains(body, `aria-label="General settings"`) {
 		t.Fatal("the General tab bar on another section")
+	}
+}
+
+// The Media servers page has a tile with the logo of each server, green when one is
+// connected, and the logo next to each server of the list.
+func TestMediaServerTiles(t *testing.T) {
+	ts, a := testServer(t)
+	createUser(t, a, "admin", "admin password", "admin")
+	a.SaveComponent(context.Background(), store.TableMediaServers, store.Component{Name: "Living room", Type: "jellyfin", Enabled: true, Config: map[string]string{}})
+	b := newBrowser(t, ts.URL)
+	b.login("admin", "admin password")
+	_, body := b.get("/settings/mediaservers")
+	for _, want := range []string{`class="ptile on" href="/settings/mediaservers/new?type=jellyfin"`, `class="ptile off" href="/settings/mediaservers/new?type=plex"`,
+		`src="/static/mediaservers/kodi.svg"`, "1 connected · add", "Living room"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("media servers page lacks %q: %s", want, body)
+		}
+	}
+	for _, typ := range []string{"jellyfin", "emby", "plex", "kodi"} {
+		if resp, _ := b.get("/static/mediaservers/" + typ + ".svg"); resp.StatusCode != 200 {
+			t.Fatalf("logo of %s: %d", typ, resp.StatusCode)
+		}
 	}
 }

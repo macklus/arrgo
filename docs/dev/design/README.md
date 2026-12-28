@@ -31,6 +31,11 @@ Download sources reuse the tiles (`.ptile.off` greys a kind without sources) wit
 `static/sources/<type>.svg`; `.shead`, `.skind` and `.note` in `app.css` are the kind's header, the kind
 cell of the tables and the notes of what a kind still needs.
 
+Media servers reuse the tiles too: one per server type with its mark from
+`static/mediaservers/<type>.svg` (Jellyfin, Emby, Plex, Kodi; marks drawn for arrgo in each one's
+colours, replaceable by official SVGs), green when one is connected, grey when none is added; the
+mark also goes next to each server of the list and in the breadcrumb of its form.
+
 Metadata providers: `.ptiles` / `.ptile` (square tiles, `.on` green, amber otherwise) and `.ppanel` in
 `app.css`; logos in `static/providers/<provider>.svg` (marks drawn for arrgo, replaceable by official SVGs).
 
