@@ -25,6 +25,19 @@ type GitHubCatalogs struct {
 	Message   string    // the last connection check
 	Error     string    // the repository could not be read now
 	Remote    map[string]RemoteCatalog
+	// Nightly is the time ("HH:MM", "" = off) of the nightly update from the daily worker;
+	// Deltas are the changes the worker published, by provider.
+	Nightly string
+	Deltas  []RemoteDelta
+}
+
+// RemoteDelta is what the daily worker published for one catalog.
+type RemoteDelta struct {
+	Label string
+	To    time.Time // the changes go up to here
+	Count int       // titles changed since the full backup
+	Size  int64
+	Error string // the changes could not be read
 }
 
 // TokenExpiresSoon says the token stops working within two weeks.
@@ -401,6 +414,36 @@ templ githubCatalogs(p Page, g GitHubCatalogs) {
 			if g.Error != "" {
 				<p role="alert">{ g.Error }</p>
 			}
+			<h3>Daily worker: IMDb and TMDB</h3>
+			<p class="hint">
+				A workflow in this repository keeps IMDb and TMDB up to date there every day (see the catalog worker page of the documentation).
+				arrgo then stores only the changes every night instead of indexing them, and those two catalogs no longer update from the provider.
+			</p>
+			if len(g.Deltas) == 0 {
+				<p class="hint">No changes published there yet: set up the workflow and run it once.</p>
+			} else {
+				<ul>
+					for _, d := range g.Deltas {
+						if d.Error != "" {
+							<li>{ d.Label }: <span role="alert">{ d.Error }</span></li>
+						} else {
+							<li>{ d.Label }: changes up to { when(d.To) }, { fmt.Sprint(d.Count) } titles, { HumanSize(d.Size) }</li>
+						}
+					}
+				</ul>
+			}
+			<form method="post" action="/settings/backups/github/nightly" class="bform">
+				@csrfField(p)
+				<label>
+					Update from GitHub every night at
+					<input type="time" name="nightly" value={ g.Nightly }/>
+					<span class="hint">Local time, a few hours after the workflow runs. Empty: off.</span>
+				</label>
+				<div>
+					<button type="submit">Save</button>
+					<button type="submit" name="now" value="1" class="ghost">Save and update now</button>
+				</div>
+			</form>
 			<details open?={ g.TokenExpiresSoon(time.Now()) }>
 				<summary>Change the repository or the token</summary>
 				<form method="post" action="/settings/backups/github" class="bform">

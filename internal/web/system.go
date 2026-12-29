@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,6 +30,7 @@ func (s *Server) systemRoutes(admin *echo.Group, api *echo.Group) {
 	admin.POST("/backups/catalogs/:prov/github-restore", s.catalogGitHubRestore)
 	admin.POST("/backups/github", s.githubConnect)
 	admin.POST("/backups/github/disconnect", s.githubDisconnect)
+	admin.POST("/backups/github/nightly", s.githubNightly)
 	api.GET("/system/status", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{"version": s.Version, "started_at": started.UTC().Format(time.RFC3339),
 			"uptime_seconds": int(time.Since(started).Seconds())})
@@ -144,6 +146,31 @@ func (s *Server) githubDisconnect(c *echo.Context) error {
 		return err
 	}
 	return s.redirect(c, githubBack, "Disconnected: what was uploaded stays in GitHub.")
+}
+
+// githubNightly sets the time of the nightly update from the daily worker, and updates now
+// when asked.
+func (s *Server) githubNightly(c *echo.Context) error {
+	cs := s.catalogs()
+	if cs == nil {
+		return echo.ErrNotFound
+	}
+	ctx := c.Request().Context()
+	if err := cs.SetGitHubNightly(ctx, c.FormValue("nightly")); err != nil {
+		return s.redirect(c, githubBack, "Not saved: "+err.Error()+".")
+	}
+	s.Log.Info("nightly update from github set", "at", c.FormValue("nightly"), "by", currentUser(c).Username)
+	if c.FormValue("now") == "" {
+		if c.FormValue("nightly") == "" {
+			return s.redirect(c, githubBack, "Saved: the nightly update from GitHub is off.")
+		}
+		return s.redirect(c, githubBack, "Saved: IMDb and TMDB are updated from GitHub every night.")
+	}
+	n, err := cs.UpdateFromWorker(ctx)
+	if err != nil {
+		return s.redirect(c, githubBack, "Saved, but not updated: "+err.Error()+".")
+	}
+	return s.redirect(c, githubBack, fmt.Sprintf("Saved. Updating %d catalogs from GitHub in the background: the home page shows the progress.", n))
 }
 
 // catalogUpload uploads the newest backup of a catalog to GitHub.

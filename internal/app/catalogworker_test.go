@@ -1,0 +1,169 @@
+package app
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
+	"github.com/macklus/arrgo/internal/core"
+	"github.com/macklus/arrgo/internal/kit/config"
+	"github.com/macklus/arrgo/internal/kit/ghrelease/ghreleasetest"
+)
+
+// The daily worker keeps IMDb in the private repository: it starts from the full backup the
+// instance uploaded, syncs the provider and publishes the changes. The instance stores only
+// those changes (it never asks the provider), a new installation imports the full backup and
+// then the changes, and once the full backup is a week old the worker publishes a new one
+// that the instance follows without downloading it.
+func TestCatalogWorker(t *testing.T) {
+	dumps := metanodetest.New(t)
+	gh := ghreleasetest.New(t)
+	old := catalogPushRetryWait
+	catalogPushRetryWait = 10 * time.Millisecond
+	defer func() { catalogPushRetryWait = old }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	conf := func() config.Config {
+		c := testConfig(t)
+		c.Metanode.IMDb.DatasetURL, c.Metanode.IMDb.WikidataURL = dumps.URL+"/imdb", dumps.URL+"/sparql"
+		return c
+	}
+	asked := func() int {
+		dumps.Mu.Lock()
+		defer dumps.Mu.Unlock()
+		return dumps.Calls["/imdb/title.ratings.tsv.gz"]
+	}
+
+	a, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx, a.githubAPI = ctx, gh.URL
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.SaveCatalog(ctx, "imdb", true, nil)
+	if err := a.StartCatalog("imdb"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "imdb")
+	waitUpload(t, a, "imdb")
+	if len(gh.Published(githubTagPrefix+"imdb-")) != 1 {
+		t.Fatalf("no full backup uploaded: %s", a.Repo.Setting(ctx, catalogKey("imdb", "github_result"), ""))
+	}
+
+	// Nothing published yet: the instance says so.
+	if err := a.SetGitHubNightly(ctx, "4:30"); err != nil || a.Repo.Setting(ctx, SettingGitHubNightly, "") != "04:30" {
+		t.Fatalf("nightly time: %v %q", err, a.Repo.Setting(ctx, SettingGitHubNightly, ""))
+	}
+	if err := a.SetGitHubNightly(ctx, "25:00"); err == nil {
+		t.Fatal("a wrong time saved")
+	}
+
+	// IMDb adds a movie; the worker publishes the change.
+	dumps.Mu.Lock()
+	dumps.IMDbStamp = "Wed, 02 Dec 2026 00:00:00 GMT"
+	dumps.IMDbRatings = append(dumps.IMDbRatings, "tt0234215\t7.2\t600000")
+	dumps.IMDbBasics = append(dumps.IMDbBasics, "tt0234215\tmovie\tThe Matrix Reloaded\tThe Matrix Reloaded\t0\t2003\t\\N\t138\tAction,Sci-Fi")
+	dumps.Mu.Unlock()
+	worker := WorkerOptions{Provider: "imdb", Work: t.TempDir(), Repo: "me/catalogs", Token: gh.Token, API: gh.URL,
+		MinVotes: -1, MinPopularity: -1, Now: func() time.Time { return time.Now().Add(time.Hour) }}
+	if err := RunCatalogWorker(ctx, conf(), log, worker); err != nil {
+		t.Fatal(err)
+	}
+	g := a.GitHubCatalogs(ctx)
+	if len(g.Deltas) != 1 || g.Deltas[0].Count < 1 || g.Deltas[0].Error != "" {
+		t.Fatalf("published changes: %+v", g.Deltas)
+	}
+
+	// The instance stores the change without asking IMDb.
+	before := asked()
+	if _, err := a.UpdateFromWorker(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "imdb")
+	db := a.MetaDBs["imdb"]
+	if e, err := db.Get(ctx, core.KindMovie, "tt0234215"); err != nil || e == nil || e.Title != "The Matrix Reloaded" {
+		t.Fatalf("change not stored: %v %v (%s)", e, err, a.Repo.Setting(ctx, catalogKey("imdb", "github_result"), ""))
+	}
+	if asked() != before {
+		t.Fatal("the instance asked IMDb")
+	}
+	if !a.fromWorker(ctx, "imdb") {
+		t.Fatal("the catalog is not marked as kept by the worker")
+	}
+	// The schedule no longer updates it from the provider, however old it is.
+	_ = db.SetState(ctx, "last_sync", strconv.FormatInt(time.Now().Add(-30*24*time.Hour).Unix(), 10))
+	a.updateCatalogs(ctx)
+	if a.catalogRunning("imdb") {
+		t.Fatal("the schedule updated a catalog the worker keeps")
+	}
+	// Run again with nothing new: nothing to store.
+	_ = db.SetState(ctx, "last_sync", a.Repo.Setting(ctx, catalogKey("imdb", "delta_to"), ""))
+	if _, err := a.UpdateFromWorker(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "imdb")
+
+	// A new installation imports the full backup and then the changes.
+	b, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.ctx, b.githubAPI = ctx, gh.URL
+	if err := b.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
+	_ = b.SaveCatalog(ctx, "imdb", true, nil)
+	before = asked()
+	if _, err := b.UpdateFromWorker(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, b, "imdb")
+	if e, _ := b.MetaDBs["imdb"].Get(ctx, core.KindMovie, "tt0234215"); e == nil {
+		t.Fatalf("new installation without the change (%s)", b.Repo.Setting(ctx, catalogKey("imdb", "github_result"), ""))
+	}
+	if e, _ := b.MetaDBs["imdb"].Get(ctx, core.KindMovie, "tt0133093"); e == nil || asked() != before {
+		t.Fatal("new installation without the full backup, or it asked IMDb")
+	}
+
+	// A week later the worker publishes a new full backup; the instance follows the changes
+	// from it without downloading it.
+	fullTag := gh.Published(githubTagPrefix + "imdb-")[0].Tag
+	dumps.Mu.Lock()
+	dumps.IMDbStamp = "Thu, 10 Dec 2026 00:00:00 GMT"
+	dumps.IMDbRatings = append(dumps.IMDbRatings, "tt0242653\t6.7\t500000")
+	dumps.IMDbBasics = append(dumps.IMDbBasics, "tt0242653\tmovie\tThe Matrix Revolutions\tThe Matrix Revolutions\t0\t2003\t\\N\t129\tAction,Sci-Fi")
+	dumps.Mu.Unlock()
+	worker.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	if err := RunCatalogWorker(ctx, conf(), log, worker); err != nil {
+		t.Fatal(err)
+	}
+	pub := gh.Published(githubTagPrefix + "imdb-")
+	if len(pub) != 1 || pub[0].Tag == fullTag || gh.Drafts() != 0 {
+		t.Fatalf("new full backup: %d published, drafts %d", len(pub), gh.Drafts())
+	}
+	gh.Mu.Lock()
+	downloads := gh.Downloads
+	gh.Mu.Unlock()
+	if _, err := a.UpdateFromWorker(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "imdb")
+	if e, _ := db.Get(ctx, core.KindMovie, "tt0242653"); e == nil {
+		t.Fatalf("change after the new full backup not stored (%s)", a.Repo.Setting(ctx, catalogKey("imdb", "github_result"), ""))
+	}
+	gh.Mu.Lock()
+	got := gh.Downloads - downloads
+	gh.Mu.Unlock()
+	if got > 2 { // delta.json and the changes, not the full backup's parts
+		t.Fatalf("the instance downloaded %d files", got)
+	}
+}

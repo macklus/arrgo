@@ -23,6 +23,7 @@ Internal working files (design, brief, progress, decisions) live in [`dev/`](dev
 | [Users and API](users-and-api.md) | Roles, sessions, API tokens, REST API reference |
 | [Packs](packs.md) | Index and metadata packs, metanode mode, trust |
 | [Backups](backups.md) | What to back up and how to restore |
+| [Catalog worker](catalog-worker.md) | IMDb and TMDB kept up to date by a daily GitHub workflow; arrgo applies only the changes every night |
 | [Troubleshooting](troubleshooting.md) | Health checks and common problems |
 | [Development](development.md) | `make` targets, test layout, extending arrgo |
 

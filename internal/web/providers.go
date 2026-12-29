@@ -26,6 +26,9 @@ type CatalogService interface {
 	GitHubCatalogs(ctx context.Context) views.GitHubCatalogs
 	UploadCatalog(prov string) error
 	RestoreCatalogFromGitHub(prov, tag string) error
+	// The daily worker's changes: the nightly time ("" = off) and an update now.
+	SetGitHubNightly(ctx context.Context, clock string) error
+	UpdateFromWorker(ctx context.Context) (int, error)
 	SaveCatalog(ctx context.Context, prov string, enabled bool, opts map[string]string) error
 	StartCatalog(prov string) error
 	StartCatalogPrebuilt(prov string) error

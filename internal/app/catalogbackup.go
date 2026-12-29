@@ -268,7 +268,7 @@ func (a *App) backUpCatalog(ctx context.Context, def catalogDef) (string, error)
 		return "", fmt.Errorf("meta migrations: %v", err)
 	}
 	m, err := prebuilt.PackWith(copyPath, work, "meta-"+prov+".db.zst.", prebuilt.Manifest{Provider: prov,
-		Schema: migrations[len(migrations)-1], BuiltAt: now, LastSync: lastSync, Items: items},
+		Schema: migrations[len(migrations)-1], BuiltAt: now, LastSync: lastSync, Items: items, Filters: a.catalogFilters(prov)},
 		prebuilt.PackOptions{PartSize: catalogBackupPartSize, Progress: func(done, total int64) {
 			a.setCatalogPhase(prov, "Backing up: compressing "+views.HumanSize(done)+" of "+views.HumanSize(total))
 			a.setCatalogProgress(prov, metanode.Progress{Stage: 1, Stages: 1, Label: "backup", Done: done, Total: total})

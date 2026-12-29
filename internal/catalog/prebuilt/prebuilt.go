@@ -293,6 +293,11 @@ type countWriter func(int64)
 
 func (c countWriter) Write(p []byte) (int, error) { c(int64(len(p))); return len(p), nil }
 
+// Fetch opens url with client (a release's FileClient), failing on any status but 200.
+func Fetch(ctx context.Context, client *http.Client, url string) (io.ReadCloser, error) {
+	return get(ctx, client, url)
+}
+
 func get(ctx context.Context, client *http.Client, url string) (io.ReadCloser, error) {
 	if client == nil {
 		client = http.DefaultClient

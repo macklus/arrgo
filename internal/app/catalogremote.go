@@ -117,7 +117,7 @@ func (a *App) DisconnectGitHub(ctx context.Context) error {
 // published in it.
 func (a *App) GitHubCatalogs(ctx context.Context) views.GitHubCatalogs {
 	out := views.GitHubCatalogs{Repo: a.Repo.Setting(ctx, SettingGitHubRepo, ""), Message: a.Repo.Setting(ctx, SettingGitHubResult, ""),
-		Remote: map[string]views.RemoteCatalog{}}
+		Remote: map[string]views.RemoteCatalog{}, Nightly: a.Repo.Setting(ctx, SettingGitHubNightly, "")}
 	if t, err := time.Parse(time.RFC3339, a.Repo.Setting(ctx, SettingGitHubExpires, "")); err == nil {
 		out.Expires = t
 	}
@@ -154,6 +154,16 @@ func (a *App) GitHubCatalogs(ctx context.Context) views.GitHubCatalogs {
 			rc.LastSync = time.Unix(m.LastSync, 0)
 		}
 		out.Remote[d.Provider] = rc
+	}
+	for _, prov := range workerProviders {
+		def, _ := catalogDefOf(prov)
+		d, _, ok, err := fetchDelta(ctx, c, rels, prov)
+		switch {
+		case err != nil:
+			out.Deltas = append(out.Deltas, views.RemoteDelta{Label: def.Label, Error: err.Error()})
+		case ok:
+			out.Deltas = append(out.Deltas, views.RemoteDelta{Label: def.Label, To: time.Unix(d.To, 0), Count: d.Count, Size: d.Size})
+		}
 	}
 	return out
 }
@@ -246,8 +256,8 @@ func (a *App) autoUploadCatalog(ctx context.Context, def catalogDef) {
 	if ctx.Err() != nil || a.uploadRunning(prov) {
 		return
 	}
-	if _, ok := a.githubClient(ctx); !ok {
-		return
+	if _, ok := a.githubClient(ctx); !ok || a.fromWorker(ctx, prov) {
+		return // the GitHub worker uploads the catalogs it keeps
 	}
 	if last, _ := strconv.ParseInt(a.Repo.Setting(ctx, catalogKey(prov, "github_pushed"), ""), 10, 64); last > 0 &&
 		time.Since(time.Unix(last, 0)) < catalogUploadEvery {

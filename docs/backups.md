@@ -81,6 +81,9 @@ the `.broken` file once you no longer need it.
 
 ## Your catalogs on GitHub
 
+To keep IMDb and TMDB up to date there every day and have arrgo apply only the changes every
+night, see the [catalog worker](catalog-worker.md).
+
 The catalogs' backups can also go to a **private GitHub repository of yours**, as assets of its
 releases: up to 2 GB per file, no total quota for releases, and downloading them is free. A new
 installation then imports them instead of downloading the catalogs again. Only the catalogs go

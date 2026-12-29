@@ -457,6 +457,7 @@ func (a *App) Start(ctx context.Context) {
 	a.ReindexLimitedCatalogs(ctx)
 	a.resumeUploads(ctx)
 	go schedule.Every(ctx, schedule.Cycle, a.updateCatalogs)
+	go schedule.Every(ctx, nightlyCheckEvery, a.nightlyGitHub)
 	if err := a.Indexer.Start(ctx); err != nil {
 		a.Log.Warn("some sources did not start", "err", err)
 	}

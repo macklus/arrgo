@@ -60,6 +60,9 @@ type Record struct {
 	Deleted    bool           `json:"deleted,omitempty"`
 	Popularity float64        `json:"popularity,omitempty"`
 	Entity     *core.Entity   `json:"entity,omitempty"`
+	// At is when the record last changed (unix seconds), set in deltas: ApplyDelta keeps it
+	// and skips what the database already has.
+	At int64 `json:"at,omitempty"`
 }
 
 // Put stores records (insert, update or delete) in one transaction.
@@ -71,54 +74,57 @@ func (d *DB) Put(ctx context.Context, recs []Record) error { return d.PutAt(ctx,
 func (d *DB) PutAt(ctx context.Context, recs []Record, at time.Time) error {
 	return d.Tx(ctx, func(tx *sql.Tx) error {
 		for _, r := range recs {
-			if r.Deleted || r.Entity == nil {
-				if err := deleteEntity(ctx, tx, r.Kind, r.ID, at); err != nil {
-					return err
-				}
-				continue
-			}
-			e := *r.Entity
-			e.ID, e.ProfileID, e.RootID, e.Path, e.Monitored = 0, 0, 0, "", false
-			b, err := json.Marshal(e)
-			if err != nil {
-				return err
-			}
-			var old string
-			err = tx.QueryRowContext(ctx, `SELECT data_json FROM entities WHERE kind = ? AND id = ?`, r.Kind, r.ID).Scan(&old)
-			if err == nil && old == string(b) {
-				if _, err := tx.ExecContext(ctx, `UPDATE entities SET seen_at = ?, popularity = ? WHERE kind = ? AND id = ?`,
-					at.Unix(), r.Popularity, r.Kind, r.ID); err != nil {
-					return err
-				}
-				continue
-			}
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO entities(kind, id, title, search_norm, year, popularity, data_json, updated_at, seen_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT(kind, id) DO UPDATE SET title = excluded.title, search_norm = excluded.search_norm, year = excluded.year,
-					popularity = excluded.popularity, data_json = excluded.data_json, updated_at = excluded.updated_at, seen_at = excluded.seen_at`,
-				r.Kind, r.ID, e.Title, SearchTerms(e), e.Year, r.Popularity, string(b), at.Unix(), at.Unix()); err != nil {
-				return fmt.Errorf("meta put %s/%s: %w", r.Kind, r.ID, err)
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM entity_ids WHERE kind = ? AND id = ?`, r.Kind, r.ID); err != nil {
-				return err
-			}
-			for prov, pid := range e.IDs {
-				if pid == "" {
-					continue
-				}
-				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO entity_ids(kind, provider, pid, id) VALUES (?, ?, ?, ?)`, r.Kind, prov, pid, r.ID); err != nil {
-					return err
-				}
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM tombstones WHERE kind = ? AND id = ?`, r.Kind, r.ID); err != nil {
+			if err := putRecord(ctx, tx, r, at); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// putRecord stores one record (or removes it) marking it seen at t.
+func putRecord(ctx context.Context, tx *sql.Tx, r Record, at time.Time) error {
+	if r.Deleted || r.Entity == nil {
+		return deleteEntity(ctx, tx, r.Kind, r.ID, at)
+	}
+	e := *r.Entity
+	e.ID, e.ProfileID, e.RootID, e.Path, e.Monitored = 0, 0, 0, "", false
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	var old string
+	err = tx.QueryRowContext(ctx, `SELECT data_json FROM entities WHERE kind = ? AND id = ?`, r.Kind, r.ID).Scan(&old)
+	if err == nil && old == string(b) {
+		if _, err := tx.ExecContext(ctx, `UPDATE entities SET seen_at = ?, popularity = ? WHERE kind = ? AND id = ?`,
+			at.Unix(), r.Popularity, r.Kind, r.ID); err != nil {
+			return err
+		}
+		return nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO entities(kind, id, title, search_norm, year, popularity, data_json, updated_at, seen_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT(kind, id) DO UPDATE SET title = excluded.title, search_norm = excluded.search_norm, year = excluded.year,
+					popularity = excluded.popularity, data_json = excluded.data_json, updated_at = excluded.updated_at, seen_at = excluded.seen_at`,
+		r.Kind, r.ID, e.Title, SearchTerms(e), e.Year, r.Popularity, string(b), at.Unix(), at.Unix()); err != nil {
+		return fmt.Errorf("meta put %s/%s: %w", r.Kind, r.ID, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM entity_ids WHERE kind = ? AND id = ?`, r.Kind, r.ID); err != nil {
+		return err
+	}
+	for prov, pid := range e.IDs {
+		if pid == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO entity_ids(kind, provider, pid, id) VALUES (?, ?, ?, ?)`, r.Kind, prov, pid, r.ID); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM tombstones WHERE kind = ? AND id = ?`, r.Kind, r.ID)
+	return err
 }
 
 func deleteEntity(ctx context.Context, tx *sql.Tx, kind core.MediaKind, id string, at time.Time) error {

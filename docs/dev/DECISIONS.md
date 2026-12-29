@@ -1471,3 +1471,35 @@ Decision (supersedes the 2026-12-28 "Setup import from GitHub starts up to date"
 - A failed import still falls back to indexing from the provider, as before.
 - Regular scheduled updates keep their sweep; leftover titles between an import and the next
   update are accepted.
+
+## 2026-12-29 — Catalog worker: IMDb and TMDB synced on GitHub, applied as deltas
+
+Context: even without the post-import update, keeping IMDb current on the NAS means re-reading its
+full datasets daily (IMDb publishes no deltas) and touching every row (`seen_at`) for the sweep:
+over an hour of CPU and disk. The owner asked for a daily GitHub job and a nightly update in arrgo,
+as light as possible on the NAS. Shared catalogs (MusicBrainz, Open Library prebuilt) stay as they
+are.
+
+Decision:
+- `arrgo catalog worker -provider imdb|tmdb` (`internal/app/catalogworker.go`) runs in the owner's
+  private catalogs repository (template `deploy/github/arrgo-catalog-worker.yml`, daily 01:30 UTC
+  plus `workflow_dispatch`, image from `ARRGO_IMAGE`). It is stateless: it downloads the newest full
+  backup release, applies the published delta, runs the normal `metanode.Node.Sync`, and publishes
+  `arrgo-delta-<prov>` (`delta.json` + `delta-<prov>-<to>.ndjson.zst`): every record changed (or
+  tombstone) with `updated_at` after the full backup's `last_sync`, each with its time (`Record.At`),
+  plus the worker's `meta_state`. Uploads go file first, then `delta.json`, then old files removed.
+- Weekly (`-full-every-days`, 7) it publishes a new full backup (same format and tag scheme as the
+  instance's uploads, `Filters` with language/min votes/min popularity) and deletes the older one.
+  That day's delta still starts from the previous base (`From` unchanged, `Base` = new tag), so an
+  instance updated the day before follows without downloading the new full backup.
+- Options: flags > the full backup's `Filters` > defaults; old backups without `Filters` take the
+  IMDb language from the `dataset` state's `|akas:` mark. Backups now write `Filters` for IMDb/TMDB.
+- Instance: `catalog.github.nightly` ("HH:MM", Settings → Backups → GitHub → Daily worker) checked
+  every 10 min; once a day after that time `UpdateFromWorker` starts a `catalogRun{delta: true}` per
+  enabled IMDb/TMDB catalog (in the catalogs' turn, task *importing*, no TMDB key needed). It
+  downloads the full backup only if `last_sync < delta.From`, then `ApplyDelta` stores records with
+  `At > last_sync` in 500-record transactions keeping their times, and sets the states
+  (`last_sync = delta.To`). After the first successful apply (`catalog.<prov>.delta_to`) the
+  catalog is "from the worker": `updateCatalogs` and `autoUploadCatalog` skip it.
+- Deltas carry no popularity-only changes (popularity is not in `data_json`), which keeps IMDb's
+  daily delta small; the popularity of unchanged titles stays as it was on the instance.

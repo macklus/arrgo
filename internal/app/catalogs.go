@@ -327,6 +327,7 @@ type catalogRun struct {
 	prebuilt bool   // install the prebuilt catalog first
 	restore  string // install this local backup first (its folder name)
 	remote   string // install this GitHub release first (its tag)
+	delta    bool   // only bring it up to date from the GitHub worker's releases, no sync
 	backup   bool   // only write a backup, no sync
 	upload   bool   // with backup: upload it to GitHub afterwards
 }
@@ -342,12 +343,12 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		if a.MetaDBs[prov].State(context.Background(), "last_sync") == "" {
 			return errors.New("the catalog has not finished its first indexing: there is nothing to back up yet")
 		}
-	case run.restore != "" || run.remote != "":
-		// Importing does not need the catalog on; its update afterwards needs the key, checked then.
+	case run.restore != "" || run.remote != "" || run.delta:
+		// Importing does not need the catalog on, nor its key: nothing is asked to the provider.
 	case !a.CatalogEnabled(prov):
 		return errors.New("enable the catalog first")
 	}
-	importing := run.restore != "" || run.remote != ""
+	importing := run.restore != "" || run.remote != "" || run.delta
 	if def.NeedsKey && !run.backup && !importing {
 		if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
 			return errors.New("the TMDB catalog needs your own TMDB key (the shared key is not for bulk downloads)")
@@ -455,6 +456,17 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			}
 		}
 		defer releaseTurn()
+		if run.delta {
+			err := a.applyRemoteDelta(ctx, def)
+			switch {
+			case err != nil && ctx.Err() != nil:
+				// stopped by a shutdown: the next night (or Update now) goes on
+			case err != nil:
+				a.Log.Warn("catalog not updated from github", "provider", prov, "err", err)
+				a.setCatalogGitHubResult(prov, "Update from GitHub failed: "+err.Error())
+			}
+			return
+		}
 		if importing {
 			var err error
 			if run.restore != "" {
@@ -642,8 +654,8 @@ func (a *App) updateCatalogs(ctx context.Context) {
 	{
 		for _, d := range catalogDefs {
 			db := a.MetaDBs[d.Provider]
-			if db == nil || !a.CatalogEnabled(d.Provider) {
-				continue
+			if db == nil || !a.CatalogEnabled(d.Provider) || a.fromWorker(ctx, d.Provider) {
+				continue // the GitHub worker keeps it: updated every night from there
 			}
 			last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
 			// An imported catalog waits a full interval from its import, not from the

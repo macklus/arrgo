@@ -28,12 +28,13 @@ type Server struct {
 	// FailUpload, when it returns true, cuts the upload of that asset.
 	FailUpload func(name string) bool
 
-	Mu       sync.Mutex
-	Releases []*Release
-	Tags     map[string]bool // tags of published releases
-	Uploads  int             // assets uploaded
-	nextID   int64
-	t        testing.TB
+	Mu        sync.Mutex
+	Releases  []*Release
+	Tags      map[string]bool // tags of published releases
+	Uploads   int             // assets uploaded
+	Downloads int             // assets downloaded
+	nextID    int64
+	t         testing.TB
 }
 
 // Release is a stored release.
@@ -209,6 +210,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 						writeJSON(w, http.StatusOK, map[string]any{"id": a.ID, "name": a.Name})
 						return
 					}
+					s.Downloads++
 					http.Redirect(w, r, s.URL+"/storage/"+id, http.StatusFound)
 				case http.MethodDelete:
 					rel.Assets = append(rel.Assets[:i], rel.Assets[i+1:]...)

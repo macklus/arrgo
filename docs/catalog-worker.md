@@ -1,0 +1,90 @@
+# Catalog worker: IMDb and TMDB updated on GitHub
+
+Keeping IMDb and TMDB current means reading IMDb's full datasets every day (IMDb publishes no
+changes, only whole files) and asking TMDB for its changes. On a NAS that takes an hour or more of
+CPU and disk. The **catalog worker** moves that work to GitHub Actions, in the private repository
+that already holds your catalogs' backups (see [backups](backups.md#your-catalogs-on-github)):
+
+1. Every day (01:30 UTC) a workflow there downloads the newest full backup of each catalog, adds the
+   changes it published the day before, syncs the provider and publishes **the changes since the
+   full backup** as the release `arrgo-delta-<provider>` (a `delta.json` and one compressed file,
+   usually a few MB). Once a week it also publishes a new full backup, so the changes stay small.
+2. Every night arrgo downloads those changes and stores only the titles newer than its catalog: no
+   indexing, no review of the whole catalog. It downloads the full backup only when its catalog is
+   older than the changes (a new installation, or one that was off for more than a week).
+
+While this is on, IMDb and TMDB no longer update from the provider on the NAS, and arrgo does not
+upload them to GitHub any more (the worker does). MusicBrainz, Open Library and the other catalogs
+are not affected.
+
+IMDb's and TMDB's data may not be redistributed: the repository must stay private.
+
+## Requirements
+
+- The private repository connected in **Settings → Backups → GitHub repository**, with a full backup
+  of IMDb (and of TMDB, if you use it) already uploaded: **Upload now** on each one in **Settings →
+  Backups** if the repository does not list them yet.
+- An arrgo image that has the worker (`arrgo catalog worker`), in a registry the workflow can pull.
+- For TMDB: your own TMDB key (the shared key is not for bulk downloads).
+- GitHub Actions minutes: a private repository on the free plan has 2,000 a month. IMDb takes
+  roughly 20–60 minutes a day and TMDB a few; check the first runs' times in the Actions tab.
+
+## Set it up (once)
+
+1. **Copy the workflow.** Take [`deploy/github/arrgo-catalog-worker.yml`](../deploy/github/arrgo-catalog-worker.yml)
+   from arrgo and add it to the private repository as `.github/workflows/arrgo-catalog-worker.yml`
+   (on GitHub: **Add file → Create new file**, paste it, **Commit**). Scheduled workflows run from the
+   default branch.
+2. **Allow it to write releases.** In the repository: **Settings → Actions → General → Workflow
+   permissions → Read and write permissions → Save**.
+3. **Secrets and variables** (**Settings → Secrets and variables → Actions**):
+
+   | Kind | Name | Value |
+   | --- | --- | --- |
+   | Secret | `ARRGO_TMDB_API_KEY` | Your TMDB key. Without it, only IMDb runs. |
+   | Variable | `ARRGO_LANGUAGE` | Your library language, e.g. `es-ES` (the titles in that language are added). Empty: the one the full backup was made with. |
+   | Variable | `ARRGO_IMAGE` | The arrgo image, e.g. `ghcr.io/<you>/arrgo:dev` for a development build. Default `ghcr.io/macklus/arrgo:latest`. |
+   | Secret | `GHCR_TOKEN` | Only if that image is private: a classic token with `read:packages`. |
+
+4. **Run it once by hand**: **Actions → arrgo catalog worker → Run workflow → all → Run workflow**.
+   When it ends, the repository's **Releases** list `arrgo-delta-imdb` (and `arrgo-delta-tmdb`).
+5. **Turn it on in arrgo**: **Settings → Backups → GitHub repository → Daily worker**, set the time
+   (local; a few hours after 01:30 UTC, e.g. `05:00`) and press **Save and update now**. The page
+   lists the changes published (up to when, how many titles, size); the home page shows the update.
+
+From then on the workflow runs every day and arrgo applies the changes every night at that time.
+
+## Run it by hand
+
+- **The worker**: **Actions → arrgo catalog worker → Run workflow**, choosing `all`, `imdb` or
+  `tmdb`. Its log shows each step (download, published changes applied, sync progress by tenths,
+  upload).
+- **arrgo**: **Settings → Backups → Daily worker → Save and update now**. Each catalog shows
+  *importing* on the home page while it downloads and stores the changes; the result appears under
+  the catalog in **Settings → Backups** (*Updated from GitHub …: N changes, up to …*).
+- **From a shell** (any machine with Docker, for a test):
+
+  ```sh
+  docker run --rm -e GITHUB_REPOSITORY=<you>/<repo> -e GITHUB_TOKEN=<token with Contents: read and write> \
+    -e ARRGO_TMDB_API_KEY=<key> -e ARRGO_LANGUAGE=es-ES -e HOME=/work -v "$PWD/work:/work" \
+    ghcr.io/<you>/arrgo:dev catalog worker -provider imdb -work /work
+  ```
+
+  Options: `-min-votes N` (IMDb) and `-min-popularity X` (TMDB) override the full backup's;
+  `-full-every-days N` (default 7) sets how often a new full backup is published.
+
+## Turn it off
+
+Empty the time in **Settings → Backups → Daily worker** and **Save**: IMDb and TMDB update from the
+provider again at their next scheduled update. Disable the workflow in the repository's **Actions**
+tab (**…→ Disable workflow**) so it stops spending minutes.
+
+## Problems
+
+- *No full backup of imdb in …*: upload it once from arrgo (**Settings → Backups → Upload now**).
+- *The TMDB catalog needs your TMDB key*: add the `ARRGO_TMDB_API_KEY` secret.
+- *The worker runs a newer arrgo*: update arrgo on the NAS to the version of `ARRGO_IMAGE` (or pin
+  `ARRGO_IMAGE` to the NAS's version).
+- `denied` pulling the image: the image is private; add `GHCR_TOKEN`.
+- A run that fails leaves the published files as they were: arrgo keeps applying the last good
+  changes and the next run starts again from them.
