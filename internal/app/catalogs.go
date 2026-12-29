@@ -482,15 +482,16 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 				a.setCatalogBackupResult(prov, "Restore failed: "+err.Error())
 				return
 			default:
+				// The imported catalog is used as it is: no update right after it (re-reading
+				// the provider's dumps and removing what it no longer has takes long and loads
+				// the machine). Its next scheduled update waits a full interval from now.
 				a.setCatalogPhase(prov, "")
-				if why := a.catalogUpdateBlocked(def); why != "" {
-					a.Log.Info("catalog restored; not updated now", "provider", prov, "why", why)
-					return
-				}
+				_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "imported"), strconv.FormatInt(time.Now().Unix(), 10))
+				return
 			}
 		}
 		if importing || prebuilt {
-			// The import is done (or failed and the catalog is indexed instead).
+			// The import failed and the catalog is indexed instead.
 			if a.MetaDBs[prov].State(ctx, "last_sync") == "" {
 				a.setCatalogTask(prov, catalogTaskIndexing)
 			} else {
@@ -645,8 +646,11 @@ func (a *App) updateCatalogs(ctx context.Context) {
 				continue
 			}
 			last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
+			// An imported catalog waits a full interval from its import, not from the
+			// backup's last update: importing it is not followed by an update.
+			imported, _ := strconv.ParseInt(a.Repo.Setting(ctx, catalogKey(d.Provider, "imported"), ""), 10, 64)
 			skipped := a.catalogSkipped(ctx, d.Provider)
-			if last > 0 && time.Since(time.Unix(last, 0)) >= d.Every && a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") == "" &&
+			if last > 0 && time.Since(time.Unix(max(last, imported), 0)) >= d.Every && a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") == "" &&
 				(skipped.IsZero() || time.Since(skipped) >= d.Every) {
 				_ = a.StartCatalog(d.Provider)
 			}

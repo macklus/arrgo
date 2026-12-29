@@ -374,7 +374,7 @@ func (a *App) restoreCatalog(ctx context.Context, def catalogDef, name string) e
 func (a *App) finishImport(ctx context.Context, prov, from string) {
 	_ = a.Repo.SetSetting(context.WithoutCancel(ctx), catalogKey(prov, "error"), "")
 	a.Log.Info("catalog imported", "provider", prov, "from", from)
-	msg := "Imported " + from + "; updating from there."
+	msg := "Imported " + from + ". It is used as it is and updates itself from there on its schedule."
 	if !a.CatalogEnabled(prov) {
 		msg = "Imported " + from + ". The catalog is off: its titles are used, and it updates itself from there once you turn it on in Media providers."
 	}
@@ -396,22 +396,6 @@ func (a *App) installCatalogDB(ctx context.Context, prov, src string) error {
 	}
 	_, _ = db.W.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	return nil
-}
-
-// catalogUpdateBlocked says why a restored catalog is not updated at once ("" = it is).
-func (a *App) catalogUpdateBlocked(def catalogDef) string {
-	if !a.CatalogEnabled(def.Provider) {
-		return "turned off"
-	}
-	if a.Repo.DebugLimit(context.Background()) > 0 {
-		return "debug mode"
-	}
-	if def.NeedsKey {
-		if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
-			return "no TMDB key of your own"
-		}
-	}
-	return ""
 }
 
 // moveAsideBroken renames a meta DB that does not open (and its -wal and -shm) to

@@ -356,17 +356,7 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 			continue
 		}
 		if cat.Indexed() {
-			// Imported from GitHub in the step before and finished, but not updated then (its
-			// TMDB key was only given now): it is brought up to date before the library scan.
-			// Not in debug mode, which would cut the update to a few titles.
-			if f.Debug {
-				continue
-			}
-			if err := cs.StartCatalog(cat.Provider); err != nil {
-				s.Log.Warn("setup: catalog not updated", "provider", cat.Provider, "err", err)
-			} else {
-				s.Log.Info("setup: catalog update started", "provider", cat.Provider)
-			}
+			// Imported from GitHub in the step before: used as it is, updated on its schedule.
 			continue
 		}
 		start := cs.StartCatalog

@@ -1451,3 +1451,23 @@ average crossed a limit. Now `load.Guard.Throttle` (Wait, then a wait of up to `
 growing from `slowFrom` 50% of the closest limit) is used per folder by `WalkPaced`, per file by
 the scan and per file by the probe pass.
 
+
+## 2026-12-29 — An imported catalog is used as it is
+
+Context: after importing a catalog (from GitHub in the setup, or a backup in Settings → Backups)
+the run went straight on with a provider update: for the dump catalogs that re-reads the whole
+dumps and then sweeps the titles the provider no longer has ("Now: removing the titles the
+provider no longer has…"), which loads the machine and takes long right when a new installation
+should just start working. Also, since the backup's `last_sync` is usually older than the
+catalog's interval, the schedule would have started that same update at its next cycle.
+
+Decision (supersedes the 2026-12-28 "Setup import from GitHub starts up to date"):
+- A successful import ends the run: no update, so no automatic backup/upload either. It records
+  `catalog.<prov>.imported` (unix seconds).
+- `updateCatalogs` measures the interval from `max(last_sync, imported)`: the first scheduled
+  update comes a full interval after the import. **Update now** still runs it at once.
+- The setup's catalogs step no longer starts an update for a catalog already indexed (imported
+  in the step before). `catalogUpdateBlocked` is gone.
+- A failed import still falls back to indexing from the provider, as before.
+- Regular scheduled updates keep their sweep; leftover titles between an import and the next
+  update are accepted.

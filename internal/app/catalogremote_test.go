@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,9 @@ func TestCatalogGitHub(t *testing.T) {
 	if _, _, p := w2.get("/setup/github"); !strings.Contains(p, `name="import_musicbrainz" checked`) {
 		t.Fatalf("catalogs found: %s", p)
 	}
+	dumps.Mu.Lock()
+	askedBefore := dumps.Calls["/mb/LATEST"]
+	dumps.Mu.Unlock()
 	if loc := postSetup("/setup/github", url.Values{"import": {"1"}, "import_musicbrainz": {"on"}}); loc != "/setup/catalogs" {
 		t.Fatalf("import: %q", loc)
 	}
@@ -207,18 +211,24 @@ func TestCatalogGitHub(t *testing.T) {
 	if got := db.Count(ctx)["music"]; got != n || db.State(ctx, "dump") != dumps.MBDump {
 		t.Fatalf("imported %d titles, want %d (%s)", got, n, b.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
 	}
-	// The setup turns an imported catalog on, so the import went on to update it from the
-	// provider (here already current: the dump is not downloaded again).
 	if !b.CatalogEnabled("musicbrainz") {
 		t.Fatal("importing in the setup did not turn the catalog on")
 	}
-	// The automatic backup runs only after a successful update.
-	if r := b.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""); !strings.HasPrefix(r, "Backed up") {
-		t.Fatalf("no update after the import: %q", r)
+	// The imported catalog is used as it is: no update (nor its automatic backup) after it.
+	dumps.Mu.Lock()
+	asked := dumps.Calls["/mb/LATEST"] - askedBefore
+	dumps.Mu.Unlock()
+	if r := b.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""); asked != 0 || !strings.HasPrefix(r, "Imported") {
+		t.Fatalf("updated after the import: provider asked %d times, %q", asked, r)
 	}
-	if e := b.Repo.Setting(ctx, catalogKey("musicbrainz", "error"), ""); e != "" {
-		t.Fatalf("update after the import: %s", e)
+	// The schedule waits a full interval from the import, however old the backup is.
+	lastSync := db.State(ctx, "last_sync")
+	_ = db.SetState(ctx, "last_sync", strconv.FormatInt(time.Now().Add(-30*24*time.Hour).Unix(), 10))
+	b.updateCatalogs(ctx)
+	if b.catalogRunning("musicbrainz") {
+		t.Fatal("the schedule updated a just imported catalog")
 	}
+	_ = db.SetState(ctx, "last_sync", lastSync)
 	if _, _, p := w2.get("/setup/catalogs"); !strings.Contains(p, `name="cat_musicbrainz" checked`) || !strings.Contains(p, "Already indexed") {
 		t.Fatalf("catalogs step after the import: %s", p)
 	}

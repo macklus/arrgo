@@ -88,25 +88,19 @@ func TestSetupGitHubImportTurnsCatalogOn(t *testing.T) {
 	}
 }
 
-// A catalog the GitHub step imported and that finished without its update is updated by the
-// catalogs step, except in debug mode.
-func TestSetupCatalogsUpdatesImported(t *testing.T) {
-	for _, debug := range []bool{false, true} {
-		cs := &fakeCatalogs{enabled: map[string]bool{"imdb": true}, indexed: true}
-		b, a := setupAtGitHub(t, cs)
-		a.SetSetting(context.Background(), SettingSetupStep, stepCatalogs)
-		tok := b.csrf("/setup/catalogs")
-		form := url.Values{"_csrf": {tok}, "cat_imdb": {"on"}}
-		if debug {
-			form.Set("debug", "on")
-		}
-		if resp, _ := b.post("/setup/catalogs", form); resp.Header.Get("Location") != "/setup/library" {
-			t.Fatalf("catalogs → %d %q", resp.StatusCode, resp.Header.Get("Location"))
-		}
-		started := slices.Contains(cs.calls, "start imdb")
-		if started == debug {
-			t.Fatalf("debug %v: calls %v", debug, cs.calls)
-		}
+// A catalog imported from GitHub in the step before is used as it is: the catalogs step
+// starts no update for it (it catches up on its schedule).
+func TestSetupCatalogsKeepsImported(t *testing.T) {
+	cs := &fakeCatalogs{enabled: map[string]bool{"imdb": true}, indexed: true}
+	b, a := setupAtGitHub(t, cs)
+	a.SetSetting(context.Background(), SettingSetupStep, stepCatalogs)
+	tok := b.csrf("/setup/catalogs")
+	form := url.Values{"_csrf": {tok}, "cat_imdb": {"on"}}
+	if resp, _ := b.post("/setup/catalogs", form); resp.Header.Get("Location") != "/setup/library" {
+		t.Fatalf("catalogs → %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if slices.Contains(cs.calls, "start imdb") || slices.Contains(cs.calls, "prebuilt imdb") {
+		t.Fatalf("an imported catalog was updated: calls %v", cs.calls)
 	}
 }
 

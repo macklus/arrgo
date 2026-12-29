@@ -84,10 +84,10 @@ first:
    GitHub repository (see [backups](backups.md#your-catalogs-on-github)), enter the repository and
    its token and **Connect**: the catalogs found are listed with their date, titles and size, all
    ticked. **Import and continue** turns the ticked catalogs on and downloads and checks them in the
-   background instead of downloading them from the provider; right after its import, each one
-   downloads what changed at the provider since its backup, so you start with the latest data (a
-   TMDB catalog does so once its key is given in the next step). While they download and
-   update, the next steps show a **Working in the background** panel with a bar for each catalog
+   background instead of downloading them from the provider. Once imported, each one is used as it
+   is, with no indexing or review afterwards: it catches up with the provider at its next scheduled
+   update, a full interval (a day for most catalogs) after the import, or at once with **Update
+   now**. While they download, the next steps show a **Working in the background** panel with a bar for each catalog
    (the share done, what it is doing and the time left), refreshed every 3 seconds; you can go on
    with the setup meanwhile. Nothing of
    your settings comes with them. On a first installation, **Skip** (an empty repository offers

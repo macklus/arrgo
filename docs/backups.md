@@ -58,7 +58,8 @@ repository or the token*).
 - **Import** replaces only the catalog's titles (searches keep working with the old ones until the
   new ones are installed), after checking every checksum. Your settings do not change: an enabled
   catalog stays enabled and **updates itself from the time of the backup** instead of starting
-  over; a catalog that is off stays off (its titles are used, and it updates from there once you
+  over, at its next scheduled update (a full interval after the import, so the import is not
+  followed by a long update; **Update now** runs it at once); a catalog that is off stays off (its titles are used, and it updates from there once you
   turn it on). TMDB then asks only for the changes since, Open Library follows its daily changes
   from that day, and IMDb, MusicBrainz and Open Library read a dump again only if the provider
   published a newer one since (they only publish complete dumps).
