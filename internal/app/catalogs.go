@@ -309,7 +309,8 @@ func (a *App) catalogSource(prov string) metanode.Source {
 
 // StartCatalog runs a sync of a provider's catalog in the background: the first full
 // indexing, or an update. It fails when one is already running or the catalog is off.
-func (a *App) StartCatalog(prov string) error { return a.startCatalog(prov, catalogRun{}) }
+// With a GitHub repository connected, a catalog it holds is updated from there instead.
+func (a *App) StartCatalog(prov string) error { return a.startCatalog(prov, catalogRun{force: true}) }
 
 // StartCatalogPrebuilt downloads the provider's prebuilt catalog in the background and
 // installs it, then the catalog updates itself as usual. When the download fails the
@@ -318,7 +319,7 @@ func (a *App) StartCatalogPrebuilt(prov string) error {
 	if d, ok := catalogDefOf(prov); !ok || d.Prebuilt == nil || a.Cfg.Catalog.PrebuiltURL == "" {
 		return errors.New("no prebuilt catalog is published for this provider")
 	}
-	return a.startCatalog(prov, catalogRun{prebuilt: true})
+	return a.startCatalog(prov, catalogRun{prebuilt: true, force: true})
 }
 
 // catalogRun is what a catalog run does: a sync (the default), first installing the prebuilt
@@ -327,9 +328,12 @@ type catalogRun struct {
 	prebuilt bool   // install the prebuilt catalog first
 	restore  string // install this local backup first (its folder name)
 	remote   string // install this GitHub release first (its tag)
-	delta    bool   // only bring it up to date from the GitHub worker's releases, no sync
-	backup   bool   // only write a backup, no sync
-	upload   bool   // with backup: upload it to GitHub afterwards
+	// github: update it from the connected GitHub repository; only when the repository holds
+	// nothing of it, sync it from the provider (when force, or its interval passed).
+	github bool
+	force  bool
+	backup bool // only write a backup, no sync
+	upload bool // with backup: upload it to GitHub afterwards
 }
 
 func (a *App) startCatalog(prov string, run catalogRun) error {
@@ -338,18 +342,23 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 		return fmt.Errorf("unknown provider %q", prov)
 	}
 	prebuilt := run.prebuilt
+	if !run.backup && run.restore == "" && run.remote == "" && a.githubMode(context.Background()) &&
+		a.Repo.DebugLimit(context.Background()) == 0 {
+		// The catalogs come from GitHub: the instance indexes only what is not there.
+		run.github = true
+	}
 	switch {
 	case run.backup:
 		if a.MetaDBs[prov].State(context.Background(), "last_sync") == "" {
 			return errors.New("the catalog has not finished its first indexing: there is nothing to back up yet")
 		}
-	case run.restore != "" || run.remote != "" || run.delta:
+	case run.restore != "" || run.remote != "":
 		// Importing does not need the catalog on, nor its key: nothing is asked to the provider.
 	case !a.CatalogEnabled(prov):
 		return errors.New("enable the catalog first")
 	}
-	importing := run.restore != "" || run.remote != "" || run.delta
-	if def.NeedsKey && !run.backup && !importing {
+	importing := run.restore != "" || run.remote != ""
+	if def.NeedsKey && !run.backup && !importing && !run.github {
 		if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
 			return errors.New("the TMDB catalog needs your own TMDB key (the shared key is not for bulk downloads)")
 		}
@@ -380,7 +389,7 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 	switch {
 	case run.backup:
 		a.setCatalogTask(prov, catalogTaskBackingUp)
-	case importing:
+	case importing || run.github:
 		a.setCatalogTask(prov, catalogTaskImporting)
 	case a.MetaDBs[prov].State(context.Background(), "last_sync") == "":
 		a.setCatalogTask(prov, catalogTaskIndexing)
@@ -456,16 +465,34 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			}
 		}
 		defer releaseTurn()
-		if run.delta {
-			err := a.applyRemoteDelta(ctx, def)
+		if run.github {
+			err := a.updateFromGitHub(ctx, def)
 			switch {
-			case err != nil && ctx.Err() != nil:
-				// stopped by a shutdown: the next night (or Update now) goes on
-			case err != nil:
+			case err == nil:
+				return
+			case ctx.Err() != nil:
+				return // stopped by a shutdown: the next night (or Update now) goes on
+			case !errors.Is(err, errNotInGitHub):
 				a.Log.Warn("catalog not updated from github", "provider", prov, "err", err)
 				a.setCatalogGitHubResult(prov, "Update from GitHub failed: "+err.Error())
+				return
+			case !run.force && !a.syncDue(ctx, def):
+				return
 			}
-			return
+			// Not in the repository: kept from the provider, as without GitHub.
+			if def.NeedsKey {
+				if _, src := a.tmdbKey(); src != TMDBKeySettings && src != TMDBKeyConfig {
+					a.setCatalogGitHubResult(prov, "Not in GitHub, and indexing it needs your own TMDB key: upload it once from an instance that has it.")
+					return
+				}
+			}
+			a.Log.Info("catalog not in the github repository: synced from the provider", "provider", prov)
+			a.setCatalogPhase(prov, "")
+			if a.MetaDBs[prov].State(ctx, "last_sync") == "" {
+				a.setCatalogTask(prov, catalogTaskIndexing)
+			} else {
+				a.setCatalogTask(prov, catalogTaskUpdating)
+			}
 		}
 		if importing {
 			var err error
@@ -539,7 +566,6 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 			// The next catalog indexes meanwhile: the backups have a turn of their own.
 			releaseTurn()
 			a.autoBackUpCatalog(ctx, def)
-			a.autoUploadCatalog(ctx, def)
 		}
 	}()
 	return nil
@@ -651,11 +677,14 @@ func (a *App) catalogRunning(prov string) bool {
 // updateCatalogs updates the enabled catalogs that finished their first indexing and whose
 // refresh interval passed. It runs on the background cycle.
 func (a *App) updateCatalogs(ctx context.Context) {
+	if a.githubMode(ctx) {
+		return // the catalogs come from GitHub: updated every night (nightlyGitHub)
+	}
 	{
 		for _, d := range catalogDefs {
 			db := a.MetaDBs[d.Provider]
-			if db == nil || !a.CatalogEnabled(d.Provider) || a.fromWorker(ctx, d.Provider) {
-				continue // the GitHub worker keeps it: updated every night from there
+			if db == nil || !a.CatalogEnabled(d.Provider) {
+				continue
 			}
 			last, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
 			// An imported catalog waits a full interval from its import, not from the

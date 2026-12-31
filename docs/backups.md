@@ -81,13 +81,11 @@ the `.broken` file once you no longer need it.
 
 ## Your catalogs on GitHub
 
-To keep IMDb and TMDB up to date there every day and have arrgo apply only the changes every
-night, see the [catalog worker](catalog-worker.md).
-
 The catalogs' backups can also go to a **private GitHub repository of yours**, as assets of its
 releases: up to 2 GB per file, no total quota for releases, and downloading them is free. A new
-installation then imports them instead of downloading the catalogs again. Only the catalogs go
-there, never `app.db`.
+installation then imports them instead of downloading the catalogs again, and while the
+repository is connected arrgo **takes the catalogs from it and never indexes them** (see
+[catalogs from GitHub](#catalogs-from-github)). Only the catalogs go there, never `app.db`.
 
 ### Prepare it on GitHub (once)
 
@@ -111,10 +109,9 @@ token; what was uploaded stays there.
 
 ### What is uploaded, and when
 
-- After an update of a catalog, at most **once a week** per catalog (IMDb included), its backup
-  is uploaded: the newest local backup when it is current, a new one otherwise (whether or not
-  automatic local backups are on). The button in the card's **In GitHub** column does it at once,
-  the same way, and its label says what it will do: **Upload now** when the newest backup is the
+- Only when you ask: arrgo does not upload by itself (the repository is where the catalogs come
+  from, see below). The button in the card's **In GitHub** column uploads the newest local backup
+  when it is current, a new one otherwise, and its label says what it will do: **Upload now** when the newest backup is the
   same as the catalog, **Back up and upload** when the catalog changed since (an outdated backup is
   never uploaded; you do not need **Back up now** first), **Upload after this backup** while the
   catalog is being backed up (that backup is uploaded when it ends). While it indexes or updates,
@@ -135,16 +132,34 @@ token; what was uploaded stays there.
 
 In the catalog's card, the **In GitHub** column shows the backup there (date, size, titles, the time it is
 updated to) with **Import**. As with a local backup, only the catalog's titles are replaced, after
-checking every checksum, your settings do not change, and an enabled catalog updates itself from
-the time of the backup.
+checking every checksum, and your settings do not change.
 
 When there is nothing to import: with no release of a catalog in the repository (a first
 installation), the catalog shows *Not uploaded yet* and is downloaded from the provider as usual;
-its first upload follows its first indexing. Drafts of cut uploads and releases without a valid
+**Upload now** puts it in the repository. Drafts of cut uploads and releases without a valid
 `manifest.json` are not offered. If an import fails (a damaged part, a release deleted meanwhile),
 the catalog keeps what it had and its card says why; a catalog that is **on and was never indexed**
 (as the setup leaves a catalog it imports) is then indexed from the provider instead, so it is not
 left empty.
+
+### Catalogs from GitHub
+
+While a repository is connected, the catalogs come from it: **arrgo never indexes a catalog the
+repository holds, nor updates it from the provider**, so the server is not loaded for hours.
+
+- **Every night** at the time set in **Settings → Backups → GitHub repository → Catalogs from
+  GitHub** (local time, 05:00 when empty), each catalog that is on is updated from the repository:
+  - **IMDb and TMDB** with the changes the daily workflow publishes there (a few MB): see the
+    [catalog worker](catalog-worker.md). Without that workflow they are updated like the others.
+  - **The others** (MusicBrainz, Open Library, retro games…) by importing their backup there when
+    it is newer than the local catalog; otherwise nothing is done. They change when a newer backup
+    is uploaded to the repository.
+  - **Save and update now** does it at once; **Update now** on one catalog does it for that one.
+- A catalog the repository **does not hold** (for example TVmaze, or TMDB before its first upload)
+  is still kept from the provider, at its usual interval. Arrgo does not upload it by itself, so it
+  goes on being kept from the provider; **Upload now** puts it in the repository, and from then on
+  it comes from there.
+- **Disconnect** the repository to keep every catalog from the providers again, on their schedules.
 
 ## Restore app.db
 

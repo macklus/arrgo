@@ -13,9 +13,8 @@ that already holds your catalogs' backups (see [backups](backups.md#your-catalog
    indexing, no review of the whole catalog. It downloads the full backup only when its catalog is
    older than the changes (a new installation, or one that was off for more than a week).
 
-While this is on, IMDb and TMDB no longer update from the provider on the NAS, and arrgo does not
-upload them to GitHub any more (the worker does). MusicBrainz, Open Library and the other catalogs
-are not affected.
+With the repository connected arrgo never updates IMDb and TMDB from the provider on the NAS (nor
+any catalog the repository holds: see [catalogs from GitHub](backups.md#catalogs-from-github)).
 
 IMDb's and TMDB's data may not be redistributed: the repository must stay private.
 
@@ -48,9 +47,11 @@ IMDb's and TMDB's data may not be redistributed: the repository must stay privat
 
 4. **Run it once by hand**: **Actions → arrgo catalog worker → Run workflow → all → Run workflow**.
    When it ends, the repository's **Releases** list `arrgo-delta-imdb` (and `arrgo-delta-tmdb`).
-5. **Turn it on in arrgo**: **Settings → Backups → GitHub repository → Daily worker**, set the time
-   (local; a few hours after 01:30 UTC, e.g. `05:00`) and press **Save and update now**. The page
-   lists the changes published (up to when, how many titles, size); the home page shows the update.
+5. **In arrgo** nothing needs turning on: with the repository connected, the catalogs are updated
+   from it every night at 05:00 local time. To change the time, **Settings → Backups → GitHub
+   repository → Catalogs from GitHub**; **Save and update now** applies the changes at once. The
+   page lists the changes published (up to when, how many titles, size); the home page shows the
+   update.
 
 From then on the workflow runs every day and arrgo applies the changes every night at that time.
 
@@ -59,7 +60,8 @@ From then on the workflow runs every day and arrgo applies the changes every nig
 - **The worker**: **Actions → arrgo catalog worker → Run workflow**, choosing `all`, `imdb` or
   `tmdb`. Its log shows each step (download, published changes applied, sync progress by tenths,
   upload).
-- **arrgo**: **Settings → Backups → Daily worker → Save and update now**. Each catalog shows
+- **arrgo**: **Settings → Backups → Catalogs from GitHub → Save and update now** (every catalog),
+  or **Update now** on one catalog. Each catalog shows
   *importing* on the home page while it downloads and stores the changes; the result appears under
   the catalog in **Settings → Backups** (*Updated from GitHub …: N changes, up to …*).
 - **From a shell** (any machine with Docker, for a test):
@@ -75,9 +77,9 @@ From then on the workflow runs every day and arrgo applies the changes every nig
 
 ## Turn it off
 
-Empty the time in **Settings → Backups → Daily worker** and **Save**: IMDb and TMDB update from the
-provider again at their next scheduled update. Disable the workflow in the repository's **Actions**
-tab (**…→ Disable workflow**) so it stops spending minutes.
+Disable the workflow in the repository's **Actions** tab (**…→ Disable workflow**) so it stops
+spending minutes: arrgo then updates IMDb and TMDB only when a newer full backup is uploaded to the
+repository. To keep them from the providers again, **Disconnect** the repository in arrgo.
 
 ## Problems
 

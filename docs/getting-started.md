@@ -85,14 +85,15 @@ first:
    its token and **Connect**: the catalogs found are listed with their date, titles and size, all
    ticked. **Import and continue** turns the ticked catalogs on and downloads and checks them in the
    background instead of downloading them from the provider. Once imported, each one is used as it
-   is, with no indexing or review afterwards: it catches up with the provider at its next scheduled
-   update, a full interval (a day for most catalogs) after the import, or at once with **Update
-   now**. While they download, the next steps show a **Working in the background** panel with a bar for each catalog
+   is, with no indexing or review afterwards, and from then on it is **updated only from GitHub**,
+   every night (see [catalogs from GitHub](backups.md#catalogs-from-github)): arrgo never indexes
+   a catalog the repository holds. While they download, the next steps show a **Working in the background** panel with a bar for each catalog
    (the share done, what it is doing and the time left), refreshed every 3 seconds; you can go on
    with the setup meanwhile. Nothing of
-   your settings comes with them. On a first installation, **Skip** (an empty repository offers
-   nothing to import; the catalogs are uploaded there after their first indexing). If an import
-   fails, a catalog you tick in the next step is indexed from the provider instead.
+   your settings comes with them. A catalog the repository does not hold, ticked in the next step,
+   is indexed from the provider as usual (and kept from it); **Upload now** in Settings → Backups puts
+   it in the repository. If an import fails, a catalog you tick in the next step is indexed from the
+   provider instead.
 4. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb, MusicBrainz
    and Open Library are ticked by default: no key needed, movies and series, music and books from
    the start; IMDb also lets arrgo use its shared TMDB key). Each shows what it

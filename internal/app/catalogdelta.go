@@ -27,7 +27,8 @@ import (
 
 // The catalogs worker (`arrgo catalog worker`, run every day by a GitHub Actions workflow in
 // the owner's private catalogs repository) keeps IMDb and TMDB up to date there, so the
-// instance never indexes them itself. Next to the full backup of each catalog (the usual
+// instance never indexes them itself (with a repository connected the instance indexes no
+// catalog the repository holds: see githubMode). Next to the full backup of each catalog (the usual
 // arrgo-catalog-<provider>-<backup> release) it publishes the release
 // arrgo-delta-<provider>: delta.json and one zstd ndjson file with every title changed (or
 // removed) since that full backup, each with the time it changed. Every night the instance
@@ -35,8 +36,8 @@ import (
 // is older than the delta's start (a new installation, or one off for longer than a week).
 
 const (
-	// SettingGitHubNightly is the local time ("HH:MM", "" = off) at which the catalogs the
-	// worker keeps are updated from GitHub.
+	// SettingGitHubNightly is the local time ("HH:MM", "" = 05:00) at which, with a GitHub
+	// repository connected, the catalogs are updated from it.
 	SettingGitHubNightly = "catalog.github.nightly"
 	// settingGitHubNightlyLast is the day ("2006-01-02") of the last nightly update.
 	settingGitHubNightlyLast = "catalog.github.nightly_last"
@@ -155,20 +156,29 @@ func applyDeltaFile(ctx context.Context, db *metadb.DB, path string, after int64
 
 // --- the instance side ---------------------------------------------------------------
 
-// nightlyOn reports whether the catalogs the worker keeps are updated from GitHub.
-func (a *App) nightlyOn(ctx context.Context) bool {
-	if _, ok := a.githubClient(ctx); !ok {
-		return false
-	}
-	_, ok := parseClock(a.Repo.Setting(ctx, SettingGitHubNightly, ""))
+// errNotInGitHub: the connected repository holds nothing of a catalog (no changes from the
+// worker, no full backup), so the instance keeps it itself from the provider.
+var errNotInGitHub = errors.New("the GitHub repository has nothing of this catalog")
+
+// defaultNightly is the nightly update's local time when none is set.
+const defaultNightly = "05:00"
+
+// githubMode reports whether the catalogs come from GitHub: a repository is connected. Every
+// catalog it holds is then updated only from there, every night (the worker's changes, or a
+// newer full backup); the instance never indexes it nor updates it from the provider.
+func (a *App) githubMode(ctx context.Context) bool {
+	_, ok := a.githubClient(ctx)
 	return ok
 }
 
-// fromWorker reports whether a catalog is kept by the GitHub worker: the nightly update is
-// on and the catalog was updated from a delta. Its own update from the provider and its
-// automatic backup to GitHub are then skipped (the worker does both).
-func (a *App) fromWorker(ctx context.Context, prov string) bool {
-	return slices.Contains(workerProviders, prov) && a.nightlyOn(ctx) && a.Repo.Setting(ctx, catalogKey(prov, "delta_to"), "") != ""
+// nightlyClock is the nightly update's local time.
+func (a *App) nightlyClock(ctx context.Context) string {
+	if v := a.Repo.Setting(ctx, SettingGitHubNightly, ""); v != "" {
+		if _, ok := parseClock(v); ok {
+			return v
+		}
+	}
+	return defaultNightly
 }
 
 // parseClock reads "HH:MM".
@@ -185,7 +195,7 @@ func parseClock(s string) (time.Duration, bool) {
 	return time.Duration(hh)*time.Hour + time.Duration(mm)*time.Minute, true
 }
 
-// SetGitHubNightly sets the time of the nightly update ("" = off).
+// SetGitHubNightly sets the time of the nightly update ("" = the default, 05:00).
 func (a *App) SetGitHubNightly(ctx context.Context, clock string) error {
 	clock = strings.TrimSpace(clock)
 	if clock != "" {
@@ -198,13 +208,13 @@ func (a *App) SetGitHubNightly(ctx context.Context, clock string) error {
 	return a.Repo.SetSetting(ctx, SettingGitHubNightly, clock)
 }
 
-// nightlyGitHub runs on its own short cycle: once a day, after the time set, every enabled
-// catalog the worker keeps is updated from GitHub.
+// nightlyGitHub runs on its own short cycle: with a repository connected, once a day after
+// the nightly time, every enabled catalog is updated from GitHub.
 func (a *App) nightlyGitHub(ctx context.Context) {
-	if !a.nightlyOn(ctx) {
+	if !a.githubMode(ctx) {
 		return
 	}
-	at, _ := parseClock(a.Repo.Setting(ctx, SettingGitHubNightly, ""))
+	at, _ := parseClock(a.nightlyClock(ctx))
 	now := time.Now()
 	day := now.Format(time.DateOnly)
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -212,7 +222,7 @@ func (a *App) nightlyGitHub(ctx context.Context) {
 		return
 	}
 	_ = a.Repo.SetSetting(ctx, settingGitHubNightlyLast, day)
-	n, err := a.UpdateFromWorker(ctx)
+	n, err := a.updateFromGitHubAll(ctx, false)
 	if err != nil {
 		a.Log.Warn("nightly update from github not started", "err", err)
 		return
@@ -220,20 +230,27 @@ func (a *App) nightlyGitHub(ctx context.Context) {
 	a.Log.Info("nightly update from github started", "catalogs", n)
 }
 
-// UpdateFromWorker starts, in the background, the update from GitHub of every enabled
-// catalog the worker keeps, and returns how many started.
-func (a *App) UpdateFromWorker(ctx context.Context) (int, error) {
-	if _, ok := a.githubClient(ctx); !ok {
+// UpdateFromGitHub starts, in the background, the update from GitHub of every enabled
+// catalog, and returns how many started. A catalog the repository does not hold is updated
+// from the provider instead, as by Update now.
+func (a *App) UpdateFromGitHub(ctx context.Context) (int, error) {
+	return a.updateFromGitHubAll(ctx, true)
+}
+
+// updateFromGitHubAll starts a GitHub run of every enabled catalog. force: a catalog the
+// repository does not hold is synced from the provider even before its interval passed.
+func (a *App) updateFromGitHubAll(ctx context.Context, force bool) (int, error) {
+	if !a.githubMode(ctx) {
 		return 0, errors.New("connect a GitHub repository first")
 	}
 	n := 0
 	var errs []string
-	for _, prov := range workerProviders {
-		if a.MetaDBs[prov] == nil || !a.CatalogEnabled(prov) {
+	for _, d := range catalogDefs {
+		if a.MetaDBs[d.Provider] == nil || !a.CatalogEnabled(d.Provider) || a.catalogRunning(d.Provider) {
 			continue
 		}
-		if err := a.startCatalog(prov, catalogRun{delta: true}); err != nil {
-			errs = append(errs, prov+": "+err.Error())
+		if err := a.startCatalog(d.Provider, catalogRun{github: true, force: force}); err != nil {
+			errs = append(errs, d.Label+": "+err.Error())
 			continue
 		}
 		n++
@@ -242,14 +259,28 @@ func (a *App) UpdateFromWorker(ctx context.Context) (int, error) {
 		return 0, errors.New(strings.Join(errs, "; "))
 	}
 	if n == 0 {
-		return 0, errors.New("turn on the IMDb or TMDB catalog first")
+		return 0, errors.New("no catalog is on, or they are all running now")
 	}
 	return n, nil
 }
 
-// applyRemoteDelta brings a catalog up to date from the worker's releases: the full backup
-// first when the catalog is older than the delta's start, then the changes it lacks.
-func (a *App) applyRemoteDelta(ctx context.Context, def catalogDef) error {
+// syncDue says a catalog the repository does not hold is due for its update from the
+// provider (its interval passed), as the schedule decides without GitHub.
+func (a *App) syncDue(ctx context.Context, def catalogDef) bool {
+	last, _ := strconv.ParseInt(a.MetaDBs[def.Provider].State(ctx, "last_sync"), 10, 64)
+	if last == 0 {
+		return true
+	}
+	imported, _ := strconv.ParseInt(a.Repo.Setting(ctx, catalogKey(def.Provider, "imported"), ""), 10, 64)
+	skipped := a.catalogSkipped(ctx, def.Provider)
+	return time.Since(time.Unix(max(last, imported), 0)) >= def.Every && a.Repo.Setting(ctx, catalogKey(def.Provider, "error"), "") == "" &&
+		(skipped.IsZero() || time.Since(skipped) >= def.Every)
+}
+
+// updateFromGitHub brings a catalog up to date from the connected repository: the worker's
+// changes when it publishes them (IMDb, TMDB), otherwise the full backup when it is newer than
+// the local catalog. errNotInGitHub when the repository holds nothing of it.
+func (a *App) updateFromGitHub(ctx context.Context, def catalogDef) error {
 	prov := def.Provider
 	c, ok := a.githubClient(ctx)
 	if !ok {
@@ -263,9 +294,45 @@ func (a *App) applyRemoteDelta(ctx context.Context, def catalogDef) error {
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return errors.New("the GitHub repository has no update of this catalog yet: run the catalogs workflow there")
+	if ok {
+		return a.applyRemoteDelta(ctx, def, c, rels, d, rel)
 	}
+	full, ok := newestCatalogRelease(rels, prov)
+	if !ok {
+		return errNotInGitHub
+	}
+	client, base := c.FileClient(full)
+	m, err := prebuilt.FetchManifest(ctx, client, base)
+	if err != nil {
+		return err
+	}
+	remote := m.LastSync
+	if remote == 0 {
+		remote = m.BuiltAt.Unix()
+	}
+	last, _ := strconv.ParseInt(a.MetaDBs[prov].State(ctx, "last_sync"), 10, 64)
+	bg := context.WithoutCancel(ctx)
+	if last > 0 && remote <= last {
+		_ = a.Repo.SetSetting(bg, catalogKey(prov, "error"), "")
+		a.setCatalogGitHubResult(prov, "Checked GitHub "+time.Now().Format("2 Jan 2006 15:04")+": nothing newer there.")
+		return nil
+	}
+	a.Log.Info("newer full backup in github: importing it", "provider", prov, "release", full.Tag)
+	from, err := a.restoreFromParts(ctx, def, client, base, "GitHub", "Updating from GitHub")
+	if err != nil {
+		return err
+	}
+	_ = a.Repo.SetSetting(bg, catalogKey(prov, "error"), "")
+	_ = a.Repo.SetSetting(bg, catalogKey(prov, "imported"), strconv.FormatInt(time.Now().Unix(), 10))
+	a.setCatalogGitHubResult(prov, "Updated from GitHub "+time.Now().Format("2 Jan 2006 15:04")+": imported "+from+".")
+	a.Log.Info("catalog updated from github", "provider", prov, "from", from)
+	return nil
+}
+
+// applyRemoteDelta brings a catalog up to date from the worker's releases: the full backup
+// first when the catalog is older than the delta's start, then the changes it lacks.
+func (a *App) applyRemoteDelta(ctx context.Context, def catalogDef, c *ghrelease.Client, rels []ghrelease.Release, d catalogDelta, rel ghrelease.Release) error {
+	prov := def.Provider
 	migrations, err := store.MigrationFiles("meta")
 	if err != nil {
 		return err

@@ -148,7 +148,7 @@ func (s *Server) githubDisconnect(c *echo.Context) error {
 	return s.redirect(c, githubBack, "Disconnected: what was uploaded stays in GitHub.")
 }
 
-// githubNightly sets the time of the nightly update from the daily worker, and updates now
+// githubNightly sets the time of the nightly update from GitHub, and updates the catalogs now
 // when asked.
 func (s *Server) githubNightly(c *echo.Context) error {
 	cs := s.catalogs()
@@ -161,12 +161,9 @@ func (s *Server) githubNightly(c *echo.Context) error {
 	}
 	s.Log.Info("nightly update from github set", "at", c.FormValue("nightly"), "by", currentUser(c).Username)
 	if c.FormValue("now") == "" {
-		if c.FormValue("nightly") == "" {
-			return s.redirect(c, githubBack, "Saved: the nightly update from GitHub is off.")
-		}
-		return s.redirect(c, githubBack, "Saved: IMDb and TMDB are updated from GitHub every night.")
+		return s.redirect(c, githubBack, "Saved: the catalogs are updated from GitHub every night at that time.")
 	}
-	n, err := cs.UpdateFromWorker(ctx)
+	n, err := cs.UpdateFromGitHub(ctx)
 	if err != nil {
 		return s.redirect(c, githubBack, "Saved, but not updated: "+err.Error()+".")
 	}

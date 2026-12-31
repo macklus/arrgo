@@ -37,8 +37,6 @@ const (
 
 	// githubTagPrefix starts the tags of the catalogs' releases.
 	githubTagPrefix = "arrgo-catalog-"
-	// catalogUploadEvery is the least time between two uploads of a catalog.
-	catalogUploadEvery = 7 * 24 * time.Hour
 	// catalogUploadTries is how many times an asset is sent before the upload gives up.
 	catalogUploadTries = 3
 )
@@ -117,7 +115,7 @@ func (a *App) DisconnectGitHub(ctx context.Context) error {
 // published in it.
 func (a *App) GitHubCatalogs(ctx context.Context) views.GitHubCatalogs {
 	out := views.GitHubCatalogs{Repo: a.Repo.Setting(ctx, SettingGitHubRepo, ""), Message: a.Repo.Setting(ctx, SettingGitHubResult, ""),
-		Remote: map[string]views.RemoteCatalog{}, Nightly: a.Repo.Setting(ctx, SettingGitHubNightly, "")}
+		Remote: map[string]views.RemoteCatalog{}, Nightly: a.nightlyClock(ctx)}
 	if t, err := time.Parse(time.RFC3339, a.Repo.Setting(ctx, SettingGitHubExpires, "")); err == nil {
 		out.Expires = t
 	}
@@ -246,39 +244,6 @@ func (a *App) localBackups(prov string) []views.CatalogBackup {
 		}
 	}
 	return out
-}
-
-// autoUploadCatalog runs after a successful update of a catalog, in its turn: with a GitHub
-// repository connected and no upload in the last week, the catalog is backed up (unless its
-// newest backup is current) and that backup uploaded in the background.
-func (a *App) autoUploadCatalog(ctx context.Context, def catalogDef) {
-	prov := def.Provider
-	if ctx.Err() != nil || a.uploadRunning(prov) {
-		return
-	}
-	if _, ok := a.githubClient(ctx); !ok || a.fromWorker(ctx, prov) {
-		return // the GitHub worker uploads the catalogs it keeps
-	}
-	if last, _ := strconv.ParseInt(a.Repo.Setting(ctx, catalogKey(prov, "github_pushed"), ""), 10, 64); last > 0 &&
-		time.Since(time.Unix(last, 0)) < catalogUploadEvery {
-		return
-	}
-	name := ""
-	if bs := a.localBackups(prov); len(bs) > 0 && !bs[0].LastSync.Before(a.catalogLastSync(prov)) {
-		name = bs[0].Name
-	} else {
-		final, err := a.backUpCatalog(ctx, def)
-		if err != nil {
-			if ctx.Err() == nil {
-				a.setCatalogGitHubResult(prov, "Not uploaded: the backup failed: "+err.Error())
-			}
-			return
-		}
-		name = filepath.Base(final)
-	}
-	if err := a.startUpload(prov, name); err != nil {
-		a.Log.Warn("catalog upload not started", "provider", prov, "err", err)
-	}
 }
 
 func (a *App) setCatalogGitHubResult(prov, msg string) {

@@ -224,8 +224,7 @@ func (s *Server) setupGitHubSubmit(c *echo.Context) error {
 		if !formBool(c, "import_"+p) {
 			continue
 		}
-		// Turned on first, so the import goes on to bring the catalog up to date with the
-		// provider at once instead of at its next scheduled update. The next step shows it
+		// Turned on first, so the nightly update from GitHub keeps it. The next step shows it
 		// ticked; unticking it there turns it off again.
 		if err := cs.SaveCatalog(ctx, p, true, nil); err != nil {
 			return err
@@ -356,7 +355,7 @@ func (s *Server) setupCatalogsSubmit(c *echo.Context) error {
 			continue
 		}
 		if cat.Indexed() {
-			// Imported from GitHub in the step before: used as it is, updated on its schedule.
+			// Imported from GitHub in the step before: used as it is, updated from there.
 			continue
 		}
 		start := cs.StartCatalog

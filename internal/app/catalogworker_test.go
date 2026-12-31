@@ -59,12 +59,11 @@ func TestCatalogWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "imdb")
-	waitUpload(t, a, "imdb")
+	uploadNow(t, a, "imdb")
 	if len(gh.Published(githubTagPrefix+"imdb-")) != 1 {
 		t.Fatalf("no full backup uploaded: %s", a.Repo.Setting(ctx, catalogKey("imdb", "github_result"), ""))
 	}
 
-	// Nothing published yet: the instance says so.
 	if err := a.SetGitHubNightly(ctx, "4:30"); err != nil || a.Repo.Setting(ctx, SettingGitHubNightly, "") != "04:30" {
 		t.Fatalf("nightly time: %v %q", err, a.Repo.Setting(ctx, SettingGitHubNightly, ""))
 	}
@@ -90,7 +89,7 @@ func TestCatalogWorker(t *testing.T) {
 
 	// The instance stores the change without asking IMDb.
 	before := asked()
-	if _, err := a.UpdateFromWorker(ctx); err != nil {
+	if _, err := a.UpdateFromGitHub(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "imdb")
@@ -101,10 +100,8 @@ func TestCatalogWorker(t *testing.T) {
 	if asked() != before {
 		t.Fatal("the instance asked IMDb")
 	}
-	if !a.fromWorker(ctx, "imdb") {
-		t.Fatal("the catalog is not marked as kept by the worker")
-	}
-	// The schedule no longer updates it from the provider, however old it is.
+	// With the repository connected the schedule never updates it from the provider, however
+	// old it is.
 	_ = db.SetState(ctx, "last_sync", strconv.FormatInt(time.Now().Add(-30*24*time.Hour).Unix(), 10))
 	a.updateCatalogs(ctx)
 	if a.catalogRunning("imdb") {
@@ -112,7 +109,7 @@ func TestCatalogWorker(t *testing.T) {
 	}
 	// Run again with nothing new: nothing to store.
 	_ = db.SetState(ctx, "last_sync", a.Repo.Setting(ctx, catalogKey("imdb", "delta_to"), ""))
-	if _, err := a.UpdateFromWorker(ctx); err != nil {
+	if _, err := a.UpdateFromGitHub(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "imdb")
@@ -129,7 +126,7 @@ func TestCatalogWorker(t *testing.T) {
 	}
 	_ = b.SaveCatalog(ctx, "imdb", true, nil)
 	before = asked()
-	if _, err := b.UpdateFromWorker(ctx); err != nil {
+	if _, err := b.UpdateFromGitHub(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, b, "imdb")
@@ -169,7 +166,7 @@ func TestCatalogWorker(t *testing.T) {
 	gh.Mu.Lock()
 	downloads := gh.Downloads
 	gh.Mu.Unlock()
-	if _, err := a.UpdateFromWorker(ctx); err != nil {
+	if _, err := a.UpdateFromGitHub(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "imdb")

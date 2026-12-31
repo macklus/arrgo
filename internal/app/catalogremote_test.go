@@ -19,6 +19,16 @@ import (
 	"github.com/macklus/arrgo/internal/web/views"
 )
 
+// uploadNow presses Upload now and waits for the backup it makes and the upload.
+func uploadNow(t *testing.T, a *App, prov string) {
+	t.Helper()
+	if err := a.UploadCatalog(prov); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, prov)
+	waitUpload(t, a, prov)
+}
+
 func waitUpload(t *testing.T, a *App, prov string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -31,9 +41,10 @@ func waitUpload(t *testing.T, a *App, prov string) {
 }
 
 // The catalogs' backups go to the owner's private GitHub repository as releases: uploaded
-// after an update (at most weekly) as a draft, published once complete, the older release
-// deleted; a cut upload goes on from the parts already there. A new installation imports them
-// in the setup, without touching its settings or downloading the provider's dump again.
+// by hand as a draft, published once complete, the older release deleted; a cut upload goes
+// on from the parts already there. With the repository connected a catalog it holds is only
+// updated from there, never from the provider. A new installation imports them in the setup,
+// without touching its settings or downloading the provider's dump again.
 func TestCatalogGitHub(t *testing.T) {
 	dumps := metanodetest.New(t)
 	gh := ghreleasetest.New(t)
@@ -80,7 +91,7 @@ func TestCatalogGitHub(t *testing.T) {
 		t.Fatal("repository not stored")
 	}
 
-	// Indexed, then uploaded by itself (the first part fails once and is sent again).
+	// Not in the repository yet: indexed from the provider, and not uploaded by itself.
 	failed := false
 	gh.FailUpload = func(name string) bool {
 		if strings.HasSuffix(name, ".000") && !failed {
@@ -96,20 +107,34 @@ func TestCatalogGitHub(t *testing.T) {
 	waitCatalog(t, a, "musicbrainz")
 	waitUpload(t, a, "musicbrainz")
 	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
+	if n == 0 || len(gh.Published(prefix)) != 0 {
+		t.Fatalf("first indexing: %d titles, %d releases", n, len(gh.Published(prefix)))
+	}
+	// Uploaded by hand (the first part fails once and is sent again).
+	uploadNow(t, a, "musicbrainz")
 	pub := gh.Published(prefix)
 	if !failed || len(pub) != 1 || len(pub[0].Assets) < 2 || gh.Drafts() != 0 {
 		t.Fatalf("upload: failed once %v, published %d, drafts %d (%s)", failed, len(pub), gh.Drafts(),
 			a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
 	}
 	first := pub[0].Tag
-	// The next update, within a week, uploads nothing.
+	// Now it is in the repository: Update now checks GitHub, finds nothing newer and neither
+	// asks the provider nor uploads.
+	dumps.Mu.Lock()
+	latest := dumps.Calls["/mb/LATEST"]
+	dumps.Mu.Unlock()
 	if err := a.StartCatalog("musicbrainz"); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "musicbrainz")
 	waitUpload(t, a, "musicbrainz")
-	if pub := gh.Published(prefix); len(pub) != 1 || pub[0].Tag != first {
-		t.Fatal("uploaded again within a week")
+	dumps.Mu.Lock()
+	latest = dumps.Calls["/mb/LATEST"] - latest
+	dumps.Mu.Unlock()
+	if pub := gh.Published(prefix); len(pub) != 1 || pub[0].Tag != first || latest != 0 ||
+		!strings.Contains(a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""), "nothing newer") {
+		t.Fatalf("update with the catalog in GitHub: provider asked %d times (%s)", latest,
+			a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
 	}
 
 	// From the Backups page: the repository, the token's expiry and the catalog in GitHub.
@@ -221,14 +246,21 @@ func TestCatalogGitHub(t *testing.T) {
 	if r := b.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""); asked != 0 || !strings.HasPrefix(r, "Imported") {
 		t.Fatalf("updated after the import: provider asked %d times, %q", asked, r)
 	}
-	// The schedule waits a full interval from the import, however old the backup is.
+	// The schedule never updates it from the provider, however old it is.
 	lastSync := db.State(ctx, "last_sync")
 	_ = db.SetState(ctx, "last_sync", strconv.FormatInt(time.Now().Add(-30*24*time.Hour).Unix(), 10))
 	b.updateCatalogs(ctx)
 	if b.catalogRunning("musicbrainz") {
-		t.Fatal("the schedule updated a just imported catalog")
+		t.Fatal("the schedule updated a catalog that comes from GitHub")
 	}
-	_ = db.SetState(ctx, "last_sync", lastSync)
+	// The nightly update finds the backup in GitHub newer than the catalog and imports it.
+	if _, err := b.UpdateFromGitHub(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, b, "musicbrainz")
+	if db.State(ctx, "last_sync") != lastSync || !strings.Contains(b.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""), "imported") {
+		t.Fatalf("newer backup in GitHub not imported (%s)", b.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
+	}
 	if _, _, p := w2.get("/setup/catalogs"); !strings.Contains(p, `name="cat_musicbrainz" checked`) || !strings.Contains(p, "Already indexed") {
 		t.Fatalf("catalogs step after the import: %s", p)
 	}
@@ -277,7 +309,7 @@ func TestCatalogGitHubImportFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "musicbrainz")
-	waitUpload(t, a, "musicbrainz")
+	uploadNow(t, a, "musicbrainz")
 	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
 	pub := gh.Published(githubTagPrefix + "musicbrainz-")
 	if len(pub) != 1 {
@@ -317,9 +349,6 @@ func TestCatalogGitHubImportFails(t *testing.T) {
 	dumps.Mu.Lock()
 	downloads := dumps.Calls[dumpPath] - before
 	dumps.Mu.Unlock()
-	// (The note "indexing from the provider instead" shows while it indexes; the backup and
-	// upload that follow the indexing replace it.)
-	waitUpload(t, on, "musicbrainz")
 	if got := db.Count(ctx)["music"]; got != n || db.State(ctx, "last_sync") == "" || downloads != 1 ||
 		on.Repo.Setting(ctx, catalogKey("musicbrainz", "first"), "") != "index" {
 		t.Fatalf("catalog on: %d titles, dump downloaded %d times (%s)", got, downloads,
@@ -365,12 +394,11 @@ func TestCatalogUploadDuringBackup(t *testing.T) {
 	if err := a.StartCatalog("musicbrainz"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.UploadCatalog("musicbrainz"); err == nil || !strings.Contains(err.Error(), "indexing now") {
-		t.Fatalf("upload while indexing: %v", err)
+	if err := a.UploadCatalog("musicbrainz"); err == nil || !strings.Contains(err.Error(), "now: upload it when that ends") {
+		t.Fatalf("upload while it runs: %v", err)
 	}
 	<-indexing
 	waitCatalog(t, a, "musicbrainz")
-	waitUpload(t, a, "musicbrainz") // the GitHub repository is connected: uploaded after the update
 
 	backups := a.turnChan(true)
 	backups <- struct{}{} // another catalog is backed up: this backup waits
@@ -407,9 +435,10 @@ func uploadRow(a *App, ctx context.Context) views.CatalogBackupRow {
 	return views.CatalogBackupRow{}
 }
 
-// Once a catalog's indexing ends it can be uploaded to GitHub: with a repository connected
-// its first update is uploaded by itself, the Backups page offers the upload (not while it
-// runs), and Upload now uploads its current backup again.
+// Once a catalog's indexing ends it can be uploaded to GitHub: with a repository connected a
+// catalog the repository lacks is indexed from the provider but not uploaded by itself (it
+// would then stop being kept from the provider), the Backups page offers the upload (not while
+// it runs), and Upload now uploads it, then its current backup again.
 func TestUploadAfterIndexing(t *testing.T) {
 	dumps := metanodetest.New(t)
 	gh := ghreleasetest.New(t)
@@ -436,17 +465,32 @@ func TestUploadAfterIndexing(t *testing.T) {
 	waitCatalog(t, a, "musicbrainz")
 	waitUpload(t, a, "musicbrainz")
 	prefix := githubTagPrefix + "musicbrainz-"
-	if pub := gh.Published(prefix); len(pub) != 1 {
-		t.Fatalf("not uploaded after its first indexing: %d (%s)", len(pub), a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
+	if pub := gh.Published(prefix); len(pub) != 0 {
+		t.Fatalf("uploaded by itself after its first indexing: %d", len(pub))
 	}
-	row := uploadRow(a, ctx)
-	if !row.CanUpload() || row.UploadLabel() != "Upload now" || row.Catalog.Running {
-		t.Fatalf("after the indexing: %+v", row)
-	}
-	if err := a.UploadCatalog("musicbrainz"); err != nil {
+	// The nightly update leaves it to its interval: not due yet, the provider is not asked.
+	dumps.Mu.Lock()
+	latest := dumps.Calls["/mb/LATEST"]
+	dumps.Mu.Unlock()
+	if _, err := a.updateFromGitHubAll(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	waitUpload(t, a, "musicbrainz")
+	waitCatalog(t, a, "musicbrainz")
+	dumps.Mu.Lock()
+	latest = dumps.Calls["/mb/LATEST"] - latest
+	dumps.Mu.Unlock()
+	if latest != 0 {
+		t.Fatalf("a catalog not in GitHub synced before its interval: provider asked %d times", latest)
+	}
+	row := uploadRow(a, ctx)
+	if !row.CanUpload() || row.UploadLabel() != "Back up and upload" || row.Catalog.Running {
+		t.Fatalf("after the indexing: %+v", row)
+	}
+	uploadNow(t, a, "musicbrainz")
+	if row := uploadRow(a, ctx); row.UploadLabel() != "Upload now" {
+		t.Fatalf("after the upload: %+v", row)
+	}
+	uploadNow(t, a, "musicbrainz")
 	if r := a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""); !strings.HasPrefix(r, "Uploaded") {
 		t.Fatalf("Upload now: %q", r)
 	}

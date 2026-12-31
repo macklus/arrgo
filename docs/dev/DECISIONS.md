@@ -1509,3 +1509,27 @@ Decision:
   and the worker only warns when it cannot delete an older file of the delta release (the changes
   are already published). A catalog without a full backup (`ErrNoFullBackup`) is a `::warning::`
   on the run and exit 0, not a failure.
+
+## 2026-12-31 — With a GitHub repository connected, catalogs come only from it
+
+Context: the owner chose to download the catalogs from their private repository so the NAS never
+spends hours indexing. Until now a connected repository was only a backup target (auto-upload
+weekly after updates) and IMDb/TMDB switched to the worker only after a nightly time was set and a
+first delta applied; every other catalog went on updating from its provider.
+
+Decision:
+- `githubMode` = a repository is connected. Then `startCatalog` turns every sync run (Update now,
+  setup, start-up resume, reindex after debug mode; not backups or explicit imports, not with the
+  debug limit on) into `catalogRun{github: true}`: `updateFromGitHub` applies the worker's delta when
+  `arrgo-delta-<prov>` exists, otherwise imports the newest full backup when its `last_sync` is newer
+  than the local one, otherwise does nothing ("nothing newer there"). Only when the repository holds
+  nothing of the catalog (`errNotInGitHub`) is it synced from the provider: at once when asked by
+  hand (`force`), or at night only if its interval passed (`syncDue`).
+- `updateCatalogs` (the provider schedule) does nothing in GitHub mode; `nightlyGitHub` runs every
+  enabled catalog once a day at `catalog.github.nightly`, which now defaults to 05:00 (no "off": to
+  go back to the providers, disconnect). `UpdateFromWorker` became `UpdateFromGitHub` (all catalogs).
+- The automatic upload after updates is gone: in GitHub mode the repository is the source, and a
+  catalog synced locally because the repository lacks it would, once uploaded, stop being synced.
+  Uploading is by hand (Upload now), which is also how TMDB's first full backup gets there.
+- The shareable catalogs in the repository therefore change only when a newer backup is uploaded;
+  accepted, as the owner prefers stale titles to local indexing.

@@ -25,7 +25,7 @@ type GitHubCatalogs struct {
 	Message   string    // the last connection check
 	Error     string    // the repository could not be read now
 	Remote    map[string]RemoteCatalog
-	// Nightly is the time ("HH:MM", "" = off) of the nightly update from the daily worker;
+	// Nightly is the time ("HH:MM") of the nightly update of the catalogs from GitHub;
 	// Deltas are the changes the worker published, by provider.
 	Nightly string
 	Deltas  []RemoteDelta
@@ -414,13 +414,14 @@ templ githubCatalogs(p Page, g GitHubCatalogs) {
 			if g.Error != "" {
 				<p role="alert">{ g.Error }</p>
 			}
-			<h3>Daily worker: IMDb and TMDB</h3>
+			<h3>Catalogs from GitHub</h3>
 			<p class="hint">
-				A workflow in this repository keeps IMDb and TMDB up to date there every day (see the catalog worker page of the documentation).
-				arrgo then stores only the changes every night instead of indexing them, and those two catalogs no longer update from the provider.
+				With this repository connected, every catalog it holds is updated only from it, every night: arrgo never indexes it nor updates it from the provider.
+				IMDb and TMDB get the changes a daily workflow in this repository publishes (see the catalog worker page of the documentation); the others, their backup there when it is newer.
+				A catalog the repository does not hold is still kept from the provider; Upload now puts it there.
 			</p>
 			if len(g.Deltas) == 0 {
-				<p class="hint">No changes published there yet: set up the workflow and run it once.</p>
+				<p class="hint">The daily workflow has published no changes of IMDb or TMDB yet: set it up and run it once.</p>
 			} else {
 				<ul>
 					for _, d := range g.Deltas {
@@ -437,7 +438,7 @@ templ githubCatalogs(p Page, g GitHubCatalogs) {
 				<label>
 					Update from GitHub every night at
 					<input type="time" name="nightly" value={ g.Nightly }/>
-					<span class="hint">Local time, a few hours after the workflow runs. Empty: off.</span>
+					<span class="hint">Local time, a few hours after the workflow runs (01:30 UTC). Empty: 05:00. To keep the catalogs from the providers again, disconnect the repository.</span>
 				</label>
 				<div>
 					<button type="submit">Save</button>
