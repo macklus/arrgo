@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/macklus/arrgo/internal/catalog/metanode/metanodetest"
 	"github.com/macklus/arrgo/internal/core"
 	"github.com/macklus/arrgo/internal/kit/config"
+	"github.com/macklus/arrgo/internal/kit/ghrelease"
 	"github.com/macklus/arrgo/internal/kit/ghrelease/ghreleasetest"
 )
 
@@ -25,6 +28,9 @@ func TestCatalogWorker(t *testing.T) {
 	old := catalogPushRetryWait
 	catalogPushRetryWait = 10 * time.Millisecond
 	defer func() { catalogPushRetryWait = old }()
+	oldWait := ghrelease.RetryWait
+	ghrelease.RetryWait = time.Millisecond
+	defer func() { ghrelease.RetryWait = oldWait }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -143,9 +149,19 @@ func TestCatalogWorker(t *testing.T) {
 	dumps.IMDbBasics = append(dumps.IMDbBasics, "tt0242653\tmovie\tThe Matrix Revolutions\tThe Matrix Revolutions\t0\t2003\t\\N\t129\tAction,Sci-Fi")
 	dumps.Mu.Unlock()
 	worker.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	// GitHub fails once on its side on each deletion: sent again.
+	failed := map[string]bool{}
+	gh.FailCall = func(method, path string) int {
+		if method == http.MethodDelete && !failed[path] {
+			failed[path] = true
+			return http.StatusInternalServerError
+		}
+		return 0
+	}
 	if err := RunCatalogWorker(ctx, conf(), log, worker); err != nil {
 		t.Fatal(err)
 	}
+	gh.FailCall = nil
 	pub := gh.Published(githubTagPrefix + "imdb-")
 	if len(pub) != 1 || pub[0].Tag == fullTag || gh.Drafts() != 0 {
 		t.Fatalf("new full backup: %d published, drafts %d", len(pub), gh.Drafts())
@@ -165,5 +181,12 @@ func TestCatalogWorker(t *testing.T) {
 	gh.Mu.Unlock()
 	if got > 2 { // delta.json and the changes, not the full backup's parts
 		t.Fatalf("the instance downloaded %d files", got)
+	}
+
+	// A catalog without a full backup in the repository has nothing to start from.
+	err = RunCatalogWorker(ctx, conf(), log, WorkerOptions{Provider: "tmdb", TMDBKey: "key", Work: t.TempDir(),
+		Repo: "me/catalogs", Token: gh.Token, API: gh.URL, MinVotes: -1, MinPopularity: -1})
+	if !errors.Is(err, ErrNoFullBackup) {
+		t.Fatalf("tmdb without a full backup: %v", err)
 	}
 }

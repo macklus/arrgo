@@ -81,7 +81,11 @@ tab (**…→ Disable workflow**) so it stops spending minutes.
 
 ## Problems
 
-- *No full backup of imdb in …*: upload it once from arrgo (**Settings → Backups → Upload now**).
+- *No full backup of tmdb in …* (a yellow warning on the run, not a failure): upload it once from
+  arrgo (**Settings → Backups → Upload now**); until then that catalog is skipped.
+- *GitHub: HTTP 5xx (…)*: GitHub failed on its side; the call in brackets says which. Reads and
+  deletions are sent again three times by themselves; if it persists, run the workflow again later.
+  An older file that could not be deleted is only a warning: the changes were published.
 - *The TMDB catalog needs your TMDB key*: add the `ARRGO_TMDB_API_KEY` secret.
 - *The worker runs a newer arrgo*: update arrgo on the NAS to the version of `ARRGO_IMAGE` (or pin
   `ARRGO_IMAGE` to the NAS's version).

@@ -3,8 +3,10 @@ package ghrelease_test
 import (
 	"context"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/macklus/arrgo/internal/kit/ghrelease"
 	"github.com/macklus/arrgo/internal/kit/ghrelease/ghreleasetest"
@@ -85,5 +87,44 @@ func TestReleaseAssets(t *testing.T) {
 	gh.ReadOnly, gh.Empty = false, true
 	if _, err := c.Check(ctx); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Fatalf("empty repository: %v", err)
+	}
+}
+
+// A call GitHub fails on its side is sent again when that is safe (reads, edits, deletions),
+// a creation is not; the error names the call.
+func TestServerErrors(t *testing.T) {
+	old := ghrelease.RetryWait
+	ghrelease.RetryWait = time.Millisecond
+	defer func() { ghrelease.RetryWait = old }()
+	gh := ghreleasetest.New(t)
+	ctx := context.Background()
+	c := &ghrelease.Client{API: gh.URL, Repo: gh.Repo, Token: gh.Token}
+	calls := map[string]int{}
+	gh.FailCall = func(method, path string) int {
+		calls[method]++
+		switch {
+		case method == http.MethodGet && calls[method] == 1: // once
+			return http.StatusInternalServerError
+		case method == http.MethodPost && path == "/releases" && calls[method] == 1:
+			return http.StatusBadGateway
+		case method == http.MethodDelete: // always
+			return http.StatusInternalServerError
+		}
+		return 0
+	}
+	if _, err := c.Releases(ctx); err != nil || calls[http.MethodGet] != 2 {
+		t.Fatalf("a read failed once: %v after %d tries", err, calls[http.MethodGet])
+	}
+	_, err := c.CreateRelease(ctx, "t1", "one", "", true)
+	if err == nil || calls[http.MethodPost] != 1 || !strings.Contains(err.Error(), "HTTP 502") || !strings.Contains(err.Error(), "(POST /releases)") {
+		t.Fatalf("a creation sent again, or the error does not say which call: %v (%d tries)", err, calls[http.MethodPost])
+	}
+	rel, err := c.CreateRelease(ctx, "t1", "one", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.DeleteRelease(ctx, rel)
+	if err == nil || calls[http.MethodDelete] != 3 || !strings.Contains(err.Error(), "(DELETE /releases/") {
+		t.Fatalf("a deletion GitHub keeps failing: %v after %d tries", err, calls[http.MethodDelete])
 	}
 }

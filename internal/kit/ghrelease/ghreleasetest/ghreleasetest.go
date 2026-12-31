@@ -27,6 +27,9 @@ type Server struct {
 	Expires  string
 	// FailUpload, when it returns true, cuts the upload of that asset.
 	FailUpload func(name string) bool
+	// FailCall, when it returns a status (not 0), answers that call with it instead
+	// (method and the path after the repository, e.g. "DELETE", "/releases/assets/3").
+	FailCall func(method, path string) int
 
 	Mu        sync.Mutex
 	Releases  []*Release
@@ -152,6 +155,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		fail(w, http.StatusNotFound, "Not Found")
 		return
+	}
+	if s.FailCall != nil {
+		if st := s.FailCall(r.Method, rest); st != 0 {
+			fail(w, st, "Server Error")
+			return
+		}
 	}
 	switch {
 	case rest == "" && r.Method == http.MethodGet:

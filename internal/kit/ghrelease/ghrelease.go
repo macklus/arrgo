@@ -109,6 +109,7 @@ func (c *Client) client() *http.Client {
 type Error struct {
 	Status  int
 	Message string
+	Op      string // the call, e.g. "DELETE /releases/assets/12"
 }
 
 func (e *Error) Error() string {
@@ -123,10 +124,14 @@ func (e *Error) Error() string {
 	case http.StatusNotFound:
 		return "GitHub: not found (check owner/name, and that the token can reach this repository)"
 	}
+	msg := fmt.Sprintf("GitHub: HTTP %d", e.Status)
 	if e.Message != "" {
-		return fmt.Sprintf("GitHub: HTTP %d: %s", e.Status, e.Message)
+		msg += ": " + e.Message
 	}
-	return fmt.Sprintf("GitHub: HTTP %d", e.Status)
+	if e.Op != "" {
+		msg += " (" + e.Op + ")"
+	}
+	return msg
 }
 
 // NotFound tells a 404 apart.
@@ -167,7 +172,11 @@ func (c *Client) do(req *http.Request, out any) (*http.Response, error) {
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(body, &m)
-		return resp, &Error{Status: resp.StatusCode, Message: m.Message}
+		path := req.URL.Path
+		if i := strings.Index(path, "/releases"); i >= 0 {
+			path = path[i:] // the repository is known: keep the message short
+		}
+		return resp, &Error{Status: resp.StatusCode, Message: m.Message, Op: req.Method + " " + path}
 	}
 	if out != nil && len(body) > 0 {
 		if err := json.Unmarshal(body, out); err != nil {
@@ -177,23 +186,49 @@ func (c *Client) do(req *http.Request, out any) (*http.Response, error) {
 	return resp, nil
 }
 
+// RetryWait is the wait before repeating a call GitHub failed on its side (5xx); it grows
+// with each try (shorter in tests).
+var RetryWait = 3 * time.Second
+
+// callTries is how many times a call that can be repeated safely is sent.
+const callTries = 3
+
 func (c *Client) call(ctx context.Context, method, p string, in, out any) (*http.Response, error) {
-	var body io.Reader
+	var b []byte
 	if in != nil {
-		b, err := json.Marshal(in)
+		var err error
+		if b, err = json.Marshal(in); err != nil {
+			return nil, err
+		}
+	}
+	// Reads, edits and deletions can be repeated; a creation is not (it could be made twice).
+	tries := callTries
+	if method == http.MethodPost {
+		tries = 1
+	}
+	for try := 1; ; try++ {
+		var body io.Reader
+		if b != nil {
+			body = bytes.NewReader(b)
+		}
+		req, err := c.newRequest(ctx, method, c.api()+"/repos/"+c.Repo+p, body)
 		if err != nil {
 			return nil, err
 		}
-		body = bytes.NewReader(b)
+		if in != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := c.do(req, out)
+		var e *Error
+		if err == nil || try >= tries || !errors.As(err, &e) || e.Status < 500 {
+			return resp, err
+		}
+		select {
+		case <-ctx.Done():
+			return resp, err
+		case <-time.After(time.Duration(try) * RetryWait):
+		}
 	}
-	req, err := c.newRequest(ctx, method, c.api()+"/repos/"+c.Repo+p, body)
-	if err != nil {
-		return nil, err
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return c.do(req, out)
 }
 
 // Check reads the repository: it exists, the token reaches it, and whether it is private.

@@ -28,6 +28,10 @@ import (
 	"github.com/macklus/arrgo/internal/web"
 )
 
+// ErrNoFullBackup: the repository has no full backup of the catalog, so the worker has
+// nothing to start from (the command reports it as a warning, not a failure).
+var ErrNoFullBackup = errors.New("no full backup")
+
 // WorkerOptions are the inputs of `arrgo catalog worker`.
 type WorkerOptions struct {
 	Provider string // imdb or tmdb
@@ -81,7 +85,7 @@ func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, 
 	}
 	full, ok := newestCatalogRelease(rels, prov)
 	if !ok {
-		return fmt.Errorf("no full backup of %s in %s: upload it once from arrgo (Settings → Backups → Upload now)", prov, o.Repo)
+		return fmt.Errorf("%w of %s in %s: upload it once from arrgo (Settings → Backups → Upload now)", ErrNoFullBackup, prov, o.Repo)
 	}
 
 	// 1. The full backup.
@@ -179,7 +183,7 @@ func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, 
 	}
 	db.Close()
 	closed = true
-	if err := publishWorkerDelta(ctx, c, d, path); err != nil {
+	if err := publishWorkerDelta(ctx, c, log, d, path); err != nil {
 		return fmt.Errorf("publishing the changes: %w", err)
 	}
 	log.Info("catalog worker done", "provider", prov, "base", baseTag, "changes", d.Count, "size", d.Size,
@@ -367,7 +371,7 @@ func writeWorkerDelta(ctx context.Context, db *metadb.DB, work, prov, schema, ba
 
 // publishWorkerDelta replaces the files of the arrgo-delta-<provider> release: the new
 // changes first, then delta.json that names them, then the older files.
-func publishWorkerDelta(ctx context.Context, c *ghrelease.Client, d catalogDelta, path string) error {
+func publishWorkerDelta(ctx context.Context, c *ghrelease.Client, log *slog.Logger, d catalogDelta, path string) error {
 	tag := githubDeltaTag(d.Provider)
 	rels, err := c.Releases(ctx)
 	if err != nil {
@@ -387,6 +391,7 @@ func publishWorkerDelta(ctx context.Context, c *ghrelease.Client, d catalogDelta
 			return err
 		}
 	}
+	log.Info("uploading", "release", tag, "file", d.File, "changes", d.Count, "size", d.Size)
 	if rel, err = uploadWorkerFile(ctx, c, rel, path, d.File); err != nil {
 		return err
 	}
@@ -402,10 +407,12 @@ func publishWorkerDelta(ctx context.Context, c *ghrelease.Client, d catalogDelta
 	if rel, err = uploadWorkerFile(ctx, c, rel, manifest, deltaManifestName); err != nil {
 		return err
 	}
+	log.Info("changes published", "release", tag, "file", d.File)
+	// The changes are published: an older file left behind is only clutter, removed next time.
 	for _, a := range rel.Assets {
 		if a.Name != d.File && a.Name != deltaManifestName {
 			if err := c.DeleteAsset(ctx, a); err != nil {
-				return err
+				log.Warn("older file not deleted: it is tried again next time", "release", tag, "file", a.Name, "err", err)
 			}
 		}
 	}

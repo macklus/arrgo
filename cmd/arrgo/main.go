@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -150,5 +151,11 @@ func catalogWorker(args []string) error {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return app.RunCatalogWorker(ctx, cfg, log, o)
+	err := app.RunCatalogWorker(ctx, cfg, log, o)
+	if errors.Is(err, app.ErrNoFullBackup) {
+		// Nothing to start from yet: a warning in the workflow's summary, not a failed run.
+		fmt.Println("::warning title=arrgo catalog worker::" + err.Error())
+		return nil
+	}
+	return err
 }

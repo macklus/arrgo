@@ -1503,3 +1503,9 @@ Decision:
   catalog is "from the worker": `updateCatalogs` and `autoUploadCatalog` skip it.
 - Deltas carry no popularity-only changes (popularity is not in `data_json`), which keeps IMDb's
   daily delta small; the popularity of unchanged titles stays as it was on the instance.
+- 2026-12-31: the first real run failed with a bare `GitHub: HTTP 500` right after the sync.
+  `ghrelease.Error` now names the call (`(DELETE /releases/assets/…)`), `call` repeats GET, PATCH
+  and DELETE up to three times on a 5xx (`RetryWait`, growing; POST never, it could create twice),
+  and the worker only warns when it cannot delete an older file of the delta release (the changes
+  are already published). A catalog without a full backup (`ErrNoFullBackup`) is a `::warning::`
+  on the run and exit 0, not a failure.

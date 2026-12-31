@@ -147,7 +147,8 @@ func TestCalendarReleases(t *testing.T) {
 		!strings.Contains(p, `href="/calendar?show=library"`) {
 		t.Fatalf("library only: %s", p)
 	}
-	if p := w.page("/ui/calendar"); !strings.Contains(p, "La llegada 2") {
+	// The month of its release in Spain (day 3), which is not the current one at the end of a month.
+	if p := w.page("/ui/calendar?month=" + day(3)[:7]); !strings.Contains(p, "La llegada 2") {
 		t.Fatalf("home calendar: %s", p)
 	}
 	if p := w.page("/settings/general"); !strings.Contains(p, `name="calendar_movies" checked`) || !strings.Contains(p, `name="calendar_min_popularity" value="10"`) {
