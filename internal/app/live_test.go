@@ -87,8 +87,17 @@ func TestLiveProviders(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if c, ok := a.CatalogInfo(ctx).LocalCopy("tvmaze"); !ok || c.Items != 2 {
-		t.Fatalf("local copy: %+v", c)
+	// The titles are counted after the run, in the background: the page shows the new count
+	// once that ends.
+	for i := 0; ; i++ {
+		c, ok := a.CatalogInfo(ctx).LocalCopy("tvmaze")
+		if ok && c.Items == 2 {
+			break
+		}
+		if i > 100 {
+			t.Fatalf("local copy: %+v", c)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	res, err := a.Meta.Lookup(ctx, core.Query{Kind: core.KindTV, Text: "tvmaze: Lost"})
 	if err != nil || len(res) != 1 || res[0].Title != "Lost" || catalog.Key(res[0]) != "tvmaze:2" {
