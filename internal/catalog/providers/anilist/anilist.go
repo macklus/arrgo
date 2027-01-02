@@ -82,10 +82,12 @@ const searchQuery = `query ($search: String, $year: Int) {
   }
 }`
 
-const pageQuery = `query ($page: Int) {
-  Page(page: $page, perPage: 50) {
+// pageQuery reads the catalogue by id after the last one read (keyset): AniList refuses
+// pages past the first 5,000 results (page 101 of 50 is an HTTP 400), so it is always page 1.
+const pageQuery = `query ($after: Int) {
+  Page(page: 1, perPage: 50) {
     pageInfo { hasNextPage }
-    media(type: ANIME, isAdult: false, sort: ID) { popularity ` + mediaFields + ` }
+    media(type: ANIME, isAdult: false, sort: ID, id_greater: $after) { popularity ` + mediaFields + ` }
   }
 }`
 
@@ -260,9 +262,10 @@ type IndexEntry struct {
 	Popularity float64
 }
 
-// Page returns one page (50 anime, by id) of AniList's whole anime catalogue, for a local
-// copy, and whether more pages follow.
-func (c *Client) Page(ctx context.Context, page int) ([]IndexEntry, bool, error) {
+// Page returns the next 50 anime by id after the id after (0 = from the start) of AniList's
+// whole anime catalogue, for a local copy, whether more follow and the last id read (after
+// when the page is empty), to ask the next page with.
+func (c *Client) Page(ctx context.Context, after int64) ([]IndexEntry, bool, int64, error) {
 	var data struct {
 		Page struct {
 			PageInfo struct {
@@ -271,12 +274,16 @@ func (c *Client) Page(ctx context.Context, page int) ([]IndexEntry, bool, error)
 			Media []media `json:"media"`
 		} `json:"Page"`
 	}
-	if err := c.post(ctx, pageQuery, map[string]any{"page": page}, time.Hour, &data); err != nil {
-		return nil, false, err
+	if err := c.post(ctx, pageQuery, map[string]any{"after": after}, time.Hour, &data); err != nil {
+		return nil, false, after, err
 	}
 	out := make([]IndexEntry, 0, len(data.Page.Media))
+	last := after
 	for _, m := range data.Page.Media {
 		out = append(out, IndexEntry{Entity: m.entity(), Popularity: m.Popularity})
+		last = max(last, m.ID)
 	}
-	return out, data.Page.PageInfo.HasNextPage, nil
+	// A full page that does not move forward would loop: treat it as the end.
+	more := data.Page.PageInfo.HasNextPage && last > after
+	return out, more, last, nil
 }

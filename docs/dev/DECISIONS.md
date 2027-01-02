@@ -1571,3 +1571,8 @@ Decision:
 - The workflow's `all` runs every catalog, one at a time. It needs an image with this code:
   `ARRGO_IMAGE` must point to such a build until a release carries it.
 
+- The first worker run failed on AniList: `anilist page 101: HTTP 400`. AniList refuses plain
+  pages past the first 5,000 results (100 × 50). Its copy now pages by id (`id_greater` the last
+  id read, always page 1), one page at a time (its rate limit sets the pace anyway); a page that
+  does not move forward ends the listing. This also fixed instances' own AniList copies, which
+  stopped at the same page.

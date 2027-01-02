@@ -73,31 +73,30 @@ func (s *AniListSource) Kinds() []core.MediaKind {
 	return []core.MediaKind{core.KindTV, core.KindMovie}
 }
 
+// Sync reads the catalogue page after page by id (each page asks for the ids after the last
+// one read: AniList refuses plain pages past the first 5,000 results), so pages are read one
+// at a time; AniList's rate limit sets the pace anyway.
 func (s *AniListSource) Sync(ctx context.Context, db *metadb.DB, now time.Time) error {
 	bt := newBatcher(db, now)
-	pages, err := pagesParallel(ctx, 1, func(ctx context.Context, page int) ([]anilist.IndexEntry, bool, error) {
+	var after int64
+	pages := 0
+	for more := true; more && pages < maxPages; {
 		var entries []anilist.IndexEntry
-		var more bool
 		err := retryLimited(ctx, func() error {
 			var err error
-			entries, more, err = s.API.Page(ctx, page)
+			entries, more, after, err = s.API.Page(ctx, after)
 			return err
 		})
 		if err != nil {
-			return nil, false, fmt.Errorf("anilist page %d: %w", page, err)
+			return fmt.Errorf("anilist page %d (ids after %d): %w", pages+1, after, err)
 		}
-		return entries, !more, nil
-	}, func(entries []anilist.IndexEntry) error {
+		pages++
 		advance(ctx, int64(bt.n+len(entries)), 0) // AniList only says whether there is a next page
 		for _, e := range entries {
 			if err := bt.add(ctx, liveRecord(e.Entity, "anilist", e.Popularity)); err != nil {
 				return err
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	return finishLive(ctx, db, bt, s.Kinds(), now, pages)
 }

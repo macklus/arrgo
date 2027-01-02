@@ -16,8 +16,9 @@ import (
 	"github.com/macklus/arrgo/internal/core"
 )
 
-// The AniList copy reads every page until hasNextPage is false, waits and retries a page
-// AniList refuses for its rate limit, keeps films and series apart, and an empty listing
+// The AniList copy reads every page by id (the ids after the last one read, as AniList
+// refuses plain pages past 5,000 results) until hasNextPage is false, waits and retries a
+// page AniList refuses for its rate limit, keeps films and series apart, and an empty listing
 // fails without emptying the copy.
 func TestAniListSource(t *testing.T) {
 	old := limitPause
@@ -27,7 +28,7 @@ func TestAniListSource(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Variables struct {
-				Page int `json:"page"`
+				After int `json:"after"`
 			} `json:"variables"`
 		}
 		json.NewDecoder(r.Body).Decode(&body)
@@ -35,13 +36,13 @@ func TestAniListSource(t *testing.T) {
 			io.WriteString(w, `{"data":{"Page":{"pageInfo":{"hasNextPage":false},"media":[]}}}`)
 			return
 		}
-		if body.Variables.Page == 2 && limited == 0 {
+		if body.Variables.After == 1 && limited == 0 {
 			limited++
 			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		id, format, more := body.Variables.Page, "TV", true
+		id, format, more := body.Variables.After+1, "TV", true
 		if id == 2 {
 			format, more = "MOVIE", false
 		}
