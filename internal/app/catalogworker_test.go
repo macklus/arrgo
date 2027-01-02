@@ -51,14 +51,15 @@ func TestCatalogWorker(t *testing.T) {
 	}
 	defer a.Close()
 	a.ctx, a.githubAPI = ctx, gh.URL
-	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
-		t.Fatal(err)
-	}
+	// Indexed before the repository is connected: with it connected arrgo indexes nothing.
 	_ = a.SaveCatalog(ctx, "imdb", true, nil)
 	if err := a.StartCatalog("imdb"); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "imdb")
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
 	uploadNow(t, a, "imdb")
 	if len(gh.Published(githubTagPrefix+"imdb-")) != 1 {
 		t.Fatalf("no full backup uploaded: %s", a.Repo.Setting(ctx, catalogKey("imdb", "github_result"), ""))

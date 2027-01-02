@@ -135,6 +135,13 @@ func (s *Server) providersConnect(c *echo.Context) error {
 	if cat.Indexed() || cat.Running {
 		return s.redirect(c, back, cat.Label+" connected again: its catalog is updated by itself.")
 	}
+	if cat.FromGitHub {
+		if err := cs.StartCatalog(prov); err != nil {
+			return s.redirect(c, back, cat.Label+" connected, but its catalog did not start: "+err.Error())
+		}
+		s.Log.Info("provider connected", "provider", prov, "catalog", "github", "by", currentUser(c).Username)
+		return s.redirect(c, back, cat.Label+" connected: its catalog is downloaded from your GitHub repository in the background (it is not indexed here).")
+	}
 	start, what := cs.StartCatalog, "indexing"
 	if cat.Prebuilt && formBool(c, "prebuilt") {
 		start, what = cs.StartCatalogPrebuilt, "download"
@@ -197,6 +204,10 @@ func (s *Server) providersStart(c *echo.Context) error {
 	prov := c.Param("prov")
 	if err := cs.StartCatalog(prov); err != nil {
 		return s.redirect(c, providerPanel(prov), "Not started: "+err.Error())
+	}
+	if cs.GitHubCatalogs(c.Request().Context()).Connected {
+		s.Log.Info("catalog download from github started", "provider", prov, "by", currentUser(c).Username)
+		return s.redirect(c, providerPanel(prov), "Downloading it from your GitHub repository in the background.")
 	}
 	s.Log.Info("catalog indexing started", "provider", prov, "by", currentUser(c).Username)
 	return s.redirect(c, providerPanel(prov), "Indexing started in the background.")

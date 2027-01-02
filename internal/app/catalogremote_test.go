@@ -69,6 +69,17 @@ func TestCatalogGitHub(t *testing.T) {
 	defer a.Close()
 	a.ctx, a.githubAPI = ctx, gh.URL
 
+	// Indexed before the repository is connected: with it connected arrgo indexes nothing.
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, nil)
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
+	if n == 0 {
+		t.Fatal("first indexing: no titles")
+	}
+
 	// Connecting checks the repository and the token.
 	gh.Private = false
 	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err == nil || !strings.Contains(err.Error(), "public") {
@@ -91,7 +102,7 @@ func TestCatalogGitHub(t *testing.T) {
 		t.Fatal("repository not stored")
 	}
 
-	// Not in the repository yet: indexed from the provider, and not uploaded by itself.
+	// Not in the repository yet, and not uploaded by itself.
 	failed := false
 	gh.FailUpload = func(name string) bool {
 		if strings.HasSuffix(name, ".000") && !failed {
@@ -100,15 +111,8 @@ func TestCatalogGitHub(t *testing.T) {
 		}
 		return false
 	}
-	_ = a.SaveCatalog(ctx, "musicbrainz", true, nil)
-	if err := a.StartCatalog("musicbrainz"); err != nil {
-		t.Fatal(err)
-	}
-	waitCatalog(t, a, "musicbrainz")
-	waitUpload(t, a, "musicbrainz")
-	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
-	if n == 0 || len(gh.Published(prefix)) != 0 {
-		t.Fatalf("first indexing: %d titles, %d releases", n, len(gh.Published(prefix)))
+	if len(gh.Published(prefix)) != 0 {
+		t.Fatalf("uploaded by itself: %d releases", len(gh.Published(prefix)))
 	}
 	// Uploaded by hand (the first part fails once and is sent again).
 	uploadNow(t, a, "musicbrainz")
@@ -276,9 +280,9 @@ func TestCatalogGitHub(t *testing.T) {
 	_ = tag
 }
 
-// A failed import from GitHub of a catalog that is on and was never indexed (the setup leaves
-// it to the import) indexes it from the provider instead, so it is not left empty; one that
-// is off, or already indexed, keeps what it has.
+// A failed import from GitHub keeps what the catalog had, and never indexes it from the
+// provider instead: with the repository connected arrgo indexes nothing, even for a catalog
+// that is on and was never indexed (as the setup leaves it).
 func TestCatalogGitHubImportFails(t *testing.T) {
 	dumps := metanodetest.New(t)
 	gh := ghreleasetest.New(t)
@@ -291,24 +295,30 @@ func TestCatalogGitHubImportFails(t *testing.T) {
 		return c
 	}
 	dumpPath := "/mb/" + dumps.MBDump + "/release-group.tar.xz"
-	open := func() *App {
+	openApp := func(connect bool) *App {
 		a, err := New(ctx, conf(), log, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { a.Close() })
 		a.ctx, a.githubAPI = ctx, gh.URL
-		if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
-			t.Fatal(err)
+		if connect {
+			if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return a
 	}
-	a := open()
+	open := func() *App { return openApp(true) }
+	a := openApp(false)
 	_ = a.SaveCatalog(ctx, "musicbrainz", true, nil)
 	if err := a.StartCatalog("musicbrainz"); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "musicbrainz")
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
 	uploadNow(t, a, "musicbrainz")
 	n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]
 	pub := gh.Published(githubTagPrefix + "musicbrainz-")
@@ -338,7 +348,7 @@ func TestCatalogGitHubImportFails(t *testing.T) {
 		t.Fatalf("catalog off: %d titles (%s)", got, off.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
 	}
 
-	// On and never indexed, as the setup leaves it: indexed from the provider instead.
+	// On and never indexed, as the setup leaves it: still not indexed from the provider.
 	on := open()
 	_ = on.SaveCatalog(ctx, "musicbrainz", true, nil)
 	if err := on.RestoreCatalogFromGitHub("musicbrainz", tag); err != nil {
@@ -349,23 +359,23 @@ func TestCatalogGitHubImportFails(t *testing.T) {
 	dumps.Mu.Lock()
 	downloads := dumps.Calls[dumpPath] - before
 	dumps.Mu.Unlock()
-	if got := db.Count(ctx)["music"]; got != n || db.State(ctx, "last_sync") == "" || downloads != 1 ||
-		on.Repo.Setting(ctx, catalogKey("musicbrainz", "first"), "") != "index" {
+	if got := db.Count(ctx)["music"]; got != 0 || db.State(ctx, "last_sync") != "" || downloads != 0 ||
+		!strings.Contains(on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""), "Restore failed") {
 		t.Fatalf("catalog on: %d titles, dump downloaded %d times (%s)", got, downloads,
 			on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
 	}
 
 	// Already indexed: a failed import keeps its titles and indexes nothing again.
-	if err := on.RestoreCatalogFromGitHub("musicbrainz", tag); err != nil {
+	if err := a.RestoreCatalogFromGitHub("musicbrainz", tag); err != nil {
 		t.Fatal(err)
 	}
-	waitCatalog(t, on, "musicbrainz")
+	waitCatalog(t, a, "musicbrainz")
 	dumps.Mu.Lock()
 	again := dumps.Calls[dumpPath] - before
 	dumps.Mu.Unlock()
-	if db.Count(ctx)["music"] != n || again != 1 ||
-		!strings.Contains(on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""), "Restore failed") {
-		t.Fatalf("indexed catalog: dump downloaded %d times (%s)", again, on.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
+	if a.MetaDBs["musicbrainz"].Count(ctx)["music"] != n || again != 0 ||
+		!strings.Contains(a.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""), "Restore failed") {
+		t.Fatalf("indexed catalog: dump downloaded %d times (%s)", again, a.Repo.Setting(ctx, catalogKey("musicbrainz", "backup_result"), ""))
 	}
 }
 
@@ -385,13 +395,14 @@ func TestCatalogUploadDuringBackup(t *testing.T) {
 	}
 	defer a.Close()
 	a.ctx, a.githubAPI = ctx, gh.URL
-	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
-		t.Fatal(err)
-	}
 	_ = a.SaveCatalog(ctx, "musicbrainz", true, map[string]string{"albums_only": "true"})
 	indexing := a.turnChan(false)
 	indexing <- struct{}{} // another catalog indexes: this one waits, updating
 	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	// Connected while it indexes (with the repository connected arrgo starts no indexing).
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.UploadCatalog("musicbrainz"); err == nil || !strings.Contains(err.Error(), "now: upload it when that ends") {
@@ -452,11 +463,12 @@ func TestUploadAfterIndexing(t *testing.T) {
 	}
 	defer a.Close()
 	a.ctx, a.githubAPI = ctx, gh.URL
-	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
-		t.Fatal(err)
-	}
 	_ = a.SaveCatalog(ctx, "musicbrainz", true, map[string]string{"albums_only": "true"})
 	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	// Connected while it indexes (with the repository connected arrgo starts no indexing).
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
 		t.Fatal(err)
 	}
 	if row := uploadRow(a, ctx); row.CanUpload() {
@@ -468,8 +480,8 @@ func TestUploadAfterIndexing(t *testing.T) {
 	if pub := gh.Published(prefix); len(pub) != 0 {
 		t.Fatalf("uploaded by itself after its first indexing: %d", len(pub))
 	}
-	// The nightly update and Save and update now only download: a catalog not in GitHub is
-	// never synced from the provider by them, however old it is.
+	// The nightly update, Save and update now and Update now only download: a catalog not in
+	// GitHub is never synced from the provider, however old it is.
 	db := a.MetaDBs["musicbrainz"]
 	lastSync := db.State(ctx, "last_sync")
 	_ = db.SetState(ctx, "last_sync", strconv.FormatInt(time.Now().Add(-30*24*time.Hour).Unix(), 10))
@@ -481,6 +493,10 @@ func TestUploadAfterIndexing(t *testing.T) {
 	}
 	waitCatalog(t, a, "musicbrainz")
 	if _, err := a.UpdateFromGitHub(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	if err := a.StartCatalog("musicbrainz"); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "musicbrainz")

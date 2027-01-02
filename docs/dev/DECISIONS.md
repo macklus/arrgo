@@ -1542,12 +1542,10 @@ Library (daily), MusicBrainz, AniList, retro games. The owner wants the nightly 
 download from GitHub.
 
 Decision:
-- `catalogRun.force` became `manual`: an admin asked for that one catalog (`StartCatalog`,
-  `StartCatalogPrebuilt`: Start first indexing, Update now, the setup, connecting a live provider).
-  Only a manual run falls back to the provider when the repository holds nothing of the catalog.
-- The runs arrgo starts by itself use `startCatalogAuto` / `startCatalogPrebuiltAuto` (start-up
-  resume, reindex after debug mode, the provider schedule). In GitHub mode they, the nightly run
-  and Save and update now (`updateFromGitHubAll`, no `force` any more) leave a catalog that is not in
-  the repository as it is and record "not in the repository" as its GitHub result. `syncDue` is gone.
-- Accepted: a catalog nobody uploads goes stale while the repository is connected; its card says so
-  and Update now refreshes it by hand.
+- Same day, tightened by the owner: arrgo indexes only when no repository is connected. In GitHub
+  mode every `startCatalog` sync run (by hand, setup, live provider, start-up, debug mode included)
+  is a `github` run, which never falls back to the provider (`errNotInGitHub` only records "not in
+  the repository"); `catalogRun.force` and `syncDue` are gone, and a failed GitHub import no longer
+  indexes instead. The catalog panel shows "Download from GitHub now" (`Catalog.FromGitHub`) and
+  hides the prebuilt download.
+- The missing catalogs are added by the catalogs workflow instead (next entry).

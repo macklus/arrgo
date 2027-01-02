@@ -418,7 +418,7 @@ templ githubCatalogs(p Page, g GitHubCatalogs) {
 			<p class="hint">
 				With this repository connected, the catalogs are updated only from it, every night: arrgo never indexes a catalog nor updates it from the provider by itself.
 				IMDb and TMDB get the changes a daily workflow in this repository publishes (see the catalog worker page of the documentation); the others, their backup there when it is newer.
-				A catalog the repository does not hold is left as it is (Update now on it syncs it from the provider); Upload now puts it there.
+				Nothing is indexed here while it is connected: a catalog the repository does not hold is left as it is until the catalogs workflow adds it.
 			</p>
 			if len(g.Deltas) == 0 {
 				<p class="hint">The daily workflow has published no changes of IMDb or TMDB yet: set it up and run it once.</p>

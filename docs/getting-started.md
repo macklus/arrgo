@@ -90,9 +90,9 @@ first:
    a catalog the repository holds. While they download, the next steps show a **Working in the background** panel with a bar for each catalog
    (the share done, what it is doing and the time left), refreshed every 3 seconds; you can go on
    with the setup meanwhile. Nothing of
-   your settings comes with them. A catalog the repository does not hold, ticked in the next step,
-   is indexed from the provider once, but never updated from it by itself afterwards; **Upload now**
-   in Settings → Backups puts it in the repository. If an import fails, a catalog you tick in the next step is indexed from the
+   your settings comes with them. With the repository connected nothing is indexed on this
+   server: a catalog ticked in the next step is downloaded from the repository, and one the
+   repository does not hold yet waits until the [catalogs workflow](catalog-worker.md) adds it. If an import fails, a catalog you tick in the next step is indexed from the
    provider instead.
 4. **Local catalogs.** Which providers' complete catalogs to download to this server (IMDb, MusicBrainz
    and Open Library are ticked by default: no key needed, movies and series, music and books from

@@ -155,12 +155,11 @@ repository holds, nor updates it from the provider**, so the server is not loade
     it is newer than the local catalog; otherwise nothing is done. They change when a newer backup
     is uploaded to the repository.
   - **Save and update now** does it at once; **Update now** on one catalog does it for that one.
-- A catalog the repository **does not hold** (for example TVmaze, or TMDB before its first upload)
-  is **left as it is**: neither the nightly update, nor **Save and update now**, nor a restart
-  indexes it or updates it from the provider; its card says it is not in the repository. **Upload
-  now** (from an instance that has it) puts it in the repository, and from then on it comes from
-  there. To refresh it from the provider anyway, use **Update now** on that catalog (or **Start
-  first indexing** if it was never indexed): only an admin's click on that one catalog does it.
+- **Nothing is indexed while the repository is connected**: not at night, not with the
+  catalog's button (it becomes **Download from GitHub now**), not in the setup, not after a failed
+  import, not in debug mode. A catalog the repository **does not hold** is left as it is and its
+  card says so; the [catalogs workflow](catalog-worker.md) adds every missing catalog to the
+  repository on its next run (or **Upload now** from an instance that has it).
 - **Disconnect** the repository to keep every catalog from the providers again, on their schedules.
 
 ## Restore app.db

@@ -135,6 +135,7 @@ type Catalog struct {
 	Task                          string // what a run does: indexing, updating, importing, backing up, uploading to GitHub
 	Skipped                       time.Time // an admin skipped its indexing or update (zero = not since its last start)
 	Step                          string    // what it does once everything is downloaded and read ("" = still reading)
+	FromGitHub                    bool      // a GitHub repository is connected: it is only downloaded from there, never indexed
 	// Progress of a running sync: Fraction 0..1 of the whole (-1 = unknown: only Read, the
 	// records read so far, is known) and the step it is in.
 	Fraction float64
@@ -584,7 +585,13 @@ templ CatalogStatus(p Page, c Catalog) {
 				}
 			</p>
 		}
-		if c.Enabled && !c.Running {
+		if c.Enabled && !c.Running && c.FromGitHub {
+			<p class="note">Your GitHub repository is connected: this catalog is only downloaded from it, every night, and never indexed here.</p>
+			<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/start") }>
+				@csrfField(p)
+				<button type="submit" class="primary">Download from GitHub now</button>
+			</form>
+		} else if c.Enabled && !c.Running {
 			<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/start") }
 				data-confirm={ "Start indexing " + c.Label + "? It downloads " + c.Download + " and needs " + c.Disk + " of disk. It runs in the background and can take from minutes to hours; the provider may slow it down." }>
 				@csrfField(p)
@@ -597,7 +604,7 @@ templ CatalogStatus(p Page, c Catalog) {
 				</button>
 			</form>
 		}
-		if c.Prebuilt && !c.Running && !c.Indexed() {
+		if c.Prebuilt && !c.Running && !c.Indexed() && !c.FromGitHub {
 			<form method="post" action={ templ.SafeURL("/settings/providers/" + c.Provider + "/prebuilt") }
 				data-confirm={ "Download the prebuilt " + c.Label + " catalog (" + c.PrebuiltNote + ")? It is installed in the background and needs about twice its size free while it installs." }>
 				@csrfField(p)
