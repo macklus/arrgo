@@ -157,15 +157,17 @@ func applyDeltaFile(ctx context.Context, db *metadb.DB, path string, after int64
 // --- the instance side ---------------------------------------------------------------
 
 // errNotInGitHub: the connected repository holds nothing of a catalog (no changes from the
-// worker, no full backup), so the instance keeps it itself from the provider.
+// worker, no full backup). It is then left as it is, unless an admin asked for that catalog
+// (Update now, Start), which syncs it from the provider.
 var errNotInGitHub = errors.New("the GitHub repository has nothing of this catalog")
 
 // defaultNightly is the nightly update's local time when none is set.
 const defaultNightly = "05:00"
 
 // githubMode reports whether the catalogs come from GitHub: a repository is connected. Every
-// catalog it holds is then updated only from there, every night (the worker's changes, or a
-// newer full backup); the instance never indexes it nor updates it from the provider.
+// catalog is then updated only from there, every night (the worker's changes, or a newer
+// full backup); the instance never indexes nor updates a catalog from the provider by itself
+// (only when an admin asks for that catalog and the repository holds nothing of it).
 func (a *App) githubMode(ctx context.Context) bool {
 	_, ok := a.githubClient(ctx)
 	return ok
@@ -222,7 +224,7 @@ func (a *App) nightlyGitHub(ctx context.Context) {
 		return
 	}
 	_ = a.Repo.SetSetting(ctx, settingGitHubNightlyLast, day)
-	n, err := a.updateFromGitHubAll(ctx, false)
+	n, err := a.updateFromGitHubAll(ctx)
 	if err != nil {
 		a.Log.Warn("nightly update from github not started", "err", err)
 		return
@@ -231,15 +233,16 @@ func (a *App) nightlyGitHub(ctx context.Context) {
 }
 
 // UpdateFromGitHub starts, in the background, the update from GitHub of every enabled
-// catalog, and returns how many started. A catalog the repository does not hold is updated
-// from the provider instead, as by Update now.
+// catalog, and returns how many started. Like the nightly update it only downloads: a
+// catalog the repository does not hold is left as it is (Update now on it syncs it from the
+// provider).
 func (a *App) UpdateFromGitHub(ctx context.Context) (int, error) {
-	return a.updateFromGitHubAll(ctx, true)
+	return a.updateFromGitHubAll(ctx)
 }
 
-// updateFromGitHubAll starts a GitHub run of every enabled catalog. force: a catalog the
-// repository does not hold is synced from the provider even before its interval passed.
-func (a *App) updateFromGitHubAll(ctx context.Context, force bool) (int, error) {
+// updateFromGitHubAll starts a GitHub run of every enabled catalog; none is synced from the
+// provider.
+func (a *App) updateFromGitHubAll(ctx context.Context) (int, error) {
 	if !a.githubMode(ctx) {
 		return 0, errors.New("connect a GitHub repository first")
 	}
@@ -249,7 +252,7 @@ func (a *App) updateFromGitHubAll(ctx context.Context, force bool) (int, error) 
 		if a.MetaDBs[d.Provider] == nil || !a.CatalogEnabled(d.Provider) || a.catalogRunning(d.Provider) {
 			continue
 		}
-		if err := a.startCatalog(d.Provider, catalogRun{github: true, force: force}); err != nil {
+		if err := a.startCatalog(d.Provider, catalogRun{github: true}); err != nil {
 			errs = append(errs, d.Label+": "+err.Error())
 			continue
 		}
@@ -262,19 +265,6 @@ func (a *App) updateFromGitHubAll(ctx context.Context, force bool) (int, error) 
 		return 0, errors.New("no catalog is on, or they are all running now")
 	}
 	return n, nil
-}
-
-// syncDue says a catalog the repository does not hold is due for its update from the
-// provider (its interval passed), as the schedule decides without GitHub.
-func (a *App) syncDue(ctx context.Context, def catalogDef) bool {
-	last, _ := strconv.ParseInt(a.MetaDBs[def.Provider].State(ctx, "last_sync"), 10, 64)
-	if last == 0 {
-		return true
-	}
-	imported, _ := strconv.ParseInt(a.Repo.Setting(ctx, catalogKey(def.Provider, "imported"), ""), 10, 64)
-	skipped := a.catalogSkipped(ctx, def.Provider)
-	return time.Since(time.Unix(max(last, imported), 0)) >= def.Every && a.Repo.Setting(ctx, catalogKey(def.Provider, "error"), "") == "" &&
-		(skipped.IsZero() || time.Since(skipped) >= def.Every)
 }
 
 // updateFromGitHub brings a catalog up to date from the connected repository: the worker's

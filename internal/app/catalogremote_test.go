@@ -468,20 +468,43 @@ func TestUploadAfterIndexing(t *testing.T) {
 	if pub := gh.Published(prefix); len(pub) != 0 {
 		t.Fatalf("uploaded by itself after its first indexing: %d", len(pub))
 	}
-	// The nightly update leaves it to its interval: not due yet, the provider is not asked.
+	// The nightly update and Save and update now only download: a catalog not in GitHub is
+	// never synced from the provider by them, however old it is.
+	db := a.MetaDBs["musicbrainz"]
+	lastSync := db.State(ctx, "last_sync")
+	_ = db.SetState(ctx, "last_sync", strconv.FormatInt(time.Now().Add(-30*24*time.Hour).Unix(), 10))
 	dumps.Mu.Lock()
 	latest := dumps.Calls["/mb/LATEST"]
 	dumps.Mu.Unlock()
-	if _, err := a.updateFromGitHubAll(ctx, false); err != nil {
+	if _, err := a.updateFromGitHubAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	if _, err := a.UpdateFromGitHub(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(t, a, "musicbrainz")
 	dumps.Mu.Lock()
 	latest = dumps.Calls["/mb/LATEST"] - latest
 	dumps.Mu.Unlock()
-	if latest != 0 {
-		t.Fatalf("a catalog not in GitHub synced before its interval: provider asked %d times", latest)
+	if r := a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""); latest != 0 || !strings.Contains(r, "not in the repository") {
+		t.Fatalf("a catalog not in GitHub synced by the GitHub update: provider asked %d times (%s)", latest, r)
 	}
+	// Nor does start-up resume a first indexing from the provider while a repository is connected.
+	_ = db.SetState(ctx, "last_sync", "")
+	_ = a.Repo.SetSetting(ctx, catalogKey("musicbrainz", "first"), "index")
+	dumps.Mu.Lock()
+	latest = dumps.Calls["/mb/LATEST"]
+	dumps.Mu.Unlock()
+	a.resumeCatalogs(ctx)
+	waitCatalog(t, a, "musicbrainz")
+	dumps.Mu.Lock()
+	latest = dumps.Calls["/mb/LATEST"] - latest
+	dumps.Mu.Unlock()
+	if latest != 0 || db.State(ctx, "last_sync") != "" {
+		t.Fatalf("start-up indexed a catalog not in GitHub: provider asked %d times", latest)
+	}
+	_ = db.SetState(ctx, "last_sync", lastSync)
 	row := uploadRow(a, ctx)
 	if !row.CanUpload() || row.UploadLabel() != "Back up and upload" || row.Catalog.Running {
 		t.Fatalf("after the indexing: %+v", row)

@@ -307,10 +307,15 @@ func (a *App) catalogSource(prov string) metanode.Source {
 	return src
 }
 
-// StartCatalog runs a sync of a provider's catalog in the background: the first full
-// indexing, or an update. It fails when one is already running or the catalog is off.
-// With a GitHub repository connected, a catalog it holds is updated from there instead.
-func (a *App) StartCatalog(prov string) error { return a.startCatalog(prov, catalogRun{force: true}) }
+// StartCatalog runs a sync of a provider's catalog in the background, asked by an admin:
+// the first full indexing, or an update. It fails when one is already running or the
+// catalog is off. With a GitHub repository connected the catalog is updated from there; only
+// when the repository holds nothing of it is it synced from the provider.
+func (a *App) StartCatalog(prov string) error { return a.startCatalog(prov, catalogRun{manual: true}) }
+
+// startCatalogAuto is StartCatalog for the runs arrgo starts by itself (start-up, the debug
+// mode turned off): with a GitHub repository connected they never sync from the provider.
+func (a *App) startCatalogAuto(prov string) error { return a.startCatalog(prov, catalogRun{}) }
 
 // StartCatalogPrebuilt downloads the provider's prebuilt catalog in the background and
 // installs it, then the catalog updates itself as usual. When the download fails the
@@ -319,7 +324,15 @@ func (a *App) StartCatalogPrebuilt(prov string) error {
 	if d, ok := catalogDefOf(prov); !ok || d.Prebuilt == nil || a.Cfg.Catalog.PrebuiltURL == "" {
 		return errors.New("no prebuilt catalog is published for this provider")
 	}
-	return a.startCatalog(prov, catalogRun{prebuilt: true, force: true})
+	return a.startCatalog(prov, catalogRun{prebuilt: true, manual: true})
+}
+
+// startCatalogPrebuiltAuto is StartCatalogPrebuilt for the runs arrgo starts by itself.
+func (a *App) startCatalogPrebuiltAuto(prov string) error {
+	if d, ok := catalogDefOf(prov); !ok || d.Prebuilt == nil || a.Cfg.Catalog.PrebuiltURL == "" {
+		return errors.New("no prebuilt catalog is published for this provider")
+	}
+	return a.startCatalog(prov, catalogRun{prebuilt: true})
 }
 
 // catalogRun is what a catalog run does: a sync (the default), first installing the prebuilt
@@ -328,10 +341,11 @@ type catalogRun struct {
 	prebuilt bool   // install the prebuilt catalog first
 	restore  string // install this local backup first (its folder name)
 	remote   string // install this GitHub release first (its tag)
-	// github: update it from the connected GitHub repository; only when the repository holds
-	// nothing of it, sync it from the provider (when force, or its interval passed).
+	// github: update it from the connected GitHub repository. When the repository holds
+	// nothing of it, it is synced from the provider only when manual: arrgo never indexes by
+	// itself while a repository is connected (the nightly update only downloads).
 	github bool
-	force  bool
+	manual bool // asked by an admin for this catalog (Start, Update now, the setup)
 	backup bool // only write a backup, no sync
 	upload bool // with backup: upload it to GitHub afterwards
 }
@@ -476,7 +490,10 @@ func (a *App) startCatalog(prov string, run catalogRun) error {
 				a.Log.Warn("catalog not updated from github", "provider", prov, "err", err)
 				a.setCatalogGitHubResult(prov, "Update from GitHub failed: "+err.Error())
 				return
-			case !run.force && !a.syncDue(ctx, def):
+			case !run.manual:
+				// Not in the repository: nothing to download, and nothing is indexed by itself.
+				a.setCatalogGitHubResult(prov, "Checked GitHub "+time.Now().Format("2 Jan 2006 15:04")+
+					": not in the repository, so it was not updated. Upload it from an instance that has it, or use Update now to sync it from the provider.")
 				return
 			}
 			// Not in the repository: kept from the provider, as without GitHub.
@@ -624,9 +641,9 @@ func (a *App) resumeCatalogs(ctx context.Context) {
 			!a.catalogSkipped(ctx, d.Provider).IsZero() {
 			continue // skipped by an admin: started again by hand
 		}
-		start := a.StartCatalog
+		start := a.startCatalogAuto
 		if first == "prebuilt" && d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
-			start = a.StartCatalogPrebuilt
+			start = a.startCatalogPrebuiltAuto
 		}
 		if err := start(d.Provider); err != nil {
 			a.Log.Warn("catalog first indexing not started", "provider", d.Provider, "err", err)
@@ -655,9 +672,9 @@ func (a *App) ReindexLimitedCatalogs(ctx context.Context) {
 		}
 		_ = db.SetState(ctx, metanode.StateLimited, "")
 		_ = a.Repo.SetSetting(ctx, catalogKey(d.Provider, "error"), "")
-		start := a.StartCatalog
+		start := a.startCatalogAuto
 		if a.Repo.Setting(ctx, catalogKey(d.Provider, "first"), "") == "prebuilt" && d.Prebuilt != nil && a.Cfg.Catalog.PrebuiltURL != "" {
-			start = a.StartCatalogPrebuilt
+			start = a.startCatalogPrebuiltAuto
 		}
 		if err := start(d.Provider); err != nil {
 			a.Log.Warn("catalog not indexed again", "provider", d.Provider, "err", err)
@@ -693,7 +710,7 @@ func (a *App) updateCatalogs(ctx context.Context) {
 			skipped := a.catalogSkipped(ctx, d.Provider)
 			if last > 0 && time.Since(time.Unix(max(last, imported), 0)) >= d.Every && a.Repo.Setting(ctx, catalogKey(d.Provider, "error"), "") == "" &&
 				(skipped.IsZero() || time.Since(skipped) >= d.Every) {
-				_ = a.StartCatalog(d.Provider)
+				_ = a.startCatalogAuto(d.Provider)
 			}
 		}
 	}

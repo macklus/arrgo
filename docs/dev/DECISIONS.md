@@ -1533,3 +1533,21 @@ Decision:
   Uploading is by hand (Upload now), which is also how TMDB's first full backup gets there.
 - The shareable catalogs in the repository therefore change only when a newer backup is uploaded;
   accepted, as the owner prefers stale titles to local indexing.
+
+## 2027-01-02 — With a GitHub repository connected, arrgo never indexes by itself
+
+Context: the home page showed catalogs indexing every day. The nightly GitHub run synced from the
+provider every catalog the repository lacks once its interval passed (`syncDue`): TVmaze and Open
+Library (daily), MusicBrainz, AniList, retro games. The owner wants the nightly run to only
+download from GitHub.
+
+Decision:
+- `catalogRun.force` became `manual`: an admin asked for that one catalog (`StartCatalog`,
+  `StartCatalogPrebuilt`: Start first indexing, Update now, the setup, connecting a live provider).
+  Only a manual run falls back to the provider when the repository holds nothing of the catalog.
+- The runs arrgo starts by itself use `startCatalogAuto` / `startCatalogPrebuiltAuto` (start-up
+  resume, reindex after debug mode, the provider schedule). In GitHub mode they, the nightly run
+  and Save and update now (`updateFromGitHubAll`, no `force` any more) leave a catalog that is not in
+  the repository as it is and record "not in the repository" as its GitHub result. `syncDue` is gone.
+- Accepted: a catalog nobody uploads goes stale while the repository is connected; its card says so
+  and Update now refreshes it by hand.
