@@ -1,11 +1,18 @@
-# arrgo catalog worker: keeps the IMDb and TMDB catalogs up to date in this (private) repository,
-# so arrgo never indexes them itself. Copy this file to .github/workflows/ of the repository
+# arrgo catalog worker: keeps every arrgo catalog up to date in this (private) repository, so
+# arrgo never indexes them itself. Copy this file to .github/workflows/ of the repository
 # that holds your catalogs' backups. See docs/catalog-worker.md in arrgo.
 #
-# Each run, per catalog: download the newest full backup (arrgo-catalog-<provider>-…) and the
-# changes already published, sync the provider, publish the changes since the full backup as
-# the release arrgo-delta-<provider>, and once a week a new full backup. arrgo applies the
-# changes every night (Settings → Backups → GitHub repository).
+# Each run, per catalog:
+#   - IMDb and TMDB: download the newest full backup (arrgo-catalog-<provider>-…) and the
+#     changes already published, sync the provider, publish the changes since the full backup
+#     as the release arrgo-delta-<provider>, and once a week a new full backup.
+#   - MusicBrainz, Open Library, TVmaze, AniList, retro games: once their full backup is a week
+#     old, sync it and publish a new one (otherwise the job ends in seconds).
+#   - A catalog missing from the repository is indexed from scratch and published (all but
+#     TMDB, whose first indexing takes longer than a runner lasts: upload it once from arrgo).
+# arrgo downloads them every night (Settings → Backups → GitHub repository).
+#
+# The image must be an arrgo build that knows every catalog (newer than 2027-01-02).
 #
 # Settings of this repository (Settings → Secrets and variables → Actions):
 #   secret   ARRGO_TMDB_API_KEY  your TMDB key; without it only IMDb runs
@@ -24,7 +31,7 @@ on:
       provider:
         description: Catalog to update
         type: choice
-        options: [all, imdb, tmdb]
+        options: [all, imdb, tmdb, musicbrainz, openlibrary, tvmaze, anilist, libretro]
         default: all
 
 permissions:
@@ -47,7 +54,8 @@ jobs:
           HAS_TMDB: ${{ secrets.ARRGO_TMDB_API_KEY != '' }}
         run: |
           case "$WANT" in
-            all) if [ "$HAS_TMDB" = true ]; then p='["imdb","tmdb"]'; else p='["imdb"]'; fi ;;
+            all) if [ "$HAS_TMDB" = true ]; then p='["imdb","tmdb"'; else p='["imdb"'; fi
+                 p="$p"',"musicbrainz","openlibrary","tvmaze","anilist","libretro"]' ;;
             *)   p="[\"$WANT\"]" ;;
           esac
           echo "providers=$p" >> "$GITHUB_OUTPUT"

@@ -1549,3 +1549,25 @@ Decision:
   indexes instead. The catalog panel shows "Download from GitHub now" (`Catalog.FromGitHub`) and
   hides the prebuilt download.
 - The missing catalogs are added by the catalogs workflow instead (next entry).
+
+## 2027-01-02 — The catalogs worker keeps every catalog and builds the missing ones
+
+Context: with a repository connected arrgo now indexes nothing, so every catalog must reach the
+repository some other way than an instance indexing and uploading it. The owner asked for the
+missing ones to be added to `macklus/arrgo-catalogs`.
+
+Decision:
+- `RunCatalogWorker` accepts every catalog (`WorkerProviders`). IMDb and TMDB keep the daily delta.
+  The others get no delta (it carries only `entities`; e.g. `rom_hashes` of retro games would be
+  lost): when their full backup is `FullEvery` old (7 days) the worker downloads it, syncs and
+  publishes a new one; otherwise it returns at once. The instance already imports a newer full
+  backup (`updateFromGitHub`).
+- No full backup in the repository: the worker indexes the catalog from scratch in the runner and
+  publishes it (IMDb also gets an empty delta from it). TMDB is the exception (about 10 hours of API
+  calls, longer than a runner's 6 hours): still `ErrNoFullBackup`, a warning.
+- First-build options: those of the prebuilt catalogs (`catalogDef.Prebuilt`: MusicBrainz every
+  release group, Open Library books with a cover); later runs keep the manifest's. Instance
+  uploads now write these options too (`catalogFilters`).
+- The workflow's `all` runs every catalog, one at a time. It needs an image with this code:
+  `ARRGO_IMAGE` must point to such a build until a release carries it.
+

@@ -188,3 +188,79 @@ func TestCatalogWorker(t *testing.T) {
 		t.Fatalf("tmdb without a full backup: %v", err)
 	}
 }
+
+// A catalog missing from the repository is built from scratch by the worker and published as
+// its first full backup; while that backup is younger than FullEvery the worker does nothing,
+// then it publishes a new one. An instance with the repository connected downloads it and
+// never asks the provider.
+func TestCatalogWorkerBuildsMissing(t *testing.T) {
+	dumps := metanodetest.New(t)
+	gh := ghreleasetest.New(t)
+	old := catalogPushRetryWait
+	catalogPushRetryWait = 10 * time.Millisecond
+	defer func() { catalogPushRetryWait = old }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	conf := func() config.Config {
+		c := testConfig(t)
+		c.Metanode.MusicBrainz.DumpURL = dumps.URL + "/mb"
+		return c
+	}
+	dumpPath := "/mb/" + dumps.MBDump + "/release-group.tar.xz"
+	downloads := func() int {
+		dumps.Mu.Lock()
+		defer dumps.Mu.Unlock()
+		return dumps.Calls[dumpPath]
+	}
+	prefix := githubTagPrefix + "musicbrainz-"
+	worker := WorkerOptions{Provider: "musicbrainz", Work: t.TempDir(), Repo: "me/catalogs", Token: gh.Token, API: gh.URL,
+		MinVotes: -1, MinPopularity: -1}
+
+	// Not in the repository: built and published, with the prebuilt catalog's options.
+	if err := RunCatalogWorker(ctx, conf(), log, worker); err != nil {
+		t.Fatal(err)
+	}
+	pub := gh.Published(prefix)
+	if len(pub) != 1 || downloads() != 1 || gh.Drafts() != 0 {
+		t.Fatalf("first build: %d releases, dump downloaded %d times", len(pub), downloads())
+	}
+	first := pub[0].Tag
+
+	// Recent enough: nothing to do.
+	if err := RunCatalogWorker(ctx, conf(), log, worker); err != nil {
+		t.Fatal(err)
+	}
+	if pub := gh.Published(prefix); len(pub) != 1 || pub[0].Tag != first || downloads() != 1 {
+		t.Fatalf("second run within a week: %d releases, dump downloaded %d times", len(pub), downloads())
+	}
+
+	// An instance with the repository connected downloads it and never asks the provider.
+	a, err := New(ctx, conf(), log, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.ctx, a.githubAPI = ctx, gh.URL
+	if err := a.ConnectGitHub(ctx, "me/catalogs", gh.Token); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.SaveCatalog(ctx, "musicbrainz", true, nil)
+	if err := a.StartCatalog("musicbrainz"); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(t, a, "musicbrainz")
+	if n := a.MetaDBs["musicbrainz"].Count(ctx)["music"]; n == 0 || downloads() != 1 {
+		t.Fatalf("instance: %d titles, dump downloaded %d times (%s)", n, downloads(),
+			a.Repo.Setting(ctx, catalogKey("musicbrainz", "github_result"), ""))
+	}
+
+	// A week later: synced and published again, the older backup deleted.
+	worker.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	if err := RunCatalogWorker(ctx, conf(), log, worker); err != nil {
+		t.Fatal(err)
+	}
+	if pub := gh.Published(prefix); len(pub) != 1 || pub[0].Tag == first {
+		t.Fatalf("weekly refresh: %d releases", len(pub))
+	}
+}

@@ -119,13 +119,13 @@ func catalogBuild(args []string) error {
 	return nil
 }
 
-// catalogWorker is `arrgo catalog worker -provider <imdb|tmdb> -work <dir>`, run every day by
+// catalogWorker is `arrgo catalog worker -provider <catalog> -work <dir>`, run every day by
 // the workflow of the private catalogs repository (see docs/catalog-worker.md). The
 // repository and its token come from GITHUB_REPOSITORY and GITHUB_TOKEN (ARRGO_GITHUB_REPO
 // and ARRGO_GITHUB_TOKEN first), the TMDB key from ARRGO_TMDB_API_KEY.
 func catalogWorker(args []string) error {
 	fs := flag.NewFlagSet("catalog worker", flag.ExitOnError)
-	prov := fs.String("provider", "", "imdb or tmdb")
+	prov := fs.String("provider", "", "catalog: "+strings.Join(app.WorkerProviders(), ", "))
 	work := fs.String("work", "work", "scratch folder (tens of GB free)")
 	cfgPath := fs.String("config", "", "optional config.yaml (dataset URLs)")
 	lang := fs.String("language", envOr("ARRGO_LANGUAGE", "-"), `library language, e.g. es-ES ("-" = the one of the full backup, "" = none)`)

@@ -21,20 +21,36 @@ import (
 	"github.com/macklus/arrgo/internal/catalog/metadb"
 	"github.com/macklus/arrgo/internal/catalog/metanode"
 	"github.com/macklus/arrgo/internal/catalog/prebuilt"
+	"github.com/macklus/arrgo/internal/catalog/providers/anilist"
+	"github.com/macklus/arrgo/internal/catalog/providers/libretro"
+	"github.com/macklus/arrgo/internal/catalog/providers/openlibrary"
 	"github.com/macklus/arrgo/internal/catalog/providers/tmdb"
+	"github.com/macklus/arrgo/internal/catalog/providers/tvmaze"
 	"github.com/macklus/arrgo/internal/kit/config"
 	"github.com/macklus/arrgo/internal/kit/ghrelease"
 	"github.com/macklus/arrgo/internal/store"
 	"github.com/macklus/arrgo/internal/web"
 )
 
-// ErrNoFullBackup: the repository has no full backup of the catalog, so the worker has
-// nothing to start from (the command reports it as a warning, not a failure).
+// ErrNoFullBackup: the repository has no full backup of TMDB, the one catalog the worker
+// cannot build from scratch (about 10 hours of API calls, longer than a runner lasts); the
+// command reports it as a warning, not a failure.
 var ErrNoFullBackup = errors.New("no full backup")
+
+// WorkerProviders are the catalogs the worker keeps in the repository: IMDb and TMDB with
+// daily changes (workerProviders), the others with a new full backup once the current one is
+// FullEvery old.
+func WorkerProviders() []string {
+	out := make([]string, 0, len(catalogDefs))
+	for _, d := range catalogDefs {
+		out = append(out, d.Provider)
+	}
+	return out
+}
 
 // WorkerOptions are the inputs of `arrgo catalog worker`.
 type WorkerOptions struct {
-	Provider string // imdb or tmdb
+	Provider string // any catalog (see WorkerProviders)
 	Work     string // scratch folder (tens of GB free)
 	Repo     string // owner/name of the private catalogs repository
 	Token    string // with Contents: read and write on it
@@ -46,21 +62,25 @@ type WorkerOptions struct {
 	MinVotes      int
 	MinPopularity float64
 	// FullEvery is how old the full backup may get before the worker publishes a new one
-	// (0 = a week): the delta then starts again from it, so it stays small.
+	// (0 = a week): the delta then starts again from it, so it stays small. Catalogs without
+	// daily changes are only refreshed then.
 	FullEvery time.Duration
 	Now       func() time.Time
 }
 
-// RunCatalogWorker brings one catalog of the private repository up to date: it installs the
-// newest full backup and the published changes, syncs the provider, publishes a new full
-// backup when the current one is older than FullEvery, and publishes the changes since the
-// full backup as arrgo-delta-<provider>.
+// RunCatalogWorker brings one catalog of the private repository up to date. IMDb and TMDB:
+// it installs the newest full backup and the published changes, syncs the provider,
+// publishes a new full backup when the current one is older than FullEvery, and publishes the
+// changes since the full backup as arrgo-delta-<provider>. The others: once their full
+// backup is FullEvery old it syncs it and publishes a new one. A catalog missing from the
+// repository is built from scratch and published (all but TMDB: ErrNoFullBackup).
 func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, o WorkerOptions) error {
 	prov := o.Provider
 	def, ok := catalogDefOf(prov)
-	if !ok || !slices.Contains(workerProviders, prov) {
-		return fmt.Errorf("the worker keeps %s, not %q", strings.Join(workerProviders, " and "), prov)
+	if !ok {
+		return fmt.Errorf("the worker keeps %s, not %q", strings.Join(WorkerProviders(), ", "), prov)
 	}
+	deltas := slices.Contains(workerProviders, prov)
 	if o.Repo == "" || o.Token == "" {
 		return errors.New("the repository and its token are needed (GITHUB_REPOSITORY, GITHUB_TOKEN)")
 	}
@@ -83,9 +103,18 @@ func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, 
 	if err != nil {
 		return err
 	}
+	dbPath := filepath.Join(o.Work, "meta-"+prov+".db")
+	for _, f := range []string{dbPath, dbPath + "-wal", dbPath + "-shm", dbPath + ".scratch"} {
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	full, ok := newestCatalogRelease(rels, prov)
 	if !ok {
-		return fmt.Errorf("%w of %s in %s: upload it once from arrgo (Settings → Backups → Upload now)", ErrNoFullBackup, prov, o.Repo)
+		if prov == "tmdb" {
+			return fmt.Errorf("%w of %s in %s: its first indexing takes about 10 hours, longer than a runner lasts; upload it once from arrgo (Settings → Backups → Upload now)", ErrNoFullBackup, prov, o.Repo)
+		}
+		return buildWorkerCatalog(ctx, cfg, log, o, c, def, dbPath, deltas, now)
 	}
 
 	// 1. The full backup.
@@ -94,11 +123,10 @@ func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, 
 	if err != nil {
 		return fmt.Errorf("%s: %w", full.Tag, err)
 	}
-	dbPath := filepath.Join(o.Work, "meta-"+prov+".db")
-	for _, f := range []string{dbPath, dbPath + "-wal", dbPath + "-shm", dbPath + ".scratch"} {
-		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	if !deltas && now().Sub(m.BuiltAt) < fullEvery {
+		log.Info("full backup recent enough: nothing to do", "provider", prov, "release", full.Tag,
+			"built", m.BuiltAt.UTC(), "next", m.BuiltAt.Add(fullEvery).UTC())
+		return nil
 	}
 	log.Info("downloading the full backup", "release", full.Tag, "size", m.Size)
 	if err := prebuilt.Download(ctx, client, base, m, dbPath, nil); err != nil {
@@ -120,6 +148,24 @@ func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, 
 	}
 
 	// 2. The changes published since (yesterday's run).
+	if !deltas {
+		// No daily changes: synced and published again as a new full backup.
+		filters := workerFilters(cfg, o, m, db, prov)
+		if err := syncWorkerCatalog(ctx, cfg, log, o, db, prov, filters, now); err != nil {
+			return err
+		}
+		lastSync, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
+		schema, err := lastMetaSchema()
+		if err != nil {
+			return err
+		}
+		tag, err := publishWorkerFull(ctx, c, log, db, def, o.Work, schema, lastSync, filters, now().UTC())
+		if err != nil {
+			return fmt.Errorf("new full backup: %w", err)
+		}
+		log.Info("catalog worker done", "provider", prov, "release", tag)
+		return nil
+	}
 	if d, drel, ok, err := fetchDelta(ctx, c, rels, prov); err != nil {
 		log.Warn("published changes not read: syncing from the full backup", "err", err)
 	} else if ok && d.From <= fullLast && d.To > fullLast {
@@ -148,21 +194,14 @@ func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, 
 
 	// 3. The sync.
 	filters := workerFilters(cfg, o, m, db, prov)
-	src, err := workerSource(cfg, log, o, prov, filters)
-	if err != nil {
-		return err
-	}
-	log.Info("syncing", "provider", prov, "options", filters)
-	sctx := metanode.WithProgress(ctx, progressLogger(log))
-	if err := (&metanode.Node{Source: src, DB: db, Log: log, Now: now}).Sync(sctx); err != nil {
+	if err := syncWorkerCatalog(ctx, cfg, log, o, db, prov, filters, now); err != nil {
 		return err
 	}
 	lastSync, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
-	migrations, err := store.MigrationFiles("meta")
-	if err != nil || len(migrations) == 0 {
-		return fmt.Errorf("meta migrations: %v", err)
+	schema, err := lastMetaSchema()
+	if err != nil {
+		return err
 	}
-	schema := migrations[len(migrations)-1]
 
 	// 4. A new full backup once the current one is old. Today's changes still start from the
 	// previous one, so an instance updated yesterday follows them without downloading the new
@@ -191,8 +230,70 @@ func RunCatalogWorker(ctx context.Context, cfg config.Config, log *slog.Logger, 
 	return nil
 }
 
+// buildWorkerCatalog indexes a catalog the repository lacks from scratch and publishes it as
+// its first full backup (and, for IMDb, an empty set of changes that starts from it).
+func buildWorkerCatalog(ctx context.Context, cfg config.Config, log *slog.Logger, o WorkerOptions, c *ghrelease.Client,
+	def catalogDef, dbPath string, deltas bool, now func() time.Time) error {
+	prov := def.Provider
+	log.Info("not in the repository yet: indexing it from scratch", "provider", prov)
+	db, err := metadb.Open(ctx, dbPath, prov, def.Kinds)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	filters := workerFilters(cfg, o, prebuilt.Manifest{}, db, prov)
+	if err := syncWorkerCatalog(ctx, cfg, log, o, db, prov, filters, now); err != nil {
+		return err
+	}
+	lastSync, _ := strconv.ParseInt(db.State(ctx, "last_sync"), 10, 64)
+	if lastSync == 0 {
+		return errors.New("the first indexing ended without an update time")
+	}
+	schema, err := lastMetaSchema()
+	if err != nil {
+		return err
+	}
+	tag, err := publishWorkerFull(ctx, c, log, db, def, o.Work, schema, lastSync, filters, now().UTC())
+	if err != nil {
+		return fmt.Errorf("first full backup: %w", err)
+	}
+	if deltas {
+		d, path, err := writeWorkerDelta(ctx, db, o.Work, prov, schema, tag, lastSync, lastSync, now().UTC())
+		if err != nil {
+			return err
+		}
+		if err := publishWorkerDelta(ctx, c, log, d, path); err != nil {
+			return fmt.Errorf("publishing the changes: %w", err)
+		}
+	}
+	log.Info("catalog worker done: first full backup published", "provider", prov, "release", tag)
+	return nil
+}
+
+// syncWorkerCatalog syncs db from the provider with the given options.
+func syncWorkerCatalog(ctx context.Context, cfg config.Config, log *slog.Logger, o WorkerOptions, db *metadb.DB,
+	prov string, filters map[string]string, now func() time.Time) error {
+	src, err := workerSource(cfg, log, o, prov, filters)
+	if err != nil {
+		return err
+	}
+	log.Info("syncing", "provider", prov, "options", filters)
+	sctx := metanode.WithProgress(ctx, progressLogger(log))
+	return (&metanode.Node{Source: src, DB: db, Log: log, Now: now}).Sync(sctx)
+}
+
+// lastMetaSchema is the last migration of the catalogs' databases.
+func lastMetaSchema() (string, error) {
+	migrations, err := store.MigrationFiles("meta")
+	if err != nil || len(migrations) == 0 {
+		return "", fmt.Errorf("meta migrations: %v", err)
+	}
+	return migrations[len(migrations)-1], nil
+}
+
 // workerFilters are the catalog options of the sync: those given, else the ones the full
-// backup was made with, else the defaults.
+// backup was made with, else the defaults (for a catalog with a prebuilt catalog, its
+// options).
 func workerFilters(cfg config.Config, o WorkerOptions, m prebuilt.Manifest, db *metadb.DB, prov string) map[string]string {
 	f := map[string]string{}
 	switch {
@@ -225,6 +326,16 @@ func workerFilters(cfg config.Config, o WorkerOptions, m prebuilt.Manifest, db *
 			p = o.MinPopularity
 		}
 		f["min_popularity"] = strconv.FormatFloat(p, 'f', -1, 64)
+	case "musicbrainz", "openlibrary":
+		name := map[string]string{"musicbrainz": "albums_only", "openlibrary": "require_cover"}[prov]
+		v := m.Filters[name]
+		if v != "true" && v != "false" {
+			d, _ := catalogDefOf(prov)
+			v = d.Prebuilt[name]
+		}
+		f[name] = v
+	default:
+		delete(f, "language") // the other sources have no language option
 	}
 	return f
 }
@@ -241,6 +352,22 @@ func workerSource(cfg config.Config, log *slog.Logger, o WorkerOptions, prov str
 		key := o.TMDBKey
 		client := &tmdb.Client{BaseURL: cfg.TMDB.URL, Key: func() string { return key }, Language: func() string { return lang }}
 		return &metanode.TMDBSource{TMDB: client, ExportURL: cfg.Metanode.TMDB.ExportURL, MinPopularity: p, Log: log}, nil
+	case "musicbrainz":
+		s := &metanode.MusicBrainzSource{DumpURL: cfg.Metanode.MusicBrainz.DumpURL, Log: log}
+		if f["albums_only"] == "true" {
+			s.Types = []string{"Album", "EP"}
+		}
+		return s, nil
+	case "openlibrary":
+		return &metanode.OpenLibrarySource{DumpURL: cfg.Metanode.OpenLibrary.DumpURL, APIURL: cfg.OpenLibrary.URL,
+			RequireCover: f["require_cover"] == "true", MaxChanges: cfg.Metanode.OpenLibrary.MaxChanges,
+			API: openlibrary.New(cfg.OpenLibrary.URL, nil), Log: log}, nil
+	case "tvmaze":
+		return &metanode.TVmazeSource{API: tvmaze.New(liveURL("tvmaze"), nil, nil)}, nil
+	case "anilist":
+		return &metanode.AniListSource{API: anilist.New(liveURL("anilist"), nil, nil)}, nil
+	case "libretro":
+		return &metanode.LibretroSource{API: libretro.New(liveURL("libretro")), Log: log}, nil
 	}
 	return nil, fmt.Errorf("no worker source for %q", prov)
 }
@@ -470,6 +597,11 @@ func (a *App) catalogFilters(prov string) map[string]string {
 	case *metanode.TMDBSource:
 		return map[string]string{"language": a.Repo.Setting(ctx, web.SettingLanguage, ""),
 			"min_popularity": strconv.FormatFloat(s.MinPopularity, 'f', -1, 64)}
+	case *metanode.MusicBrainzSource:
+		albums := len(s.Types) > 0 && !slices.Contains(s.Types, "Single")
+		return map[string]string{"albums_only": strconv.FormatBool(albums)}
+	case *metanode.OpenLibrarySource:
+		return map[string]string{"require_cover": strconv.FormatBool(s.RequireCover)}
 	}
 	return nil
 }
